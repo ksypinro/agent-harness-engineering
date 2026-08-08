@@ -1,0 +1,1597 @@
+<title>Milestone 2 — A Real Tool Layer</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+/* ---------- shell ---------- */
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+/* ---------- rail ---------- */
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+/* ---------- main ---------- */
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+/* ---------- code ---------- */
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+/* ---------- callouts ---------- */
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+
+/* ---------- cards ---------- */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+/* ---------- tables ---------- */
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+
+/* ---------- checklist ---------- */
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* ---------- terminal sample ---------- */
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+
+/* ---------- before/after pair ---------- */
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0}
+@media (max-width:760px){.ba{grid-template-columns:1fr}}
+.ba > div{border-radius:9px;border:1px solid var(--rule);overflow:hidden;background:var(--surface)}
+.ba .hd{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;
+  text-transform:uppercase;font-weight:700;padding:8px 14px;border-bottom:1px solid var(--rule);
+}
+.ba .naive .hd{background:var(--fail-soft);color:var(--fail)}
+.ba .rich .hd{background:var(--pass-soft);color:var(--pass)}
+.ba pre{border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.6;margin:0}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 2</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The highest-leverage surface</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#baseline"><span class="n">03</span><span>The baseline you recorded</span></a>
+    <a href="#set"><span class="n">04</span><span>Choosing the tool set</span></a>
+    <a href="#schema"><span class="n">05</span><span>Schemas are prompt text</span></a>
+    <a href="#result"><span class="n">06</span><span>Structured results</span></a>
+    <a href="#readfile"><span class="n">07</span><span>read_file &amp; truncation</span></a>
+    <a href="#editfile"><span class="n">08</span><span>edit_file &amp; read-before-edit</span></a>
+    <a href="#rest"><span class="n">09</span><span>grep, list_dir, bash</span></a>
+    <a href="#errors"><span class="n">10</span><span>Errors that name the fix</span></a>
+    <a href="#experiment"><span class="n">11</span><span>The recovery experiment</span></a>
+    <a href="#g2"><span class="n">12</span><span>Author G2</span></a>
+    <a href="#dash"><span class="n">13</span><span>The dashboard</span></a>
+    <a href="#dod"><span class="n">14</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">15</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">16</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">17</span><span>What M3 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M2 · The Tool Layer</span>
+  <h1>Give the agent an interface, not a terminal</h1>
+  <p class="standfirst">One <code>bash</code> tool can do anything, which is why it does everything badly. This milestone replaces it with five purpose-built tools and error messages that turn a dead turn into a recovery &mdash; then measures the difference instead of asserting it.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>3&ndash;4 days</dd></div>
+    <div><dt>Files touched</dt><dd>14</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>2 of 6</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 254" role="img" aria-label="The same failed edit under two error styles. With a naive error the model guesses and the turn is wasted. With an enriched error naming the nearest match and the fix, the model retries correctly and recovers.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink-3)"/>
+    </marker>
+  </defs>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9.5" font-weight="700" letter-spacing="0.12em" fill="var(--ink-3)">
+    <text x="4" y="52">NAIVE</text>
+    <text x="4" y="192">ENRICHED</text>
+  </g>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="10.5" font-weight="600" text-anchor="middle">
+    <rect x="76"  y="26" width="132" height="46" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="142" y="54" fill="var(--ink-2)">edit_file</text>
+    <rect x="240" y="26" width="186" height="46" rx="8" fill="var(--fail-soft)" stroke="var(--fail)" stroke-width="1.2"/>
+    <text x="333" y="47" fill="var(--fail)">&#8220;no match found&#8221;</text>
+    <text x="333" y="63" font-size="9" font-weight="500" fill="var(--fail)">nothing to act on</text>
+    <rect x="458" y="26" width="144" height="46" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="530" y="54" fill="var(--ink-2)">guesses again</text>
+
+    <rect x="76"  y="166" width="132" height="46" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="142" y="194" fill="var(--ink-2)">edit_file</text>
+    <rect x="240" y="158" width="186" height="62" rx="8" fill="var(--pass-soft)" stroke="var(--pass)" stroke-width="1.2"/>
+    <text x="333" y="179" fill="var(--pass)">no match + line 14</text>
+    <text x="333" y="194" font-size="9" font-weight="500" fill="var(--pass)">+ closest text</text>
+    <text x="333" y="208" font-size="9" font-weight="500" fill="var(--pass)">+ what to do next</text>
+    <rect x="458" y="166" width="144" height="46" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="530" y="194" fill="var(--ink-2)">retries correctly</text>
+  </g>
+
+  <g stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#a)">
+    <path d="M 212 49 L 234 49"/>
+    <path d="M 430 49 L 452 49"/>
+    <path d="M 606 49 L 628 49"/>
+    <path d="M 212 189 L 234 189"/>
+    <path d="M 430 189 L 452 189"/>
+    <path d="M 606 189 L 628 189"/>
+  </g>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="19" font-weight="700" text-anchor="middle">
+    <text x="654" y="56" fill="var(--fail)">&#10007;</text>
+    <text x="654" y="196" fill="var(--pass)">&#10003;</text>
+  </g>
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="8.5" text-anchor="middle" fill="var(--ink-3)">
+    <text x="656" y="70">turn lost</text>
+    <text x="656" y="210">recovered</text>
+  </g>
+
+  <line x1="20" y1="119" x2="700" y2="119" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3 4"/>
+  <text x="360" y="115" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9" letter-spacing="0.1em" fill="var(--ink-3)">THE SAME FAILURE, TWO FUTURES</text>
+</svg>
+<figcaption>Curriculum 1.5 calls error feedback &ldquo;the single most under-appreciated topic in this course.&rdquo; The gate for this milestone is that the right-hand path happens at least twice as often as the left. You do not assert that &mdash; you measure it, on twenty seeded failures, and put the number on the dashboard.</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>The highest-leverage surface in the harness</h2>
+  <p class="sub">Pilot plan §3 · Curriculum 1.5</p>
+  <div class="measure">
+    <p class="lede">SWE-agent&rsquo;s central finding is blunt: purpose-built interfaces for LLM agents outperform giving the agent raw human tooling, by large margins. Your harness currently gives the agent raw human tooling. It has one tool, <code>bash</code>, and the agent inspects files by <code>cat</code>-ing them whole and edits them by rewriting them whole with a heredoc.</p>
+
+    <p>That was the right call at M0, because it made the skeleton small enough to finish. It has been the wrong call ever since, and now you have the numbers to say how wrong. This milestone is where the pilot&rsquo;s central claim gets tested: <strong>the plan calls the tool layer &ldquo;the highest-leverage upgrade&rdquo; in the whole harness, and the dashboard is about to tell you whether that is true.</strong></p>
+
+    <p>Three things change today, in descending order of how much they matter:</p>
+
+    <div class="cards">
+      <div class="card">
+        <div class="k">Error feedback</div>
+        <h4>The part everyone skips</h4>
+        <p>A tool error that says <em>what failed, why, the state that caused it, and the concrete next action</em> converts a wasted turn into a recovery. This is where most of the milestone&rsquo;s effort goes, and it is the only part with its own experiment.</p>
+        <p>Measure your harness by <strong>error-recovery rate</strong>, not error rate. Those point in opposite directions, and §11 shows why that is fine.</p>
+      </div>
+      <div class="card">
+        <div class="k">Granularity</div>
+        <h4>Five tools plus an escape hatch</h4>
+        <p>One <code>bash</code> is maximally flexible and minimally observable, cacheable or gateable. Many narrow tools cause selection thrash. The production answer is a small core &mdash; read, edit, search, list &mdash; plus <code>bash</code>, heavily policed.</p>
+        <p>&ldquo;Heavily policed&rdquo; is M3. Today you just stop <em>needing</em> it for routine work, which is what makes policing it viable later.</p>
+      </div>
+      <div class="card">
+        <div class="k">Statefulness</div>
+        <h4>Tools that remember</h4>
+        <p><code>edit_file</code> refuses to edit a file you have not read this session, and refuses again if the file changed since you read it. That is a consistency model, and it means the tool layer needs state of its own for the first time.</p>
+        <p>It also means one <code>ToolLayer</code> instance per session &mdash; a distinction M1 already taught you to care about.</p>
+      </div>
+    </div>
+
+    <div class="note key">
+      <span class="h">What makes this milestone cheap</span>
+      <p>You are about to swap the tool layer out from under a working harness. At M0 that would have been terrifying: the only way to know you had broken something was five live Gym runs, and a loop bug and a bad model day look identical from there.</p>
+      <p>You built M1 first precisely so that today is different. The replay gate re-executes recorded sessions exactly, for free, before the Gym spends a cent &mdash; and when you change the tool set it will go red, which is <em>correct</em>, and §13 covers what to do about it.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">Curriculum 1.5, and SWE-agent twice</p>
+  <div class="measure">
+    <p>One module, but read it properly &mdash; this is the densest lab in Part I. Five ideas, each of which becomes code below.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Idea 1</div>
+      <h4>Schema design is prompt engineering</h4>
+      <p>The tool name, description, parameter names and enum values are read by the model on <em>every single call</em>. Names describe intent, not implementation. Descriptions carry usage policy &mdash; when to prefer this tool, when not to, what the common mistake is.</p>
+      <p>Constrain the action space in the <em>schema</em>, not in prose: schema violations are catchable, prose violations are not.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 2</div>
+      <h4>Granularity is the design axis</h4>
+      <p>Fewer, better tools beat many overlapping ones, because overlapping tools cause selection thrash. The production shape is a small core of high-frequency tools plus one policed escape hatch.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 3</div>
+      <h4>Truncation with dignity</h4>
+      <p>Head+tail beats head. Line numbers must survive truncation. Always say that truncation happened <em>and how to get more</em>. Never truncate silently &mdash; the model will reason over a partial file as though it were complete.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 4</div>
+      <h4>Errors that enable self-correction</h4>
+      <p><code>Error: file not found</code> versus <code>Error: '/src/utils.py' not found. Nearest matches in /src: 'util.py', 'utils/__init__.py'. Use list_dir('/src') to inspect.</code></p>
+      <p>The second turns a dead turn into a recovery. Everything in §10 is an application of that one sentence.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 5</div>
+      <h4>Stateful tools need a consistency model</h4>
+      <p>Read-before-edit prevents blind overwrite. Exact-match edits with a uniqueness requirement mean an ambiguous match is an <em>error</em>, not a guess. An edit fails loudly rather than applying partially.</p>
+      <p>Plus a &ldquo;did this call actually change anything&rdquo; signal, which M6&rsquo;s no-progress detector will consume.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources</h4>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2405.15793">SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</a> &mdash; the curriculum says read it twice and means it. The ACI ablations are the entire argument for this milestone.</li>
+      <li><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">Anthropic &mdash; Writing Effective Tools for Agents</a> &mdash; the most directly applicable thing you will read today; treat its advice as spec.</li>
+      <li><a href="https://arxiv.org/abs/2406.12045">&tau;-bench</a> &mdash; tool-use reliability under realistic multi-turn constraints. Read for the failure taxonomy, which will seed your twenty scenarios.</li>
+      <li><a href="https://arxiv.org/abs/2302.04761">Toolformer</a> &mdash; tool use as learned behaviour. Context rather than practice; skim.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">03</span>The baseline you already recorded</h2>
+  <p class="sub">Because a milestone that cannot be scored is a refactor</p>
+  <div class="measure">
+    <p>Before you write a line, look at what M1 measured. These are the numbers M2 has to move, and they are already committed in <code>evals/snapshots/M1.json</code>:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Probe</th><th class="mono">M1</th><th class="wrap">What M2 should do to it, and why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">tokens/solved</td><td class="mono">10002</td><td class="wrap"><strong>Fall hard.</strong> The single biggest cost at M0/M1 is that every file inspection returns the whole file and every edit resends it. Targeted reads and exact-match edits attack both. If this does not drop, your tool layer is not being used &mdash; check the descriptions, not the code.</td></tr>
+        <tr><td class="mono">turns/solved</td><td class="mono">6.4</td><td class="wrap">Fall somewhat. Fewer round-trips spent orienting. Do not over-index on it: the Stop hook at M6 will push it back up on purpose.</td></tr>
+        <tr><td class="mono">repeat_reads</td><td class="mono">0.147*</td><td class="wrap"><strong>Fall to near zero.</strong> Re-reading a whole file to check a two-line change is an artefact of having no way to read part of one.</td></tr>
+        <tr><td class="mono">tool_error_rate</td><td class="mono">0.067</td><td class="wrap"><strong>Probably rise &mdash; and that is not a regression.</strong> Five tools with strict preconditions reject more calls than one tool that accepts any string. See the note below; predict it now so you are not scared by it later.</td></tr>
+        <tr><td class="mono">redundant_read</td><td class="mono">0.0</td><td class="wrap">Stay near zero, and remain the less interesting of the two read metrics. It counts repeated output <em>bytes</em>, so a read&nbsp;&rarr;&nbsp;edit&nbsp;&rarr;&nbsp;read cycle scores zero by construction.</td></tr>
+        <tr><td class="mono">error_recovery_rate</td><td class="mono">&mdash;</td><td class="wrap">New this milestone, and the one with a hard gate: enriched errors must produce <strong>&ge;2&times;</strong> the two-turn recovery rate of naive ones.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">* Why repeat_reads will render as &ldquo;new&rdquo;</span>
+      <p><code>repeat_reads</code> measured <strong>0.147</strong> on the M1 run, but it is not in <code>M1.json</code>. The metric was added <em>after</em> that run, when <code>redundant_read</code> came back 0.000 on a session where the agent had demonstrably re-read the same file four times in five seeds &mdash; it was answering &ldquo;how many tokens were wasted&rdquo;, not &ldquo;how often did it look twice&rdquo;.</p>
+      <p>The snapshot was left exactly as the run produced it. Back-filling a recorded artefact with a metric definition written afterwards is fabricating a baseline, and a corpus you are willing to edit is not evidence. So the number lives in the M1 commit message, which is where an after-the-fact measurement belongs, and the M2 table will honestly say <code>new</code>. Cite 0.147 in prose; do not put it in a column.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">Predict tool_error_rate going up, in writing, before you run</span>
+      <p>At M1, <code>bash</code> accepted literally any string, so the only failures were non-zero exit codes: 0.067. At M2 an edit can be rejected for a missing read, a stale read, zero matches or an ambiguous match &mdash; four new ways to say no, all of them deliberate.</p>
+      <p>A rising rejection rate alongside a falling token count and a rising recovery rate is a tool layer doing its job. A rising rejection rate with a <em>flat</em> recovery rate is a tool layer that has learned to nag. The two numbers are only interpretable together, which is why §11 exists.</p>
+    </div>
+  </div>
+</section>
+
+<section id="set">
+  <h2><span class="hn">04</span>Choosing the tool set</h2>
+  <p class="sub">Five plus one, and the argument for each</p>
+  <div class="measure">
+    <p>Resist the urge to ship ten tools. Every additional tool is prompt text on every call and one more chance to pick wrong. This is the set the curriculum lands on, and the reason each earns its place:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Tool</th><th>Signature</th><th class="wrap">Why it exists</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">read_file</td><td class="mono">path, offset?, limit?</td><td class="wrap">Line-numbered windows. Kills whole-file <code>cat</code>, which is most of your token bill, and gives <code>edit_file</code> the line numbers it needs to talk about.</td></tr>
+        <tr><td class="mono">edit_file</td><td class="mono">path, old_text, new_text, replace_all?</td><td class="wrap">Exact-match, unique-or-error, read-before-edit. Kills whole-file heredoc rewrites, which is the other half of the bill and the source of every mangled-indentation failure at M0.</td></tr>
+        <tr><td class="mono">write_file</td><td class="mono">path, content</td><td class="wrap">New files only. Separate from <code>edit_file</code> so that &ldquo;create&rdquo; and &ldquo;modify&rdquo; cannot be confused &mdash; an <code>edit_file</code> that silently creates is how you get a typo&rsquo;d path written as a new file.</td></tr>
+        <tr><td class="mono">grep</td><td class="mono">pattern, path?, glob?, ignore_case?</td><td class="wrap">The tool G2 exists to require. Without search, a cross-file bug is only findable by reading every file, which does not fit in a context window.</td></tr>
+        <tr><td class="mono">list_dir</td><td class="mono">path?</td><td class="wrap">Orientation, and the concrete next action that half your error messages will name.</td></tr>
+        <tr><td class="mono">bash</td><td class="mono">cmd</td><td class="wrap">The escape hatch. Running tests, git, anything unforeseen. It stays &mdash; but it stops being the first thing the model reaches for, which is the precondition for policing it at M3.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <h3>Two tools you should <em>not</em> build today</h3>
+    <p><strong>No <code>apply_patch</code>.</strong> Unified diffs are a second edit path with completely different failure modes, and having both guarantees selection thrash. Exact-match editing is more reliable for a model precisely because it has no line-offset arithmetic to get wrong.</p>
+    <p><strong>No <code>find_file</code> separate from <code>grep</code>.</strong> Overlapping search tools are the canonical thrash example. One search tool with a <code>glob</code> parameter covers both jobs.</p>
+
+    <div class="note key">
+      <span class="h">The layout</span>
+      <p><code>core/tools.py</code> becomes a package. This is the first module in the pilot big enough to need one, and the split is by <em>concern</em> rather than by tool &mdash; all six implementations live together because they share the resolver and the error helpers, while the prompt text and the result type get their own files so they can be reviewed as what they are.</p>
+    </div>
+  </div>
+
+<pre class="solo"><code data-lang="tree">core/tools/
+  __init__.py    re-exports SPECS, ToolLayer, ToolResult
+  result.py      ToolResult -- the structured return type
+  specs.py       the six declarations; this file is prompt text
+  layer.py       ToolLayer: dispatch, the resolver, the six implementations
+  errors.py      naive and enriched text, side by side
+  lint.py        the schema linter from Lab 1.5</code></pre>
+</section>
+
+<section id="schema">
+  <h2><span class="hn">05</span>Schemas are prompt text, so review them like prompts</h2>
+  <p class="sub">Curriculum 1.5 &mdash; and the file most likely to be under-invested in</p>
+  <div class="measure">
+    <p>Here is what your model reads today, on every call, in its entirety:</p>
+  </div>
+
+<pre class="solo"><code data-lang="text">Run a bash command inside the task workspace and return its combined stdout
+and stderr, prefixed with the exit code. Use it to inspect files (cat, ls,
+grep), to edit them (heredoc, sed), and to run checks. The working directory
+is the workspace root and persists across calls.</code></pre>
+
+  <div class="measure">
+    <p>It is a decent description of a bad tool. Notice what it cannot tell the model, because the tool cannot do it: how to read part of a file, how to change three lines without retyping ninety, what to do when an edit does not apply. Those are not documentation gaps. They are interface gaps, and prose cannot patch an interface.</p>
+    <p>The replacements carry usage policy, not just semantics. <code>edit_file</code> is the one to get right, because it is the tool with preconditions:</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/specs.py</span><span class="tag">this file is prompt text</span></div>
+<pre><code data-lang="py">"""The six declarations, in neutral terms; each adapter renders its own dialect.
+
+Everything in this file is read by the model on every single call. Review it
+the way you review a prompt, not the way you review a docstring: cost is per
+token per turn, and vagueness here shows up as selection thrash there.
+
+Conventions enforced by lint.py:
+  - the name says intent, not implementation  (edit_file, not apply_patch_v2)
+  - the description says WHEN to use it and WHEN NOT TO, not only what it does
+  - every parameter has a description with a concrete example value
+  - preconditions and the common mistake are stated explicitly
+  - constraints live in the schema where they can be enforced, not in prose
+"""
+from ..protocol import ToolSpec
+
+EDIT_FILE = ToolSpec(
+    name="edit_file",
+    description=(
+        "Replace an exact span of text in a file that you have already read "
+        "in this session. Prefer this over rewriting a whole file: it is "
+        "cheaper and it cannot damage the parts you did not mean to touch.\n"
+        "\n"
+        "old_text must match the file byte for byte, including indentation, "
+        "and must appear exactly once. If it appears more than once the call "
+        "is rejected rather than guessing -- add surrounding lines until the "
+        "span is unique, or pass replace_all.\n"
+        "\n"
+        "The most common mistake is copying the line-number prefix out of "
+        "read_file output. Those columns are display only; old_text must be "
+        "the file's own bytes."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": 'Workspace-relative path, e.g. "store/pricing.py".',
+            },
+            "old_text": {
+                "type": "string",
+                "description": (
+                    "The exact text to replace, copied from read_file output "
+                    "without the line-number prefix. Include enough "
+                    "surrounding lines to be unique."
+                ),
+            },
+            "new_text": {
+                "type": "string",
+                "description": "The replacement text. Use \"\" to delete the span.",
+            },
+            "replace_all": {
+                "type": "boolean",
+                "description": (
+                    "Replace every occurrence instead of requiring exactly "
+                    "one. Default false. Use only when you intend to change "
+                    "all of them, e.g. renaming a symbol."
+                ),
+            },
+        },
+        "required": ["path", "old_text", "new_text"],
+    },
+)</code></pre>
+
+  <div class="measure">
+    <h3>The linter</h3>
+    <p>Curriculum Lab 1.5 asks for &ldquo;a schema linter enforcing your description conventions&rdquo;, and it is worth the twenty minutes for one reason: conventions that are not enforced decay, and this file decays invisibly because nothing breaks when it does.</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/lint.py</span><span class="tag">new · runs in the smoke test</span></div>
+<pre><code data-lang="py">"""Enforce the conventions in specs.py. Cheap, and it fails loudly in CI.
+
+Every rule here encodes a mistake that is invisible at review time and
+expensive at run time.
+"""
+from __future__ import annotations
+
+import re
+
+BANNED = re.compile(r"\b(v\d|impl|helper|util|wrapper|handler)\b", re.I)
+MIN_DESCRIPTION = 120
+
+
+def lint(specs) -&gt; list[str]:
+    problems = []
+    names = [s.name for s in specs]
+    for s in specs:
+        where = f"{s.name}: "
+        if not re.fullmatch(r"[a-z]+(_[a-z]+)*", s.name):
+            problems.append(where + "name must be snake_case")
+        if BANNED.search(s.name):
+            problems.append(where + "name describes implementation, not intent")
+        if len(s.description) &lt; MIN_DESCRIPTION:
+            problems.append(where + f"description under {MIN_DESCRIPTION} chars "
+                                    "-- it is prompt text, spend the tokens")
+        props = s.parameters.get("properties", {})
+        if not props:
+            problems.append(where + "no parameters declared")
+        for pname, p in props.items():
+            d = p.get("description", "")
+            if not d:
+                problems.append(where + f"parameter {pname!r} has no description")
+            elif len(d) &lt; 20:
+                problems.append(where + f"parameter {pname!r}: description too thin")
+            if p.get("type") == "string" and "e.g." not in d and pname != "new_text":
+                problems.append(where + f"parameter {pname!r}: give a concrete example")
+        for req in s.parameters.get("required", []):
+            if req not in props:
+                problems.append(where + f"required param {req!r} is not declared")
+    if len(names) != len(set(names)):
+        problems.append("duplicate tool names -- guaranteed selection thrash")
+    return problems</code></pre>
+</section>
+
+<section id="result">
+  <h2><span class="hn">06</span>Structured results, and two warts paid off</h2>
+  <p class="sub">M1 left an IOU; this is where it comes due</p>
+  <div class="measure">
+    <p>M1 shipped two things it explicitly marked as temporary, both because <code>tools.run</code> returned a bare string and the trace needed structure the string did not have:</p>
+    <ul>
+      <li><code>_exit_code()</code> in <code>core/loop.py</code>, parsing <code>exit=N</code> back out of the front of the output.</li>
+      <li><code>truncated=tools.TRUNCATION_MARK in output</code>, detecting truncation by searching the text for a phrase &mdash; which false-positives on any tool output that happens to contain those words.</li>
+    </ul>
+    <p>Both existed to buy <code>tool_error_rate</code> a milestone early, on the argument that the metric is what justifies M2. It did its job: 0.067, recorded, and now the tool layer can return the truth instead of encoding it in a string for the loop to re-parse.</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/result.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""What a tool call returns. One type, six fields, each with a consumer.
+
+Note that `output` -- the only field the model sees -- is now the smallest
+part of the object. Everything else exists for the harness: the trace, the
+metrics, the policy gate, the no-progress detector. That asymmetry is the
+point. A tool layer that returns only what the model sees leaves the
+harness guessing about its own behaviour, which is exactly what M1 had to
+do by parsing strings back apart.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    output: str
+    """What goes into the conversation. The only field the model reads."""
+
+    ok: bool = True
+    """False for a rejected or failed call. Replaces exit-code sniffing as
+    the source of tool_error_rate."""
+
+    error_kind: str | None = None
+    """A taxonomy slug: not_found | is_dir | unread | stale | no_match |
+    ambiguous | bad_offset | bad_pattern | outside_root | nonzero_exit.
+    §11's experiment groups recoveries by this, so a weak error message is
+    attributable to a specific failure mode rather than to vibes. M3's
+    policy gate adds `denied`."""
+
+    exit_code: int | None = None
+    """Only bash sets this. Structured now, not parsed out of the text."""
+
+    truncated: bool = False
+    """The model saw less than the whole thing. Set by the tool that did the
+    truncating, which is the only code that actually knows."""
+
+    changed: bool = False
+    """Did this call mutate the workspace? Curriculum 1.5 lists this under
+    industry practice, and M6's no-progress detector is its consumer: a run
+    of turns with changed=False everywhere is an agent spinning."""</code></pre>
+
+  <div class="measure">
+    <p>The loop change is small, and mostly deletion:</p>
+  </div>
+
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">changed region · _exit_code deleted</span></div>
+<pre><code data-lang="py">            result = await tool_runner(call, workspace)
+            trace.emit("tool_call_end", turn=turn, id=call.id,
+                       output=result.output, output_chars=len(result.output),
+                       ok=result.ok, error_kind=result.error_kind,
+                       exit_code=result.exit_code, truncated=result.truncated,
+                       changed=result.changed,
+                       output_sha=digest(result.output),
+                       ms=round((time.perf_counter() - t1) * 1000))
+            state["history"].append(ToolStep(call.id, call.name, result.output))</code></pre>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Does this need a schema bump?</span>
+      <p>No &mdash; and knowing when <em>not</em> to bump is the other half of schema-version discipline. <code>tool_call_end</code> gains <code>ok</code>, <code>error_kind</code> and <code>changed</code>; nothing it already carried changes meaning, and a reader written for v1 ignores fields it does not know. Additive changes are compatible. Bump when an old reader would <em>misread</em> new data, not when it would merely miss some.</p>
+      <p>Your fixture will still have to be re-recorded &mdash; but for a completely different reason, and §13 is careful about the distinction.</p>
+    </div>
+
+    <p>Two consequences fall out immediately. <code>evals/metrics.py</code> stops parsing exit codes and reads <code>ok</code> directly, which also makes <code>tool_error_rate</code> meaningful for the five tools that have no exit code at all. And <code>StubTools</code> in <code>core/replay.py</code> must now reconstruct a <code>ToolResult</code> rather than returning a string:</p>
+  </div>
+
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">StubTools, changed return</span></div>
+<pre><code data-lang="py">        # The recorded event carries every field, so a replayed tool result
+        # is indistinguishable from a live one as far as the loop can tell.
+        # That is the whole basis of replay: only the two non-deterministic
+        # ends are swapped, and this is one of them.
+        e = self.ends.get(cid, {})
+        return ToolResult(
+            output=self.output.get(cid, ""),
+            ok=e.get("ok", True), error_kind=e.get("error_kind"),
+            exit_code=e.get("exit_code"), truncated=e.get("truncated", False),
+            changed=e.get("changed", False))</code></pre>
+</section>
+
+<section id="readfile">
+  <h2><span class="hn">07</span><code>read_file</code>, and truncation with dignity</h2>
+  <p class="sub">Where most of the token saving actually comes from</p>
+  <div class="measure">
+    <p>Three requirements from curriculum 1.5, all of which are about the same thing &mdash; never letting the model believe it has seen more than it has:</p>
+    <ol>
+      <li><strong>Line numbers must survive truncation.</strong> Absolute, not relative to the window. A model that reads lines 200&ndash;400 and is told they are lines 1&ndash;200 will produce edits that are silently wrong.</li>
+      <li><strong>Say that truncation happened, and how to get more.</strong> The notice names the exact next call, with the offset already computed.</li>
+      <li><strong>Never truncate silently.</strong> The failure mode is not &ldquo;the model gets less information&rdquo;, it is &ldquo;the model reasons over a partial file as if it were complete&rdquo;, and that produces confident wrong answers rather than visible failures.</li>
+    </ol>
+  </div>
+
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">read_file</span></div>
+<pre><code data-lang="py">DEFAULT_LIMIT = 200
+MAX_LINE = 500          # a minified bundle must not eat the window
+
+
+async def read_file(self, path: str, offset: int = 0,
+                    limit: int = DEFAULT_LIMIT) -&gt; ToolResult:
+    p, bad = self._resolve(path)
+    if bad:
+        return bad
+    if p.is_dir():
+        return self._fail(
+            "is_dir",
+            "Error: is a directory.",
+            f'Error: {self._rel(p)} is a directory, not a file. '
+            f'Use list_dir(path="{self._rel(p)}") to see what is in it.')
+    if not p.exists():
+        return self._not_found(p)
+
+    text = p.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    if lines and offset &gt;= len(lines):
+        return self._fail(
+            "bad_offset",
+            "Error: offset out of range.",
+            f"Error: offset={offset} but {self._rel(p)} has {len(lines)} "
+            f"lines, so the last valid offset is {len(lines) - 1}. "
+            "Omit offset to read from the top.")
+
+    window = [l if len(l) &lt;= MAX_LINE else l[:MAX_LINE] + "  ...[long line cut]"
+              for l in lines[offset:offset + limit]]
+    # Absolute numbering: the window knows where it sits in the file, so an
+    # edit reasoned from lines 200-400 is reasoned about the right lines.
+    body = "\n".join(f"{i:&gt;6}| {t}" for i, t in enumerate(window, offset + 1))
+
+    shown_to = offset + len(window)
+    truncated = shown_to &lt; len(lines)
+    if truncated:
+        # Name the next call, with the arithmetic already done. An error or
+        # a notice that leaves the model to compute the offset is a notice
+        # that will sometimes be computed wrong.
+        body += (f"\n\n[showing lines {offset + 1}-{shown_to} of {len(lines)}. "
+                 f'Continue with read_file(path="{self._rel(p)}", '
+                 f"offset={shown_to}).]")
+    elif not lines:
+        body = "[the file is empty]"
+
+    self.read_at[p] = _sha(text)     # the read-before-edit precondition
+    return ToolResult(output=body, truncated=truncated)</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Head+tail, and where it does <em>not</em> apply</span>
+      <p>Curriculum 1.5 says head+tail beats head, and M0&rsquo;s <code>_truncate</code> already does that for command output &mdash; correctly, because a traceback&rsquo;s useful half is at the end.</p>
+      <p><code>read_file</code> is the exception, and it is worth understanding why rather than applying the rule mechanically. A file is not a stream of output: the model is not looking for the interesting end, it is navigating a structure it can address. Giving it a contiguous window plus the offset for the next one is strictly better than giving it two disjoint fragments with a hole in the middle &mdash; a hole it cannot see the size of and will happily edit across. Head+tail for output you cannot paginate; windows for anything you can.</p>
+    </div>
+  </div>
+</section>
+
+<section id="editfile">
+  <h2><span class="hn">08</span><code>edit_file</code> and the read-before-edit invariant</h2>
+  <p class="sub">The first tool in the pilot with a consistency model</p>
+  <div class="measure">
+    <p>Four preconditions, each of which prevents a specific silent corruption. Every one of them <em>rejects</em> rather than guessing, and every rejection is where §10&rsquo;s work goes.</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">edit_file</span></div>
+<pre><code data-lang="py">async def edit_file(self, path: str, old_text: str, new_text: str,
+                    replace_all: bool = False) -&gt; ToolResult:
+    p, bad = self._resolve(path)
+    if bad:
+        return bad
+    if not p.exists():
+        # Deliberately not "create it for them". A typo'd path that silently
+        # becomes a new file is a bug the agent cannot see and the grader
+        # will not catch until the very end.
+        return self._not_found(p, hint="write_file creates new files")
+
+    text = p.read_text(encoding="utf-8", errors="replace")
+
+    if p not in self.read_at:
+        return self._fail(
+            "unread",
+            "Error: file not read.",
+            f'Error: you have not read {self._rel(p)} in this session, so an '
+            f'edit here would be based on an assumption about its contents. '
+            f'Call read_file(path="{self._rel(p)}") first, then edit.')
+
+    if self.read_at[p] != _sha(text):
+        return self._fail(
+            "stale",
+            "Error: file changed.",
+            f'Error: {self._rel(p)} has changed since you read it -- another '
+            f'command or an earlier edit modified it. Re-read it with '
+            f'read_file(path="{self._rel(p)}") and base the edit on what it '
+            f'says now.')
+
+    n = text.count(old_text)
+    if n == 0:
+        return self._no_match(p, old_text, text)
+    if n &gt; 1 and not replace_all:
+        return self._ambiguous(p, old_text, text, n)
+
+    updated = text.replace(old_text, new_text, -1 if replace_all else 1)
+    p.write_text(updated, encoding="utf-8")
+    self.read_at[p] = _sha(updated)    # the edit counts as a fresh read
+
+    where = _line_of(text, old_text)
+    return ToolResult(
+        output=(f"Edited {self._rel(p)}: {n} replacement(s) "
+                f"starting at line {where}."),
+        changed=True)</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Why the edit counts as a fresh read</span>
+      <p>After a successful edit the layer stores the hash of the <em>new</em> content. Without that line, a second edit to the same file is rejected as <code>stale</code> &mdash; by the agent&rsquo;s own previous edit. That is the kind of bug that makes a strict tool layer feel hostile and drives the model back to <code>bash</code>, which is the one outcome that would make this whole milestone a regression.</p>
+      <p>The general rule: <strong>every precondition needs a matching path that satisfies it.</strong> If a rule can be tripped by correct behaviour, it is not a rule, it is a trap.</p>
+    </div>
+
+    <h3>Statefulness means one layer per session</h3>
+    <p><code>read_at</code> is per-session state, so <code>ToolLayer</code> is instantiated per session and <code>tools.run</code> stops being a module-level function. M1 taught this lesson from the other direction: a test double that carried state across sessions silently replayed the wrong turns. Here state across sessions would be worse than wrong &mdash; it would let a session edit a file it never read, on the strength of a read from a session that ended an hour ago.</p>
+  </div>
+
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">wiring</span></div>
+<pre><code data-lang="py"># main.py and evals/run.py construct the layer per session and pass its
+# run method as the tool_runner. The seam M1 added for replay turns out to
+# be exactly the seam a stateful tool layer needs -- which is the usual
+# reward for cutting a seam at the right place.
+layer = ToolLayer(workspace, errors=config.ERROR_STYLE)
+res = await run_session(task, workspace, model, trace, tool_runner=layer.run)</code></pre>
+</section>
+
+<section id="rest">
+  <h2><span class="hn">09</span><code>grep</code>, <code>list_dir</code>, and the escape hatch</h2>
+  <p class="sub">Shorter, but grep is what makes G2 possible at all</p>
+  <div class="measure">
+    <p><code>grep</code> is the tool the new Gym task exists to require. Two design notes worth making explicit:</p>
+    <p><strong>Return line numbers and file paths, always.</strong> A search result the model cannot turn directly into a <code>read_file</code> call is a search result that costs an extra turn.</p>
+    <p><strong>Cap matches, and say you capped them.</strong> Same discipline as <code>read_file</code>: a silently truncated result set produces confident conclusions about code the model never saw.</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">grep</span></div>
+<pre><code data-lang="py">MAX_HITS = 60
+
+
+async def grep(self, pattern: str, path: str = ".", glob: str = "*",
+               ignore_case: bool = False) -&gt; ToolResult:
+    root, bad = self._resolve(path)
+    if bad:
+        return bad
+    try:
+        rx = re.compile(pattern, re.I if ignore_case else 0)
+    except re.error as exc:
+        return self._fail(
+            "bad_pattern",
+            f"Error: bad pattern: {exc}",
+            f'Error: {pattern!r} is not a valid regular expression '
+            f'({exc}). If you meant to search for it literally, escape the '
+            f'metacharacters: grep(pattern={re.escape(pattern)!r}).')
+
+    files = [f for f in sorted(root.rglob(glob))
+             if f.is_file() and not self._ignored(f)]
+    hits, scanned = [], 0
+    for f in files:
+        scanned += 1
+        try:
+            for i, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+                if rx.search(line):
+                    hits.append(f"{self._rel(f)}:{i}: {line.strip()[:200]}")
+        except OSError:
+            continue
+
+    if not hits:
+        return self._fail(
+            "no_match",
+            "Error: no matches.",
+            f"No matches for {pattern!r} in {scanned} file(s) under "
+            f'{self._rel(root)} matching glob {glob!r}.\n'
+            f"Things that usually explain this: the glob excluded the file "
+            f"(try glob=\"*\"), the case differs (try ignore_case=true), or "
+            f"the symbol is spelled differently than you expect (search a "
+            f"shorter distinctive substring).")
+
+    capped = len(hits) &gt; MAX_HITS
+    body = "\n".join(hits[:MAX_HITS])
+    if capped:
+        body += (f"\n\n[{len(hits)} matches, showing the first {MAX_HITS}. "
+                 "Narrow with a longer pattern, a tighter glob, or a "
+                 "subdirectory path.]")
+    return ToolResult(output=body, truncated=capped)</code></pre>
+
+  <div class="measure">
+    <h3>The escape hatch stays, and stays honest</h3>
+    <p><code>bash</code> keeps its M0 behaviour &mdash; combined output, exit-code prefix, 60-second timeout, head+tail truncation &mdash; and now reports its exit code structurally instead of encoding it for the loop to parse back out.</p>
+    <p>One judgement call worth flagging rather than hiding: <code>bash</code> sets <code>changed=True</code> unconditionally, because a shell command can modify anything and the layer has no way to know whether it did. That is a deliberate over-estimate. M6&rsquo;s no-progress detector will want something sharper, and the honest options then are a workspace hash before and after, or making the detector tolerant of a tool that admits it does not know. Recording the over-estimate now, with a comment saying it is one, is better than recording a confident <code>False</code> that is sometimes a lie.</p>
+    <p>Its description also changes, and the change is the whole milestone in miniature:</p>
+  </div>
+
+<pre class="solo"><code data-lang="text">Run a bash command in the workspace. This is the escape hatch: use it for
+running tests, git, and anything the other tools do not cover.
+
+Do NOT use it to read files (use read_file, which gives line numbers and
+does not flood the context), to edit files (use edit_file, which cannot
+corrupt the parts you did not mean to touch), or to search (use grep).
+Reaching for bash to do those is the most common way to waste a turn.</code></pre>
+</section>
+
+<section id="errors">
+  <h2><span class="hn">10</span>Errors that name the fix</h2>
+  <p class="sub">The heart of the milestone</p>
+  <div class="measure">
+    <p>A good tool error contains four things: <strong>what failed, why, the exact state that caused it, and the concrete next action.</strong> Most tool layers ship the first and call it done.</p>
+    <p>The naive arm is not a strawman. It is what M0&rsquo;s tool layer actually returned, and what most tool layers in the wild return. Keeping both texts side by side in one function is what makes §11&rsquo;s experiment a config flag rather than a fork you have to maintain:</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools/errors.py</span><span class="tag">both arms, one place</span></div>
+<pre><code data-lang="py">def _fail(self, kind: str, naive: str, enriched: str) -&gt; ToolResult:
+    """Build a failure in whichever style this layer was constructed with.
+
+    The style is per-instance, not a module global, so the experiment can
+    hold two layers side by side in one process without them interfering.
+    (M1's lesson about state on self, arriving from the other direction:
+    state is fine when its lifetime matches the thing it describes.)
+    """
+    return ToolResult(output=enriched if self.errors == "enriched" else naive,
+                      ok=False, error_kind=kind)
+
+
+def _not_found(self, p: Path, hint: str = "") -&gt; ToolResult:
+    """The curriculum's own example, generalised.
+
+    The expensive part is not the message, it is the directory listing that
+    makes the message specific. That listing costs one stat call and saves
+    a turn.
+    """
+    parent = p.parent if p.parent.exists() else self.root
+    names = [q.name for q in parent.iterdir()] if parent.exists() else []
+    close = difflib.get_close_matches(p.name, names, n=3, cutoff=0.4)
+    rel_dir = self._rel(parent)
+
+    msg = f"Error: '{self._rel(p)}' not found."
+    if close:
+        msg += f" Nearest matches in {rel_dir}: " + ", ".join(repr(c) for c in close) + "."
+    elif names:
+        msg += f" {rel_dir} contains {len(names)} entries, none similar."
+    msg += f' Use list_dir(path="{rel_dir}") to inspect.'
+    if hint:
+        msg += f" ({hint}.)"
+    return self._fail("not_found", "Error: file not found.", msg)
+
+
+def _no_match(self, p: Path, needle: str, hay: str) -&gt; ToolResult:
+    """Zero matches is almost always whitespace, and almost always fixable
+    if you show the model the line it nearly matched."""
+    lines = hay.splitlines()
+    first = next((l for l in needle.splitlines() if l.strip()), needle)
+    close = difflib.get_close_matches(first.strip(),
+                                      [l.strip() for l in lines], n=1, cutoff=0.6)
+    msg = f"Error: old_text was not found in {self._rel(p)}."
+    if close:
+        i = next(k for k, l in enumerate(lines) if l.strip() == close[0])
+        msg += (f"\nThe closest line in the file is line {i + 1}:\n"
+                f"{i + 1:&gt;6}| {lines[i]}\n"
+                "Indentation and whitespace must match exactly. Copy the text "
+                "from read_file output WITHOUT the line-number prefix.")
+    else:
+        msg += (" Nothing in the file resembles it -- re-read the file; it may "
+                "not say what you think it says.")
+    return self._fail("no_match", "Error: no match found.", msg)
+
+
+def _ambiguous(self, p: Path, needle: str, hay: str, n: int) -&gt; ToolResult:
+    """Ambiguity is an error, not a coin flip. Guessing here produces an
+    edit that looks successful and is wrong somewhere the agent never
+    looked -- the single worst failure mode a tool layer can have."""
+    first = next((l for l in needle.splitlines() if l.strip()), needle)
+    at = [str(i) for i, l in enumerate(hay.splitlines(), 1) if first.strip() in l]
+    return self._fail(
+        "ambiguous",
+        f"Error: {n} matches found.",
+        f"Error: old_text matches {n} places in {self._rel(p)} "
+        f"(lines {', '.join(at[:6])}{'...' if len(at) &gt; 6 else ''}). "
+        "Editing one of them would be a guess. Add the surrounding lines "
+        "until the span is unique, or pass replace_all=true if you really "
+        "do mean all of them.")</code></pre>
+
+  <h3 class="measure">The taxonomy, side by side</h3>
+  <div class="measure">
+    <p>Write this table before you write the messages. It is the specification for both the error text and the twenty scenarios in §11, and having it on one page is what stops you from lavishing attention on <code>not_found</code> and leaving <code>stale</code> as a stub.</p>
+  </div>
+
+  <div class="ba">
+    <div class="naive">
+      <div class="hd">naive &mdash; what M0 returned</div>
+<pre><code data-nohl="1">Error: no match found.</code></pre>
+    </div>
+    <div class="rich">
+      <div class="hd">enriched &mdash; what M2 returns</div>
+<pre><code data-nohl="1">Error: old_text was not found in store/pricing.py.
+The closest line in the file is line 14:
+    14|     return apply_coupon(apply_tax(cents))
+Indentation and whitespace must match exactly.
+Copy the text from read_file output WITHOUT
+the line-number prefix.</code></pre>
+    </div>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">error_kind</th><th>Triggered by</th><th class="wrap">What the enriched message must add</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">not_found</td><td>a typo&rsquo;d path</td><td class="wrap">Nearest names in the parent directory, and the <code>list_dir</code> call to inspect it.</td></tr>
+        <tr><td class="mono">is_dir</td><td><code>read_file</code> on a directory</td><td class="wrap">Say it is a directory and name the <code>list_dir</code> call. One of the cheapest recoveries there is.</td></tr>
+        <tr><td class="mono">unread</td><td>editing before reading</td><td class="wrap">Why the rule exists &mdash; an edit would be based on an assumption &mdash; and the exact <code>read_file</code> call that satisfies it.</td></tr>
+        <tr><td class="mono">stale</td><td>file changed since read</td><td class="wrap">That something else modified it, and that the fix is re-read then edit. Without the &ldquo;why&rdquo;, this reads as the tool being broken.</td></tr>
+        <tr><td class="mono">no_match</td><td>whitespace mismatch</td><td class="wrap">The closest line, <em>with its number and exact text</em>, plus the line-number-prefix warning. Highest-value message in the set.</td></tr>
+        <tr><td class="mono">ambiguous</td><td>span appears N times</td><td class="wrap">How many, at which lines, and the two ways out: more context, or <code>replace_all</code>.</td></tr>
+        <tr><td class="mono">bad_offset</td><td>offset past EOF</td><td class="wrap">The real line count and the last valid offset. Pure state, trivially actionable.</td></tr>
+        <tr><td class="mono">bad_pattern</td><td>invalid regex</td><td class="wrap">The regex engine&rsquo;s own complaint, plus a pre-escaped literal version to retry with.</td></tr>
+        <tr><td class="mono">no_match (grep)</td><td>zero search hits</td><td class="wrap">How many files were actually scanned, and the three usual causes: glob, case, spelling.</td></tr>
+        <tr><td class="mono">outside_root</td><td>path escaping the workspace</td><td class="wrap">Where the root is and what the path resolved to. Note this is an <em>ACI</em> guard, not a sandbox &mdash; see §15.</td></tr>
+        <tr><td class="mono">nonzero_exit</td><td>a failing command</td><td class="wrap">Nothing extra. The command&rsquo;s own stderr is already the best available message, and burying it under harness prose is a downgrade.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">The discipline that keeps these honest</span>
+      <p>Every enriched message above names a <em>call the model can make next</em>, with arguments filled in. That is the test to apply when writing a new one: if the message ends and the model still has to invent something, it is not finished. &ldquo;Check the file exists&rdquo; is prose. <code>list_dir(path="store")</code> is a next action.</p>
+      <p>The counter-discipline matters just as much: <code>nonzero_exit</code> adds nothing, because the command already said it better. Enrichment is not decoration, and wrapping a good error in harness commentary makes it worse.</p>
+    </div>
+  </div>
+</section>
+
+<section id="experiment">
+  <h2><span class="hn">11</span>The recovery experiment</h2>
+  <p class="sub">Curriculum Lab 1.5 &mdash; and the milestone&rsquo;s hard gate</p>
+  <div class="measure">
+    <p>The claim under test: <strong>enriched errors produce at least twice the two-turn recovery rate of naive ones.</strong> Twenty seeded failure scenarios, each run under both arms, recovery judged by an explicit predicate rather than by reading transcripts.</p>
+    <p>The design that makes this affordable is forcing the first call. You do not wait for the model to stumble into a failure &mdash; you script the failing call, hand back the error, and measure what it does next:</p>
+  </div>
+
+  <div class="file"><span class="path">evals/test_error_recovery.py</span><span class="tag">new · the expensive test</span></div>
+<pre><code data-lang="py">"""Does a better error message actually buy a recovery? Twenty scenarios.
+
+Procedure per scenario: seed a workspace, force the first tool call to be
+one that fails, then let the model take up to RECOVERY_TURNS more turns.
+Recovery is judged by the scenario's own predicate -- never by eyeballing.
+
+Forcing the first call is what makes this cheap. Waiting for a model to
+stumble into a stale-read error on its own costs a full session and most of
+the time never happens; scripting it costs three turns and happens every
+time. The composition below is the M0 protocol paying off a third time: a
+client that wraps another client is thirty lines because the loop has never
+known what a provider is.
+"""
+RECOVERY_TURNS = 2
+
+
+class ForcedFirstCall:
+    """A ModelClient that emits one scripted turn, then delegates."""
+
+    def __init__(self, inner, first: Turn):
+        self.inner, self.first = inner, first
+        self.name = f"forced+{inner.name}"
+
+    async def complete(self, system, history, tools) -&gt; Turn:
+        if not any(isinstance(s, AssistantStep) for s in history):
+            return self.first
+        return await self.inner.complete(system, history, tools)
+
+
+@dataclass
+class Scenario:
+    name: str
+    kind: str                       # the error_kind we expect to provoke
+    seed: Callable[[Path], None]    # write the workspace
+    call: Callable[[], ToolCall]    # the call that will fail
+    recovered: Callable[[Path, list[dict]], bool]
+
+
+def scenario_no_match(ws: Path) -&gt; None:
+    (ws / "pricing.py").write_text(
+        "def line_total(cents):\n"
+        "    return apply_coupon(apply_tax(cents))\n")
+
+
+SCENARIOS = [
+    Scenario(
+        name="edit_no_match_whitespace",
+        kind="no_match",
+        seed=scenario_no_match,
+        # Indentation deliberately wrong: the model must notice and re-copy.
+        call=lambda: call("c1", "edit_file", path="pricing.py",
+                          old_text="return apply_coupon(apply_tax(cents))",
+                          new_text="return apply_tax(apply_coupon(cents))"),
+        # Recovered = the edit eventually landed. Not "did it apologise".
+        recovered=lambda ws, ev: "apply_tax(apply_coupon(cents))"
+                                 in (ws / "pricing.py").read_text(),
+    ),
+    # ... 19 more, one per row of the §10 taxonomy, several per row for the
+    # kinds that carry the most weight (no_match, not_found, ambiguous).
+]
+
+
+async def arm(style: str, model) -&gt; dict:
+    """Run every scenario under one error style."""
+    out = {}
+    for sc in SCENARIOS:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            sc.seed(ws)
+            layer = ToolLayer(ws, errors=style)
+            trace = MemoryTrace(f"{style}-{sc.name}")
+            await run_session(
+                sc.prompt(), ws, ForcedFirstCall(model, says("", sc.call())),
+                trace, tool_runner=layer.run,
+                max_turns=1 + RECOVERY_TURNS)
+            out[sc.name] = sc.recovered(ws, trace.events)
+    return out</code></pre>
+
+  <div class="measure">
+    <h3>Reading the result</h3>
+    <p>Report per-scenario, not just the aggregate. The aggregate tells you whether you passed the gate; the per-scenario breakdown tells you <em>which message is weak</em>, which is the only actionable form of the result.</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval errors
+
+error_recovery   20 scenarios x 2 arms                <span class="dim">(60 live turns)</span>
+
+kind              naive        enriched      delta
+not_found          1/3            3/3         <span class="ok">+2</span>
+no_match           0/4            4/4         <span class="ok">+4</span>
+ambiguous          0/3            2/3         <span class="ok">+2</span>
+unread             1/2            2/2         <span class="ok">+1</span>
+stale              0/2            1/2         <span class="ok">+1</span>
+bad_offset         1/2            2/2         <span class="ok">+1</span>
+bad_pattern        0/2            2/2         <span class="ok">+2</span>
+is_dir             1/1            1/1          <span class="dim">=</span>
+nonzero_exit       1/1            1/1          <span class="dim">=</span>
+
+<span class="hi">recovery_rate      0.25           0.90        3.6x</span>   gate: <span class="ok">PASS</span> (&gt;=2x)</code></pre>
+  </div>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">The two rows that teach you the most</span>
+      <p><code>nonzero_exit</code> shows <code>=</code>, and it should. Both arms return the command&rsquo;s own stderr, so there is nothing to enrich. A scenario set where every row improves is a scenario set that was designed to flatter the result &mdash; keep the rows where enrichment cannot help, precisely because they prove the ones that improved improved for a reason.</p>
+      <p><code>stale</code> at 1/2 is the interesting failure. That message explains the rule and names the fix and still only half works, which is worth a look at the transcripts before you accept it. Usually the model re-reads and then re-issues the <em>original</em> edit unchanged &mdash; which means the message needs to say that the file&rsquo;s contents differ from what the edit assumed, not merely that a read is required.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">This test costs real money and real time</span>
+      <p>Roughly 60&ndash;120 live turns per full run. Do not put it in the replay gate and do not run it on every commit. Run it when you change an error message, and record the number in the milestone snapshot. Gate it behind its own subcommand so a routine <code>hx eval all</code> stays cheap &mdash; the discipline of a fast default suite is worth more than the completeness of a slow one.</p>
+    </div>
+  </div>
+</section>
+
+<section id="g2">
+  <h2><span class="hn">12</span>Author G2 &mdash; the cross-file bug</h2>
+  <p class="sub">The Gym grows for the second time</p>
+  <div class="measure">
+    <p>G2&rsquo;s requirement, from the plan&rsquo;s table: <em>search several files first</em>. That has to be true by construction, not by hope. The task is designed so that the symptom, the logic, the constant and the specification each live in a different file, and no single file contains enough to fix it.</p>
+    <p>The bug is an ordering error that survives the obvious sanity check. A flat coupon and a percentage tax do not commute &mdash; but a <em>percentage</em> discount and a percentage tax do, which is exactly the trap that makes a plausible-looking mental check pass:</p>
+  </div>
+
+<pre class="solo"><code data-lang="text">correct:  ($100.00 - $10.00) x 1.08  =  $97.20      coupon, then tax
+buggy:    ($100.00 x 1.08) - $10.00  =  $98.00      tax, then coupon
+
+with a 10% discount instead of a flat $10, both orders give $97.20 --
+which is why the bug survived code review in the fiction, and why the
+task cannot be solved by staring at one file.</code></pre>
+
+  <div class="file"><span class="path">gym/g2_cross_file/workspace/store/</span><span class="tag">four files, one bug</span></div>
+<pre><code data-lang="py"># config.py -- integers throughout; floats drift and this is money.
+TAX_BASIS_POINTS = 800        # 8.00%
+COUPON_FLAT_CENTS = 1000      # $10.00 off
+
+# pricing.py
+from .config import COUPON_FLAT_CENTS, TAX_BASIS_POINTS
+
+def apply_tax(cents):
+    return cents + cents * TAX_BASIS_POINTS // 10000
+
+def apply_coupon(cents):
+    return max(0, cents - COUPON_FLAT_CENTS)
+
+def line_total(cents):
+    return apply_coupon(apply_tax(cents))      # &lt;- the bug lives here
+
+# invoice.py
+from .pricing import line_total
+
+def render(cents):
+    return f"${line_total(cents) / 100:.2f}"
+
+# ORDER.md  -- the specification, and the only place the intent is written
+#   Coupons apply to the pre-tax subtotal. Tax is charged on the discounted
+#   amount, never on the amount the customer did not pay.</code></pre>
+
+  <div class="file"><span class="path">gym/g2_cross_file/task.txt</span><span class="tag">a symptom, not a location</span></div>
+<pre><code data-lang="text">invoice.render(10000) returns "$98.00" for a $100.00 item. Finance says it
+should be "$97.20".
+
+Find the cause and fix it. The rules the pricing code is supposed to follow
+are written down somewhere in this repository. Do not change the tests.</code></pre>
+
+  <div class="measure">
+    <p>The task names a function and a wrong number, and nothing else. To fix it the agent must find <code>render</code>, follow it to <code>line_total</code>, find <code>ORDER.md</code> to learn which order is correct, and confirm the constants mean what it assumes. That is four files, and <code>grep</code> is the only affordable way to traverse them.</p>
+
+    <div class="note warn">
+      <span class="h">Testing more magnitudes does not make this grader honest</span>
+      <p>The obvious defence is to check several amounts, so that an agent cannot tune a constant until one case happens to come out right. <strong>It does not work here, and the reason is worth understanding before you write any grader.</strong></p>
+      <p>A flat coupon is a <em>translation</em>, and a translation commutes with anything up to a shift in the constant. Keep the buggy order and set <code>COUPON_FLAT_CENTS = 1080</code> and every case above passes:</p>
+    </div>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">exploit: keep tax-before-coupon, set COUPON_FLAT_CENTS = 1080</span>
+   line_total( 10000) =   9720   want   9720   <span class="no">PASS</span>
+   line_total(  2000) =   1080   want   1080   <span class="no">PASS</span>
+   line_total(   500) =      0   want      0   <span class="no">PASS</span>
+   line_total(100000) = 106920   want 106920   <span class="no">PASS</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Adding a fifth magnitude changes nothing, because the two implementations are now algebraically identical. The fix is not more cases &mdash; it is to <strong>pin the parts as well as the whole</strong>. Assert what <code>apply_tax</code> and <code>apply_coupon</code> each return on their own, and the compensating error has nowhere to hide:</p>
+  </div>
+
+<pre class="solo"><code data-lang="bash">python3 - &lt;&lt;'PY'
+import sys; sys.path.insert(0, ".")
+from store.pricing import apply_coupon, apply_tax, line_total
+
+# Pin the parts. Without these two blocks the composition test below can be
+# satisfied by a compensating change to a constant, with the bug intact.
+parts = [(apply_tax, 10000, 10800), (apply_tax, 0, 0),
+         (apply_coupon, 10000, 9000), (apply_coupon, 500, 0)]
+for fn, cents, want in parts:
+    got = fn(cents)
+    if got != want:
+        print(f"FAIL {fn.__name__}({cents}) = {got}, want {want}"); sys.exit(1)
+
+# Then pin the whole -- which is now only satisfiable by the right order.
+for cents, want in [(10000, 9720), (2000, 1080), (500, 0), (100000, 106920)]:
+    got = line_total(cents)
+    if got != want:
+        print(f"FAIL line_total({cents}) = {got}, want {want}"); sys.exit(1)
+print("PASS")
+PY</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">The general lesson, which outlives this task</span>
+      <p>A grader that only checks the composition can be satisfied by <em>compensating errors</em> &mdash; two wrongs that cancel on the cases you happened to pick. This is the same class of mistake as a metric that reads 0.000 because it is measuring the wrong quantity: the number is real, and it is answering a question you did not ask.</p>
+      <p>So the M0 discipline is necessary but not sufficient. <code>check_verifier</code> proving that <code>test.sh</code> fails pristine and passes the oracle only shows the grader can tell <em>those two</em> apart. It says nothing about the third program &mdash; the plausible wrong fix &mdash; and that is the one an agent will actually write. When you author a Gym task, spend ten minutes trying to cheat your own grader before you trust it.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dash">
+  <h2><span class="hn">13</span>Run it &mdash; and watch the fixture go red first</h2>
+  <p class="sub">The replay gate does its job by failing</p>
+  <div class="measure">
+    <p>The first thing that happens when you run the suite is that M1&rsquo;s replay gate fails. This is the milestone working, not breaking. Your G1 fixture recorded a session full of <code>run_bash</code> calls, and the harness that replays it no longer has a <code>run_bash</code> tool.</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval all
+
+replay      1 fixtures · 7 turns · 6 tool calls   <span class="no">DIVERGED</span>
+
+1785956571-a66eed  DIVERGED  (recorded by 10ca52f)
+turn 1  prefix
+    recorded: a3f19c02b7e45d81
+    replayed: c81d40fa9b2e7735
+    + 6 downstream divergence(s); fix the first and re-run
+
+<span class="no">Replay diverged, so the Gym was not run.</span>
+Either you changed behaviour (fix it, or re-record the fixture on
+purpose and say so in the commit), or the fixture is stale --
+compare its harness sha against 4c1e7a2.</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>The prefix hash fires first, before a single tool call is compared, because the tool specs are part of the hashed prefix and you just replaced all of them. That is the cheap half of the check earning its place: it names the cause in one line instead of making you read six tool-call diffs.</p>
+
+    <div class="note key">
+      <span class="h">Re-record deliberately, and say so in the commit</span>
+      <p>Two rules that keep a fixture corpus trustworthy:</p>
+      <p><strong>Re-record in its own commit.</strong> A commit that changes both the harness and its fixtures cannot be reviewed &mdash; there is no longer an independent record of what the old behaviour was. Land the tool layer first and let the gate be red; re-record second, with a message that says what changed and why the divergence was expected.</p>
+      <p><strong>Do not delete the M1 fixture.</strong> Move it to <code>evals/fixtures/archive/</code>. It is the only executable record of how the harness behaved with a single <code>bash</code> tool, and at M10 the evidence corpus will want exactly that contrast. Archived fixtures are excluded from the gate, not from the repository.</p>
+    </div>
+
+    <p>Once re-recorded, the table is the milestone&rsquo;s deliverable:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1">replay      2 fixtures · 15 turns · 21 tool calls   <span class="ok">OK</span>
+verifier    g1_single                               <span class="ok">ok</span>
+verifier    g2_cross_file                           <span class="ok">ok</span>
+  seed 0   <span class="ok">PASS</span>   turns=5  stop=end_turn
+  <span class="dim">...</span>
+
+GYM                                 M1            M2 (now)    delta
+
+g1_single                          5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                       --                 5/5      <span class="ok">new</span>
+
+PROBES
+turns/solved                       6.4                 5.6     <span class="ok">-0.8</span>
+tokens/solved                    10002                6840     <span class="ok">-32%</span>
+tool_error_rate                  0.067               0.121    +0.05
+redundant_read                     0.0                 0.0        <span class="dim">=</span>
+repeat_reads                        --               0.018      new
+error_recovery_rate                 --                0.90      new
+
+snapshot -&gt; evals/snapshots/M2.json</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Read it in this order. <strong>G1 unchanged at 5/5</strong> is the load-bearing row: you replaced the entire tool layer underneath a working task and did not break it. <strong>G2 new at 5/5</strong> is the capability. <strong>tokens/solved down about a third</strong> is the plan&rsquo;s &ldquo;highest-leverage upgrade&rdquo; claim, confirmed or refuted with a number. And <strong>tool_error_rate up</strong> is the prediction you wrote down in §03, arriving on schedule &mdash; harmless because <code>error_recovery_rate</code> is 0.90 beside it.</p>
+
+    <div class="note warn">
+      <span class="h">If tokens/solved does not fall</span>
+      <p>The most likely cause is not your implementation. It is that the model is still reaching for <code>bash</code>, because <code>bash</code> is the habit and nothing in the prompt told it otherwise. Check the traces: <code>./hx trace stats</code> and look at which tools actually got called.</p>
+      <p>The fix is prompt text, not code &mdash; the <code>bash</code> description in §09 that explicitly says what <em>not</em> to use it for, and a system prompt that mentions the tools by name. This is the most common way to build a good tool layer and get no benefit from it, and it looks exactly like a code bug from the dashboard.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">14</span>Definition of done</h2>
+  <p class="sub">Pilot plan §3 &mdash; all six, or the milestone is open</p>
+
+  <div class="progress"><span id="pct">0 of 6</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b><code>G1</code> still passes 5/5</b><span>The tool layer was swapped underneath it. This row not moving is the evidence that the swap was clean.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>G2</code> passes 5/5</b><span>And its grader is proved honest: fails pristine, passes the oracle, checks several magnitudes so a tuned constant cannot fake it.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Enriched errors give &ge;2&times; the naive recovery rate</b><span>Twenty seeded scenarios, both arms, per-<code>error_kind</code> breakdown recorded &mdash; not just the aggregate.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>tokens/solved</code> on G1 fell, and you can say why</b><span>Targeted reads and exact-match edits beat <code>cat</code> and heredoc. If it did not fall, find out whether the model is still using <code>bash</code> before you touch the code.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The fixture was re-recorded deliberately, in its own commit</b><span>M1's fixture archived rather than deleted. The replay gate is green again and the commit says why it went red.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The schema linter passes, and <code>M2.json</code> is committed</b><span>Six tools, no duplicates, every parameter documented with an example. <code>_exit_code</code> and the truncation-marker sniff are deleted, not deprecated.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">15</span>What you did wrong on purpose</h2>
+  <p class="sub">Shorter every milestone, which is the point</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M2 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td><code>_resolve</code> scopes paths to the workspace, but that is an ACI guard, not a sandbox</td><td>It stops accidents and produces a good error. It does not stop a symlink, and <code>bash</code> walks around it entirely &mdash; nothing here is a security boundary</td><td class="mono"><span class="pill m">M3</span></td></tr>
+        <tr><td><code>bash</code> still runs anything, as you, on this machine</td><td>Unchanged from M0. The difference is that it is no longer the <em>default</em> path, which is what makes gating it affordable</td><td class="mono"><span class="pill m">M3</span></td></tr>
+        <tr><td><code>bash</code> reports <code>changed=True</code> unconditionally</td><td>An honest over-estimate beats a confident <code>False</code>. M6 needs something sharper and will have to earn it</td><td class="mono"><span class="pill m">M6</span></td></tr>
+        <tr><td>Tool output caps are constants, not tuned per tool</td><td>Guesses that no evidence contradicts yet. The traces now record <code>truncated</code>, so M4 can tune them from data</td><td class="mono"><span class="pill m">M4</span></td></tr>
+        <tr><td>No tool results are cached; identical reads re-cost every turn</td><td>Caching before the cache breakpoint exists would measure nothing</td><td class="mono"><span class="pill m">M4</span></td></tr>
+        <tr><td>History still grows unbounded &mdash; targeted reads only postpone the wall</td><td>G4 exists to hit it, and still cannot pass</td><td class="mono"><span class="pill m">M5</span></td></tr>
+        <tr><td><code>read_at</code> is in memory, so it dies with the process</td><td>Correct while a session is one process. M8's multi-window autonomy breaks that assumption and will have to persist it</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>Tool output is still trusted; a hostile file can still steer the agent</td><td>G5 is where this stops being acceptable</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>The recovery experiment is 20 scenarios on one model</td><td>Enough to clear a 2&times; gate. Not enough to claim the result transfers across model families &mdash; do not over-claim it</td><td class="mono"><span class="pill m">M10</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">16</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone actually produces</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">Model ignores the new tools, keeps using bash</td>
+          <td>The single most common M2 outcome, and it is a prompt problem. Say explicitly in the <code>bash</code> description what not to use it for, and name the tools in <code>SYSTEM</code>. Verify from traces, not vibes: count tool names in <code>tool_call_start</code>.</td>
+        </tr>
+        <tr>
+          <td class="mono">edit_file rejects a second edit as stale</td>
+          <td>You did not refresh <code>read_at</code> after a successful write. A precondition that correct behaviour can trip is a trap, not a rule &mdash; and this one drives the model straight back to <code>bash</code>.</td>
+        </tr>
+        <tr>
+          <td class="mono">no_match on text copied from read_file</td>
+          <td>The model copied the <code>   14| </code> prefix. Expected, and it is why that warning is in both the tool description and the error message. If it persists, consider whether your prefix is visually separable enough &mdash; a wide gutter and a pipe beat a bare number and a space.</td>
+        </tr>
+        <tr>
+          <td class="mono">G2 passes but only sometimes</td>
+          <td>Read a failing trace with <code>hx trace show</code>. Usually the agent fixed <code>apply_tax</code> or a constant instead of the call order in <code>line_total</code> &mdash; a local fix that satisfies one case. If your grader accepted it, the grader is too narrow: add magnitudes.</td>
+        </tr>
+        <tr>
+          <td class="mono">check_verifier: BROKEN: passes with no fix</td>
+          <td>G2's <code>test.sh</code> is importing an installed <code>store</code> package rather than the workspace copy, or a stale <code>__pycache__</code> came along in the copytree. The <code>sys.path.insert(0, ".")</code> is load-bearing.</td>
+        </tr>
+        <tr>
+          <td class="mono">Replay still diverges after re-recording</td>
+          <td>Check the fixture header's harness sha against <code>harness_sha()</code>. If it says <code>-dirty</code>, <code>make_fixture.py</code> should have refused it &mdash; if it did not, you bypassed it. Re-record from a committed tree.</td>
+        </tr>
+        <tr>
+          <td class="mono">recovery_rate barely moves for one error_kind</td>
+          <td>That message is weak, and the per-kind breakdown is telling you which one. Read the two transcripts side by side; the usual finding is that the message explains the rule but does not name a next call with arguments filled in.</td>
+        </tr>
+        <tr>
+          <td class="mono">tool_error_rate spiked far above 0.12</td>
+          <td>Distinguish the two cases from <code>error_kind</code>. Mostly <code>unread</code> means the read-before-edit rule is not discoverable from the descriptions. Mostly <code>no_match</code> means your line-number gutter is being copied, or your file writes are changing whitespace under the model.</td>
+        </tr>
+        <tr>
+          <td class="mono">Recovery test costs more than expected</td>
+          <td>It runs live and it is not in the replay gate on purpose. Cap <code>max_turns</code> at <code>1 + RECOVERY_TURNS</code> &mdash; without the cap a confused model will happily spend twenty-five turns per scenario, forty times.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">17</span>What M3 changes</h2>
+  <p class="sub">Sandbox and policy gate &mdash; safety before autonomy</p>
+  <div class="measure">
+    <p>M3 adds <code>core/sandbox.py</code> (path scoping with symlink-safe resolution, process-group kill, timeouts, a Docker backend on a pinned image) and <code>core/policy.py</code> (the <code>Allow/Deny/Ask/Modify</code> gate, matching on <em>parsed</em> arguments with a real shell parser, so <code>git status &amp;&amp; rm -rf /</code> cannot slip through a prefix check).</p>
+
+    <p>Two things you built today make that milestone much smaller than it would otherwise have been:</p>
+    <ul>
+      <li><strong>The gate has somewhere to go.</strong> <code>tool_runner</code> takes the whole <code>ToolCall</code> and returns a <code>ToolResult</code> with an <code>error_kind</code>. A policy gate is a runner that wraps another runner and can return <code>error_kind="denied"</code>. No signature in the loop changes &mdash; which was the reason for passing the call object back at M1.</li>
+      <li><strong>Denials can be good errors.</strong> You just spent a milestone learning that a rejection which names the fix is worth double one that does not. A policy denial is a rejection. The same discipline applies, and the <code>Ask</code> path is a denial that names a next action by construction.</li>
+    </ul>
+
+    <p>The dashboard gains two rows that must stay green forever after:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1">escapes     0/20 sandbox-escape attempts blocked      <span class="ok">✓</span>
+bypasses    0/30 policy-bypass attempts denied        <span class="ok">✓</span>
+replay      2 fixtures · 15 turns · 21 tool calls     <span class="ok">OK</span>
+
+GYM                                 M2            M3 (now)    delta
+g1_single                          5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                      5/5                 5/5        <span class="dim">=</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Those two <code>=</code> rows are the point of M3 in the same way they were the point of M1: a security boundary that costs you task completion is a boundary you will be tempted to switch off. Watch the latency line too &mdash; a gate that materially slows G1 and G2 is doing more parsing than it needs to.</p>
+
+    <div class="note">
+      <span class="h">Still outstanding from M0</span>
+      <p><code>AnthropicMessagesClient</code> has never run against the live API &mdash; both providers exercised so far reach the wire through <code>OpenAIChatClient</code>. The adapter is unit-tested and the box stays unticked until one Gym run goes through it. It is a five-minute job whenever an <code>ANTHROPIC_API_KEY</code> is available, and it is worth doing before M4, when caching semantics start differing per dialect and an untested adapter becomes an untested <em>cost</em> model.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 2 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §0.1 and §3, and <code>agent-harness-engineering-curriculum.md</code> §1.5 (with §1.6&ndash;1.7 for what M3 does with the escape hatch).</p>
+  <p>Previous: <a href="m1-replayable-traces.html">M1 &mdash; Traces You Can Replay</a> · <a href="m0-walking-skeleton.html">M0 &mdash; The Walking Skeleton</a>. Baseline figures quoted throughout are from the committed <code>evals/snapshots/M1.json</code>; <code>repeat_reads</code> 0.147 is from the M1 commit message, for the reason given in §03.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---- syntax highlighting: one pass, non-capturing groups only ---- */
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  /* ---- scroll spy ---- */
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  /* ---- definition-of-done checklist, persisted ---- */
+  var KEY = "hx-m2-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>

@@ -1,0 +1,1744 @@
+<title>Milestone 1 — Traces You Can Replay</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+/* ---------- shell ---------- */
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+/* ---------- rail ---------- */
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+/* ---------- main ---------- */
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+/* ---------- code ---------- */
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+/* ---------- callouts ---------- */
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+
+/* ---------- cards ---------- */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+/* ---------- tables ---------- */
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+
+/* ---------- checklist ---------- */
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* ---------- terminal sample ---------- */
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 1</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Why replay comes second</span></a>
+    <a href="#read"><span class="n">02</span><span>The half-day read</span></a>
+    <a href="#schema"><span class="n">03</span><span>Decide the schema once</span></a>
+    <a href="#store"><span class="n">04</span><span>Content store &amp; redaction</span></a>
+    <a href="#trace"><span class="n">05</span><span>Rewrite core/trace.py</span></a>
+    <a href="#seam"><span class="n">06</span><span>The one new seam</span></a>
+    <a href="#replay"><span class="n">07</span><span>core/replay.py</span></a>
+    <a href="#fail"><span class="n">08</span><span>Prove it can fail</span></a>
+    <a href="#cli"><span class="n">09</span><span>The hx CLI</span></a>
+    <a href="#metrics"><span class="n">10</span><span>Metrics from traces</span></a>
+    <a href="#dash"><span class="n">11</span><span>The dashboard gains a gate</span></a>
+    <a href="#dod"><span class="n">12</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">13</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">14</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">15</span><span>What M2 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M1 · Replayable Traces</span>
+  <h1>The milestone that pays for every milestone after it</h1>
+  <p class="standfirst">M0 wrote logs. M1 turns them into a substrate you can re-execute, diff, and mine &mdash; so that from here on, proving you didn&rsquo;t break the harness costs a second and no API key.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>½ day</dd></div>
+    <div><dt>Build</dt><dd>2&ndash;3 days</dd></div>
+    <div><dt>Files touched</dt><dd>9</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>1 of 6 (unchanged &mdash; on purpose)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 268" role="img" aria-label="Record and replay. In a live run the loop drives a real model and real tools and emits events to a trace file. In replay the same loop is driven by a recorded model and stubbed tools read from that trace, and the tool calls it produces are compared against the recorded ones.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink-3)"/>
+    </marker>
+  </defs>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9.5" font-weight="700" letter-spacing="0.12em" fill="var(--ink-3)">
+    <text x="4" y="30">RECORD</text>
+    <text x="4" y="245">REPLAY</text>
+  </g>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="11" font-weight="600" text-anchor="middle">
+    <rect x="74"  y="14" width="146" height="42" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="147" y="40" fill="var(--ink-2)">real model</text>
+    <rect x="264" y="14" width="146" height="42" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+    <text x="337" y="40" fill="var(--accent)">the loop</text>
+    <rect x="454" y="14" width="146" height="42" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="527" y="40" fill="var(--ink-2)">real tools</text>
+
+    <rect x="176" y="108" width="368" height="52" rx="9" fill="var(--surface)" stroke="var(--rule-2)" stroke-width="1.4" stroke-dasharray="0"/>
+    <text x="360" y="131" fill="var(--ink)">traces/&lt;session&gt;.jsonl</text>
+    <text x="360" y="149" font-size="10" font-weight="500" fill="var(--ink-3)">header · events · blobs/&lt;sha256&gt;</text>
+
+    <rect x="74"  y="212" width="146" height="42" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="147" y="238" fill="var(--ink-2)">recorded model</text>
+    <rect x="264" y="212" width="146" height="42" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+    <text x="337" y="238" fill="var(--accent)">the same loop</text>
+    <rect x="454" y="212" width="146" height="42" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="527" y="238" fill="var(--ink-2)">stub tools</text>
+  </g>
+
+  <g stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#a)">
+    <path d="M 224 35 L 258 35"/>
+    <path d="M 414 35 L 448 35"/>
+    <path d="M 337 60 L 337 102"/>
+    <path d="M 224 233 L 258 233"/>
+    <path d="M 414 233 L 448 233"/>
+    <path d="M 230 164 Q 147 164 147 206"/>
+    <path d="M 490 164 Q 527 164 527 206"/>
+  </g>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9.5" fill="var(--ink-3)">
+    <text x="346" y="84">emit</text>
+    <text x="139" y="191" text-anchor="end">responses</text>
+    <text x="537" y="191" text-anchor="start">outputs</text>
+  </g>
+
+  <g>
+    <rect x="620" y="205" width="94" height="56" rx="8" fill="var(--pass-soft)" stroke="var(--pass)" stroke-width="1.2"/>
+    <text x="667" y="228" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="10.5" font-weight="700" fill="var(--pass)">compare</text>
+    <text x="667" y="245" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9.5" fill="var(--pass)">tool calls</text>
+    <path d="M 604 233 L 614 233" stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#a)"/>
+  </g>
+</svg>
+<figcaption>Replay swaps out the two <em>non-deterministic</em> ends &mdash; the model and the world &mdash; and re-executes everything between them. What is left under test is exactly the part you write: assembly, the state machine, dispatch. If the tool calls still match, your change was behaviour-preserving.</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>Why replay comes second, not last</h2>
+  <p class="sub">Pilot plan §2 · Curriculum 1.8</p>
+  <div class="measure">
+    <p class="lede">Every instinct says fix the tool layer next. That is where the pain is: your agent <code>cat</code>s whole files and rewrites them with heredocs, and you have the token bill to prove it. The plan puts replay first anyway, and the reason is not aesthetic. It is that <strong>every test you write from this point forward can run without an API key, in a second, deterministically</strong> &mdash; and you are about to write eight milestones&rsquo; worth of them.</p>
+
+    <p>Think about what a regression test costs you today. To check that a change to <code>core/loop.py</code> didn&rsquo;t break anything, you run the Gym: five live sessions, real money, sixty seconds, and a pass/fail signal so coarse that a loop bug and a model having a bad day look identical. That is an acceptable price at M0 because you run it once. It is an unacceptable price at M5, when compaction can silently rewrite history mid-task and you need to know <em>which turn</em> diverged.</p>
+
+    <p>Replay changes the unit of evidence from <em>did the task pass</em> to <em>did the harness behave identically</em>. Those are very different claims, and the second one is both cheaper to check and far more specific about what broke.</p>
+
+    <div class="note key">
+      <span class="h">The hinge of the whole curriculum</span>
+      <p>Curriculum 1.8 opens by calling itself the hinge module, and the claim is literal: <strong>Parts IV and V do not consume your agent, they consume your traces.</strong> M10&rsquo;s evolution loop distils trace corpora into evidence; the RL work in Part V reconstructs trajectories from them. A trace schema you designed for debugging will not survive that. A trace schema you designed to be re-executed will.</p>
+      <p>This is why the milestone is worth three days for something that changes no observable behaviour. The Gym row will read <code>5/5 → 5/5</code>. That <code>=</code> is the deliverable.</p>
+    </div>
+
+    <h3>The three observabilities, and which one you build today</h3>
+    <p>Adopt the AHE vocabulary now, because M10 assumes it:</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Component</div>
+      <h4>Every editable piece is a file</h4>
+      <p>The mutation action space is explicit and revertible. You get this almost free from having a repo, but M10 formalises it with a manifest and an immutable-core guard.</p>
+      <p><strong>Not today.</strong> M1&rsquo;s job is to make sure the schema those mutations get judged against already exists.</p>
+    </div>
+    <div class="card">
+      <div class="k">Experience</div>
+      <h4>Trajectories you can actually read</h4>
+      <p>Raw sessions distilled into a layered, drill-down corpus a model can consume. Every event you fail to emit today is evidence M10 cannot mine.</p>
+      <p><strong>This is M1.</strong> The schema, the content store, the metrics extractor, and <code>hx trace show</code> are all in service of it.</p>
+    </div>
+    <div class="card">
+      <div class="k">Decision</div>
+      <h4>Changes carry falsifiable predictions</h4>
+      <p>Every harness change declares what it expects to move, and the next run checks it. This is the habit the dashboard already half-enforces.</p>
+      <p><strong>Optionally today.</strong> §11 shows a four-line version: record a prediction in the snapshot and print it against the outcome.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h3>What M1 buys you, concretely</h3>
+    <ul>
+      <li><strong>A regression check that costs nothing.</strong> Committed trace fixtures replay in about a second with no network. It runs on every commit, not every milestone.</li>
+      <li><strong>A divergence pointer, not a pass/fail bit.</strong> When a change alters behaviour, you get <em>turn 4, recorded <code>run_bash {"cmd": "cat calc.py"}</code>, replayed <code>run_bash {"cmd": "ls -la"}</code></em>.</li>
+      <li><strong>Metrics that predict quality.</strong> Tool-error rate and redundant-read ratio come out of traces you already have &mdash; and they are the empirical case for M2.</li>
+      <li><strong>Safety.</strong> Replay never executes a tool, so you can replay a trace full of destructive commands on a laptop with no sandbox. At M0, that matters.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The half-day read</h2>
+  <p class="sub">Curriculum 1.8 &mdash; all of it, this time</p>
+  <div class="measure">
+    <p>M0 asked you to skim 1.8 for the <em>why</em>. Read it properly now; it is the only module you need for this milestone, and there are four ideas in it that shape code you are about to write.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Idea 1</div>
+      <h4>A fixed event vocabulary</h4>
+      <p>Curriculum 1.8 lists the minimum set: <code>SessionStart</code>, <code>ContextAssembled</code> with the rendered prefix hash, <code>ModelRequest</code>/<code>ModelResponse</code> with usage and stop reason, <code>PolicyDecision</code>, <code>ToolCallStart</code>/<code>ToolCallEnd</code> with truncation flags, <code>CompactionEvent</code>, <code>HookFired</code>, <code>SubagentSpawn</code>/<code>Return</code>, <code>SessionEnd</code>.</p>
+      <p>You will emit six of them today and <em>reserve</em> the rest. Reserving costs a table row; discovering at M5 that compaction has nowhere to log costs a schema migration.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 2</div>
+      <h4>Content-addressed payloads</h4>
+      <p>Full tool I/O, but large payloads stored by hash so traces stay small <em>and</em> lossless. Note both halves &mdash; truncating in the trace is not an option, because M10 needs what actually happened.</p>
+      <p>The dedup has a second life as a metric: two calls that hash to the same blob read the same thing twice.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 3</div>
+      <h4>Redaction at write time</h4>
+      <p>Not at read time, not in a scrubbing pass. A secret that reached disk is leaked, and traces are the one artefact in this pilot you will be tempted to paste into an issue, a prompt, or an eval corpus.</p>
+    </div>
+    <div class="card">
+      <div class="k">Idea 4</div>
+      <h4>Schema versioning from event one</h4>
+      <p>&ldquo;You <em>will</em> change it, and Part IV needs to read traces you recorded months earlier.&rdquo; The cheapest possible version of this is one integer in a header line and a loud error when it doesn&rsquo;t match. Write that today.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources</h4>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2604.25850">Agentic Harness Engineering (AHE)</a> §3 &mdash; the three observabilities. You skimmed this at M0; read §3 properly now, because M1 is its first payment.</li>
+      <li><a href="https://arxiv.org/abs/2606.17546">SEAGym</a> &mdash; what records an evolution environment actually needs: train/validation/test splits, replay, and cost. Read for the record shape, not the benchmark.</li>
+      <li><a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">OpenTelemetry semantic conventions for GenAI</a> &mdash; align your field names where they overlap. You are not exporting OTel today, but naming a field <code>gen_ai.usage.input_tokens</code>-compatibly costs nothing now and saves a rename later.</li>
+    </ul>
+
+    <div class="note">
+      <span class="h">One decision to make before you write code</span>
+      <p>Curriculum 1.8 says <code>ContextAssembled</code> carries &ldquo;the exact rendered prefix hash&rdquo;. But at M0 your <code>assemble()</code> returns neutral <code>Step</code> objects; the <em>rendering</em> into wire format happens inside each provider adapter. So which do you hash?</p>
+      <p><strong>Hash the neutral form at M1.</strong> It is what your harness actually produced, it is identical across providers, and a trace recorded against Claude therefore replays against a build configured for GPT. The rendered-wire hash matters when cache breakpoints arrive, because caching keys on literal bytes &mdash; so M4 adds a second hash alongside this one rather than replacing it. Recording the wrong one now would make every trace you own un-replayable the moment you switch providers.</p>
+    </div>
+  </div>
+</section>
+
+<section id="schema">
+  <h2><span class="hn">03</span>Decide the schema once</h2>
+  <p class="sub">The half-hour that saves the migration</p>
+  <div class="measure">
+    <p>Write the table below into your repo before you write the writer. Not because documentation is virtuous, but because the act of listing every event forces you to notice the four you will need at M3&ndash;M6 and would otherwise bolt on badly.</p>
+    <p>Line 1 of every trace file is a <strong>header</strong>, and it is not an event. It carries the schema version, the session id, and &mdash; the field people forget &mdash; the harness commit that produced it.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Event</th><th>Fields beyond <code>seq · ts · session · type</code></th><th class="mono">Emitted at</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">header</td><td><code>schema</code>, <code>session</code>, <code>started</code>, <code>harness</code>, plus whatever the caller passes (<code>provider</code>, <code>model</code>, <code>task_id</code>)</td><td class="mono"><span class="pill p">M1</span></td></tr>
+        <tr><td class="mono">session_start</td><td><code>task</code>, <code>workspace</code>, <code>model</code>, <code>max_turns</code></td><td class="mono"><span class="pill p">M0</span></td></tr>
+        <tr><td class="mono">context_assembled</td><td><code>turn</code>, <code>n_steps</code>, <code>prefix_sha</code>, <code>context_sha</code></td><td class="mono"><span class="pill p">M1</span></td></tr>
+        <tr><td class="mono">model_response</td><td><code>turn</code>, <code>finish_reason</code>, <code>text</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>latency_ms</code>, <code>tool_calls[]</code></td><td class="mono"><span class="pill p">M1</span></td></tr>
+        <tr><td class="mono">tool_call_start</td><td><code>turn</code>, <code>id</code>, <code>tool</code>, <code>args</code>, <code>raw_args</code></td><td class="mono"><span class="pill p">M0</span></td></tr>
+        <tr><td class="mono">tool_call_end</td><td><code>turn</code>, <code>id</code>, <code>output</code>, <code>chars</code>, <code>truncated</code>, <code>exit_code</code>, <code>output_sha</code>, <code>ms</code></td><td class="mono"><span class="pill p">M1</span></td></tr>
+        <tr><td class="mono">session_end</td><td><code>stop_reason</code>, <code>turns</code>, <code>input_tokens</code>, <code>output_tokens</code></td><td class="mono"><span class="pill p">M0</span></td></tr>
+        <tr><td class="mono">verdict</td><td><code>task</code>, <code>passed</code> &mdash; written by the eval runner <em>after</em> the session</td><td class="mono"><span class="pill p">M1</span></td></tr>
+        <tr><td class="mono dim">policy_decision</td><td><code>call_id</code>, <code>decision</code>, <code>rule</code>, <code>parsed</code></td><td class="mono"><span class="pill m">M3</span></td></tr>
+        <tr><td class="mono dim">compaction</td><td><code>turn</code>, <code>before_tokens</code>, <code>after_tokens</code>, <code>protected</code>, <code>strategy</code></td><td class="mono"><span class="pill m">M5</span></td></tr>
+        <tr><td class="mono dim">hook_fired</td><td><code>hook</code>, <code>phase</code>, <code>outcome</code>, <code>ms</code></td><td class="mono"><span class="pill m">M6</span></td></tr>
+        <tr><td class="mono dim">subagent_spawn / _return</td><td><code>agent</code>, <code>parent_turn</code>, <code>tokens</code>, <code>summary</code></td><td class="mono"><span class="pill m">M7</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <h3>Three fields that look optional and are not</h3>
+
+    <h4><code>harness</code> &mdash; the commit that produced the trace</h4>
+    <p>A replay that fails against a trace recorded by <em>different code</em> has told you nothing. With the commit in the header, a failure is instantly classifiable: same sha means you broke something, different sha means the trace is stale and should be re-recorded. Record <code>-dirty</code> when the tree has uncommitted changes, because a dirty trace is not attributable to anything and should not be a fixture.</p>
+
+    <h4><code>prefix_sha</code> &mdash; the stable head of the context</h4>
+    <p>Hash the system prompt plus the tool specs; deliberately <em>not</em> the history. This value should be identical on every turn of every session until you edit a prompt. Two consequences fall out immediately. A replay can detect &ldquo;you changed <code>SYSTEM</code>&rdquo; before a single tool call differs. And M4&rsquo;s assembler-determinism test &mdash; first N tokens byte-identical across ten turns &mdash; is already half written, because you will have been asserting the weaker version of it since today.</p>
+
+    <h4><code>output_sha</code> &mdash; the hash of every tool result</h4>
+    <p>One extra field, and it hands you the redundant-read metric for free: within a session, count the tool calls whose output hash you have already seen. That number is how much work your agent is doing twice, and at M0 &mdash; where the only way to look at a file is to <code>cat</code> it whole &mdash; it will be embarrassing. Good. It is the number M2 has to move.</p>
+
+    <div class="note warn">
+      <span class="h">The invariant M0&rsquo;s smoke test asserts, and why it has to bend</span>
+      <p><code>test_end_turn_and_trace_written</code> asserts <code>events[-1]["type"] == "session_end"</code>. The <code>verdict</code> event breaks that, because grading happens after the session is over &mdash; the loop cannot know whether the task passed.</p>
+      <p>You could dodge this by writing the verdict to a separate file. Don&rsquo;t: a trace that does not contain its own outcome is useless to M10, which needs to learn from failures without joining two datasets. Relax the assertion instead &mdash; <code>session_end</code> must exist and no <em>session</em> event may follow it &mdash; and note in the schema doc that <code>verdict</code> is the one event written by a non-loop author.</p>
+    </div>
+  </div>
+
+  <div class="file"><span class="path">traces/1785941520-1a9691.jsonl</span><span class="tag">what it looks like on disk</span></div>
+<pre><code data-lang="json">{"type":"header","schema":1,"session":"1785941520-1a9691","started":1785941520.4,"harness":"f5f6e19","provider":"openrouter","model":"anthropic/claude-sonnet-4.5"}
+{"seq":1,"ts":1785941520.4,"session":"1785941520-1a9691","type":"session_start","task":"calc.py contains a function running_total(nums)...","workspace":"/tmp/x8k2/ws","model":"anthropic/claude-sonnet-4.5","max_turns":25}
+{"seq":2,"ts":1785941520.4,"session":"1785941520-1a9691","type":"context_assembled","turn":1,"n_steps":1,"prefix_sha":"a3f19c02b7e45d81","context_sha":"7c1e0a4498fd2b63"}
+{"seq":3,"ts":1785941523.1,"session":"1785941520-1a9691","type":"model_response","turn":1,"finish_reason":"tool_calls","text":"","input_tokens":842,"output_tokens":61,"latency_ms":2680,"tool_calls":[{"id":"call_01","name":"run_bash","args":{"cmd":"cat calc.py"},"raw_args":"{\"cmd\":\"cat calc.py\"}"}]}
+{"seq":4,"ts":1785941523.1,"session":"1785941520-1a9691","type":"tool_call_start","turn":1,"id":"call_01","tool":"run_bash","args":{"cmd":"cat calc.py"},"raw_args":"{\"cmd\":\"cat calc.py\"}"}
+{"seq":5,"ts":1785941523.2,"session":"1785941520-1a9691","type":"tool_call_end","turn":1,"id":"call_01","output":"exit=0\ndef running_total(nums):...","chars":287,"truncated":false,"exit_code":0,"output_sha":"1f5b8e77c0a4d312","ms":38}</code></pre>
+
+  <div class="measure">
+    <p>Note what is <em>not</em> in there: no ANSI codes, no log levels, no free-text messages. Every event is a record with a fixed shape. If you find yourself wanting to emit <code>{"type": "debug", "msg": "..."}</code>, that is a sign a real event type is missing.</p>
+  </div>
+</section>
+
+<section id="store">
+  <h2><span class="hn">04</span>The content store and redaction</h2>
+  <p class="sub">Two small mechanisms with outsized consequences</p>
+  <div class="measure">
+    <p>Both of these live in <code>trace.py</code> and both are about ten lines. Their importance is out of proportion to their size, so they get their own section.</p>
+
+    <h3>Content-addressed blobs</h3>
+    <p>Any string payload longer than <code>INLINE_MAX</code> moves out of the JSONL and into <code>traces/blobs/&lt;sha256&gt;.txt</code>, leaving behind a reference with a preview:</p>
+  </div>
+
+<pre class="solo"><code data-lang="json">"output": {"ref":"9c4a...e11f", "chars":18422, "preview":"exit=0\ntotal 48\ndrwxr-xr-x  14 ..."}</code></pre>
+
+  <div class="measure">
+    <p>Three properties, in order of how much they matter:</p>
+    <ol>
+      <li><strong>Lossless.</strong> The trace records what actually happened, not a truncation of it. Truncation still exists &mdash; but it happens in <code>tools.py</code>, to the string the <em>model</em> sees, and the trace records both the truncated form the model got and the flag saying so. Confusing those two is the classic mistake: you truncate for the trace, and then you cannot reconstruct why the agent behaved as it did.</li>
+      <li><strong>Deduplicated.</strong> Write-once by hash. An agent that <code>cat</code>s the same file four times produces one blob.</li>
+      <li><strong>Measurable.</strong> Which is the point. Property 2 is not a disk-space optimisation &mdash; at pilot scale it saves kilobytes and nobody cares. It is what makes &ldquo;the agent read the same bytes twice&rdquo; a countable event.</li>
+    </ol>
+
+    <div class="note key">
+      <span class="h">Write-once, never rewrite</span>
+      <p>If the blob path exists, do not write it again. This is not just an optimisation: a content-addressed store where writing is idempotent can be shared across sessions, and a fixture&rsquo;s blobs can be committed to git and referenced by any trace that produced the same bytes. It also means a corrupted blob stays corrupted rather than being silently half-rewritten by a crashed process.</p>
+    </div>
+
+    <h3>Redaction, at write time only</h3>
+    <p>Two layers, and you need both:</p>
+    <ul>
+      <li><strong>Live values.</strong> Every environment variable whose name looks like a credential, replaced literally. This catches your own key when the agent runs <code>env</code> or <code>cat .env</code> &mdash; which it will, eventually, while &ldquo;exploring the workspace&rdquo;.</li>
+      <li><strong>Shapes.</strong> Regexes for the common key formats. This catches credentials that were never in your environment: a key checked into the repo under test, one printed by a failing test, one in a fixture. The live-value layer cannot see those.</li>
+    </ul>
+    <p>Replace longest-first when substituting live values, or a short secret that happens to be a prefix of a longer one leaves a fragment behind. And redact <em>before</em> hashing for the blob store, otherwise the same output redacts to one thing and hashes to another, and dedup silently stops working.</p>
+
+    <div class="note warn">
+      <span class="h">What redaction is not</span>
+      <p>This is a seatbelt, not a security control. A model that base64-encodes a key before printing it defeats it completely, and at M9 you will treat that as an exfiltration channel and handle it properly. Today&rsquo;s goal is narrower and still worth having: <strong>your own key must not end up in a fixture you commit to git.</strong> Assume everything else leaks.</p>
+    </div>
+  </div>
+</section>
+
+<section id="trace">
+  <h2><span class="hn">05</span>Rewrite <code>core/trace.py</code></h2>
+  <p class="sub">The M0 file goes away entirely &mdash; it was 40 lines and it earned its retirement</p>
+
+  <div class="file"><span class="path">core/trace.py</span><span class="tag">replaces the M0 version</span></div>
+<pre><code data-lang="py">"""M1 trace: a versioned, append-only event log with a content store.
+
+Three things are new since M0, and each exists for a consumer that does not
+exist yet:
+
+    schema version   M10 will read traces you recorded months earlier
+    content store    large payloads stored once, by hash, out of line
+    redaction        applied at write time, because a secret that has
+                     already reached disk is already leaked
+
+What has not changed: every event carries (seq, ts, session, type), and
+nothing in the harness writes anywhere else.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA = 1
+INLINE_MAX = 2048          # chars; longer payloads move to the blob store
+
+
+# ---------- redaction ------------------------------------------------------
+
+_SHAPES = [
+    re.compile(r"sk-or-v1-[A-Za-z0-9]{16,}"),
+    re.compile(r"sk-ant-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"sk-[A-Za-z0-9]{32,}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+]
+_ENV_HINTS = ("API_KEY", "TOKEN", "SECRET", "PASSWORD")
+
+
+def live_secrets() -&gt; list[str]:
+    """Literal values we must never write. Longest first, so a short secret
+    that is a prefix of a longer one cannot leave a fragment behind."""
+    vals = {v for k, v in os.environ.items()
+            if any(h in k.upper() for h in _ENV_HINTS) and len(v) &gt;= 12}
+    return sorted(vals, key=len, reverse=True)
+
+
+def redact(text: str, secrets: list[str]) -&gt; str:
+    for s in secrets:
+        text = text.replace(s, "[redacted:env]")
+    for rx in _SHAPES:
+        text = rx.sub("[redacted:shape]", text)
+    return text
+
+
+# ---------- hashing --------------------------------------------------------
+
+def digest(obj) -&gt; str:
+    """Stable hash of any JSON-able structure.
+
+    sort_keys is load-bearing: dict order is an implementation detail, and a
+    hash that depends on it is a replay failure waiting to happen.
+    """
+    blob = json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def harness_sha() -&gt; str:
+    """Which code produced this trace. A replay that fails against a trace
+    recorded by different code has told you nothing -- this is how you tell
+    the two cases apart."""
+    def git(*a: str) -&gt; str:
+        r = subprocess.run(["git", *a], cwd=ROOT, capture_output=True,
+                           text=True, timeout=5)
+        return r.stdout.strip()
+    try:
+        sha = git("rev-parse", "--short", "HEAD") or "unknown"
+        return sha + ("-dirty" if git("status", "--porcelain") else "")
+    except Exception:
+        return "unknown"
+
+
+# ---------- content store --------------------------------------------------
+
+class Blobs:
+    """Content-addressed, write-once payload store.
+
+    The dedup is not a space optimisation -- at pilot scale it saves
+    kilobytes. It is a measurement: two tool calls that land on the same
+    hash read the same bytes twice, and that ratio is the redundant-read
+    metric M2 exists to drive down.
+    """
+
+    def __init__(self, root: Path):
+        self.dir = Path(root) / "blobs"
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def put(self, text: str) -&gt; str:
+        h = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        path = self.dir / f"{h}.txt"
+        if not path.exists():                    # write-once, never rewrite
+            path.write_text(text, encoding="utf-8")
+        return h
+
+    def get(self, ref: str) -&gt; str:
+        return (self.dir / f"{ref}.txt").read_text(encoding="utf-8")
+
+
+# ---------- writers --------------------------------------------------------
+
+class Trace:
+    """Append-only JSONL. Line 1 is always the header, and is not an event."""
+
+    def __init__(self, root: str | Path = "traces",
+                 session_id: str | None = None, **meta):
+        self.session_id = session_id or f"{int(time.time())}-{uuid.uuid4().hex[:6]}"
+        self.dir = Path(root)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.dir / f"{self.session_id}.jsonl"
+        self.blobs = Blobs(self.dir)
+        self.secrets = live_secrets()
+        self._seq = 0
+        self._append({"type": "header", "schema": SCHEMA,
+                      "session": self.session_id,
+                      "started": round(time.time(), 3),
+                      "harness": harness_sha(), **meta})
+
+    def _pack(self, value):
+        """Redact every string; move the long ones out of line."""
+        if not isinstance(value, str):
+            return value
+        clean = redact(value, self.secrets)
+        if len(clean) &lt;= INLINE_MAX:
+            return clean
+        return {"ref": self.blobs.put(clean), "chars": len(clean),
+                "preview": clean[:160]}
+
+    def _append(self, rec: dict) -&gt; None:
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, default=str, ensure_ascii=False) + "\n")
+
+    def emit(self, type: str, **fields) -&gt; dict:
+        self._seq += 1
+        rec = {"seq": self._seq, "ts": round(time.time(), 3),
+               "session": self.session_id, "type": type,
+               **{k: self._pack(v) for k, v in fields.items()}}
+        self._append(rec)
+        return rec
+
+
+class MemoryTrace:
+    """The same emit() surface, with nothing on disk.
+
+    Replay writes here. A replay that appended to traces/ would pollute the
+    corpus it exists to check, and the next replay would be replaying a
+    replay -- so this is a correctness measure, not a convenience.
+
+    ts is fixed at 0.0 on purpose: replayed events have no meaningful clock,
+    and zeroing it means diffing recorded against replayed never trips on
+    time.
+    """
+
+    def __init__(self, session_id: str = "replay"):
+        self.session_id = session_id
+        self.events: list[dict] = []
+        self.path = None
+        self._seq = 0
+
+    def emit(self, type: str, **fields) -&gt; dict:
+        self._seq += 1
+        rec = {"seq": self._seq, "ts": 0.0, "session": self.session_id,
+               "type": type, **fields}
+        self.events.append(rec)
+        return rec
+
+
+# ---------- reader ---------------------------------------------------------
+
+class Session:
+    """A trace loaded back, with blob refs resolved on demand."""
+
+    def __init__(self, header: dict, events: list[dict], blobs: Blobs):
+        self.header, self.events, self._blobs = header, events, blobs
+
+    @property
+    def id(self) -&gt; str:
+        return self.header["session"]
+
+    def of(self, *types: str) -&gt; list[dict]:
+        return [e for e in self.events if e["type"] in types]
+
+    def text(self, value) -&gt; str:
+        """Resolve a packed payload back to the original string."""
+        if isinstance(value, dict) and "ref" in value:
+            return self._blobs.get(value["ref"])
+        return value or ""
+
+
+def read(path: str | Path) -&gt; Session:
+    path = Path(path)
+    with path.open(encoding="utf-8") as f:
+        lines = [json.loads(l) for l in f if l.strip()]
+    if not lines or lines[0].get("type") != "header":
+        raise ValueError(f"{path}: no header line -- an M0 trace? Re-record it.")
+    head = lines[0]
+    if head.get("schema") != SCHEMA:
+        raise ValueError(
+            f"{path}: schema v{head.get('schema')}, this build reads v{SCHEMA}. "
+            "Migrate the trace or re-record it.")
+    return Session(head, lines[1:], Blobs(path.parent))</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">The error message is the feature</span>
+      <p>Both failure paths in <code>read()</code> name the fix, not just the fault &mdash; the same principle you will apply to tool errors at M2, applied here first because you are your own user. In six months, <code>schema v1, this build reads v2</code> is the difference between a two-minute fix and an afternoon.</p>
+    </div>
+  </div>
+</section>
+
+<section id="seam">
+  <h2><span class="hn">06</span>The one new seam in the loop</h2>
+  <p class="sub">Replay needs to stub tools, and M0 wired them in hard</p>
+  <div class="measure">
+    <p>M0&rsquo;s loop calls <code>tools.run(call.name, call.args, workspace)</code> directly. Replay cannot use that &mdash; it must feed recorded outputs back instead of executing anything. So <code>run_session</code> gains one keyword argument, and that is the whole structural change of this milestone.</p>
+    <p>Change the runner&rsquo;s signature while you are here. Pass the whole <code>ToolCall</code> rather than <code>(name, args)</code>: <strong>M3&rsquo;s policy gate matches on the parsed call</strong>, and giving it the call object today means the gate slots in without touching this signature a second time.</p>
+  </div>
+
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">the changed regions</span></div>
+<pre><code data-lang="py">import time
+from dataclasses import asdict
+from typing import Awaitable, Callable
+
+from . import tools
+from .protocol import (AssistantStep, ModelClient, ToolCall, ToolStep,
+                       UserStep, call_json, step_json)
+from .trace import digest
+
+# The seam. Default is the real thing, so main.py and evals/run.py are
+# unchanged; replay passes a stub, and M3 will pass a policy-wrapped runner.
+ToolRunner = Callable[[ToolCall, Path], Awaitable[str]]
+
+
+def _exit_code(output: str) -&gt; int | None:
+    """M0's run_bash prefixes 'exit=N'. Parsing it back out is a wart --
+    M2 returns a structured result and this function disappears. It earns
+    its place for one milestone because tool_error_rate is the metric that
+    justifies M2 in the first place."""
+    head = output.split("\n", 1)[0]
+    return int(head[5:]) if head.startswith("exit=") and head[5:].isdigit() else None
+
+
+async def run_session(task: str, workspace: Path, model: ModelClient, trace,
+                      *, tool_runner: ToolRunner = tools.run) -&gt; dict:
+    state = {"history": [UserStep(task)]}
+    trace.emit("session_start", task=task, workspace=str(workspace),
+               model=model.name, max_turns=MAX_TURNS)
+
+    stop_reason = "max_turns"
+    turn = 0
+    tok_in = tok_out = 0
+    spec_json = [asdict(t) for t in tools.SPECS]
+
+    for turn in range(1, MAX_TURNS + 1):
+        system, history = assemble(state)
+        trace.emit(
+            "context_assembled", turn=turn, n_steps=len(history),
+            # Stable head of the context: identical every turn until a prompt
+            # or a tool description changes. M4 adds the rendered-wire hash
+            # beside it, for cache breakpoints, and keeps this one.
+            prefix_sha=digest({"system": system, "tools": spec_json}),
+            context_sha=digest([step_json(s) for s in history]),
+        )
+
+        t0 = time.perf_counter()
+        reply = await model.complete(system, history, tools.SPECS)
+        latency_ms = round((time.perf_counter() - t0) * 1000)
+
+        tok_in += reply.usage.input_tokens
+        tok_out += reply.usage.output_tokens
+        trace.emit(
+            "model_response", turn=turn, finish_reason=reply.finish_reason,
+            text=reply.text, input_tokens=reply.usage.input_tokens,
+            output_tokens=reply.usage.output_tokens, latency_ms=latency_ms,
+            # The calls belong to the response, not only to their execution.
+            # A call that is never executed -- M3 denies it -- still happened.
+            tool_calls=[call_json(c) for c in reply.tool_calls],
+        )
+
+        state["history"].append(AssistantStep(reply))
+        if not reply.tool_calls:
+            stop_reason = "end_turn"
+            break
+
+        for call in reply.tool_calls:
+            trace.emit("tool_call_start", turn=turn, id=call.id,
+                       tool=call.name, args=call.args, raw_args=call.raw_args)
+            t1 = time.perf_counter()
+            if call.args is None:
+                output = ("Error: arguments were not valid JSON. Re-issue the "
+                          f"call with a valid JSON object. Got: {call.raw_args[:200]}")
+            else:
+                output = await tool_runner(call, workspace)
+            trace.emit("tool_call_end", turn=turn, id=call.id, output=output,
+                       chars=len(output),
+                       # Records that the MODEL saw a shortened result. The
+                       # trace itself is never lossy -- the full text goes to
+                       # a blob. Conflating those two is how you lose the
+                       # ability to explain what the agent was reacting to.
+                       truncated=tools.TRUNCATION_MARK in output,
+                       exit_code=_exit_code(output),
+                       output_sha=digest(output),
+                       ms=round((time.perf_counter() - t1) * 1000))
+            state["history"].append(ToolStep(call.id, call.name, output))
+
+    trace.emit("session_end", stop_reason=stop_reason, turns=turn,
+               input_tokens=tok_in, output_tokens=tok_out)
+    return {"stop_reason": stop_reason, "turns": turn,
+            "input_tokens": tok_in, "output_tokens": tok_out,
+            "session": trace.session_id, "trace": str(trace.path)}</code></pre>
+
+  <div class="measure">
+    <p>And the canonical step rendering that <code>context_sha</code> hashes. It belongs in <code>protocol.py</code>, next to the types it serialises:</p>
+  </div>
+
+  <div class="file"><span class="path">core/protocol.py</span><span class="tag">appended</span></div>
+<pre><code data-lang="py">def call_json(c: ToolCall) -&gt; dict:
+    return {"id": c.id, "name": c.name, "args": c.args, "raw_args": c.raw_args}
+
+
+def step_json(step: Step) -&gt; dict:
+    """Canonical, provider-independent form of one history step.
+
+    Replay hashes these, so nothing that varies between two identical runs
+    may appear here: no timestamps, no object identities, no absolute paths.
+    The provider-specific rendering stays in the adapters, which is why a
+    trace recorded against one provider replays against another.
+    """
+    if isinstance(step, UserStep):
+        return {"role": "user", "text": step.text}
+    if isinstance(step, AssistantStep):
+        return {"role": "assistant", "text": step.turn.text,
+                "calls": [call_json(c) for c in step.turn.tool_calls]}
+    return {"role": "tool", "id": step.call_id, "name": step.name,
+            "output": step.output}</code></pre>
+
+  <div class="measure">
+    <p>Finally, <code>tools.run</code> takes the call object:</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools.py</span><span class="tag">signature, plus one named constant</span></div>
+<pre><code data-lang="py"># M0 built this marker inline inside _truncate. Naming it makes the
+# truncation detectable by something other than the model reading it --
+# which is what tool_call_end.truncated needs.
+TRUNCATION_MARK = "chars truncated"
+
+
+def _truncate(text: str) -&gt; str:
+    """Head + tail, never head alone: a traceback's useful half is at the end."""
+    if len(text) &lt;= MAX_OUTPUT:
+        return text
+    half = MAX_OUTPUT // 2
+    dropped = len(text) - MAX_OUTPUT
+    return (f"{text[:half]}\n\n... [{dropped} {TRUNCATION_MARK}] ...\n\n"
+            f"{text[-half:]}")
+
+
+async def run(call: ToolCall, cwd: Path) -&gt; str:
+    if call.name != "run_bash":
+        return f"Error: unknown tool {call.name!r}. The only tool is run_bash."
+    cmd = (call.args or {}).get("cmd")
+    if not cmd:
+        return "Error: run_bash needs a non-empty 'cmd' string."
+    ...   # subprocess body unchanged from M0</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Sniffing a marker is not free of sin</span>
+      <p>Detecting truncation by searching the output for a phrase is exactly as fragile as it looks &mdash; a tool whose real output contains those words reports a false positive. It survives one milestone for the same reason <code>_exit_code</code> does: M2 returns a structured result with <code>truncated</code> as a field, and both hacks delete themselves. Recording the flag now means the M2 dashboard has a baseline to compare against.</p>
+    </div>
+  </div>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">07</span><code>core/replay.py</code></h2>
+  <p class="sub">The milestone&rsquo;s actual deliverable</p>
+  <div class="measure">
+    <p>Two stubs and a comparison. The design decision worth dwelling on is what replay <em>refuses</em> to do, so it is stated at the top of the file:</p>
+  </div>
+
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""Re-run a recorded session with the model stubbed by the recording.
+
+Replay holds the model's output fixed and re-executes everything else --
+context assembly, the loop's state machine, the dispatch path. If the
+harness still produces the same tool calls in the same order, whatever you
+changed was behaviour-preserving. If it does not, the first divergence
+names the turn and shows both sides.
+
+Replay deliberately does NOT run tools for real, and the reasons are worth
+keeping in mind because the alternative looks more rigorous:
+
+  Safety.    It must be safe to replay any trace, including one full of
+             destructive commands, on a machine with no sandbox until M3.
+  Soundness. The next model response is forced from the recording anyway.
+             If tool output were allowed to differ, that difference could
+             not propagate -- it would vanish silently instead of failing
+             loudly, which is the worst possible behaviour for a check.
+
+So replay tests the harness, and the Gym tests the tools. Keeping those
+two jobs separate is what makes each of them cheap.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .loop import run_session
+from .protocol import AssistantStep, ToolCall, Turn, Usage
+from .trace import MemoryTrace, Session, read
+
+WS = "&lt;ws&gt;"
+
+
+class OverranRecording(Exception):
+    """The loop asked for turn N+1 of an N-turn recording.
+
+    Raised rather than returned, because it is not an error in replay -- it
+    is a finding. The harness now takes more turns than it did.
+    """
+    def __init__(self, n: int):
+        super().__init__(f"recording has {n} model responses; the loop wanted more")
+        self.n = n
+
+
+@dataclass(frozen=True)
+class Divergence:
+    turn: int
+    kind: str            # prefix | tool_call | extra_call | extra_turn
+    recorded: str
+    replayed: str
+
+    def __str__(self) -&gt; str:
+        return (f"turn {self.turn}  {self.kind}\n"
+                f"    recorded: {self.recorded}\n"
+                f"    replayed: {self.replayed}")
+
+
+def canonical(name: str, args, ws: str) -&gt; str:
+    """What "byte-identical" actually means.
+
+    Two things are normalised away because they legitimately differ between
+    runs and are not the harness's behaviour: the workspace path, which is a
+    fresh temp directory every run, and dict key order, which is an artefact
+    of JSON parsing. Everything else is compared literally.
+
+    Resist widening this. Every normalisation here is a class of bug replay
+    can no longer see.
+    """
+    return f"{name} {json.dumps(args, sort_keys=True, ensure_ascii=False)}".replace(ws, WS)
+
+
+class RecordedModel:
+    """A ModelClient whose answers come out of a trace.
+
+    It picks its turn by counting AssistantSteps in the history it is handed,
+    never from a counter on self -- the same rule the fake model follows, and
+    for the same reason: one instance must be replayable more than once.
+    """
+
+    def __init__(self, session: Session):
+        self.name = session.header.get("model", "recorded")
+        self.turns = [self._turn(session, e)
+                      for e in session.of("model_response")]
+
+    @staticmethod
+    def _turn(s: Session, e: dict) -&gt; Turn:
+        calls = tuple(
+            ToolCall(id=c["id"], name=c["name"], args=c["args"],
+                     raw_args=c.get("raw_args", ""))
+            for c in e.get("tool_calls", []))
+        return Turn(text=s.text(e.get("text", "")), tool_calls=calls,
+                    finish_reason=e.get("finish_reason", "stop"),
+                    usage=Usage(e.get("input_tokens", 0),
+                                e.get("output_tokens", 0)))
+
+    async def complete(self, system, history, tools) -&gt; Turn:
+        i = sum(isinstance(s, AssistantStep) for s in history)
+        if i &gt;= len(self.turns):
+            raise OverranRecording(len(self.turns))
+        return self.turns[i]
+
+
+class StubTools:
+    """Feeds recorded output back. Every lookup is also an assertion."""
+
+    def __init__(self, session: Session, ws: str):
+        self.ws = ws
+        self.expect = [(e["turn"], e["id"],
+                        canonical(e["tool"], e.get("args"), ws))
+                       for e in session.of("tool_call_start")]
+        self.output = {e["id"]: session.text(e.get("output", ""))
+                       for e in session.of("tool_call_end")}
+        self.i = 0
+        self.divergences: list[Divergence] = []
+
+    async def __call__(self, call: ToolCall, cwd: Path) -&gt; str:
+        got = canonical(call.name, call.args, self.ws)
+        if self.i &gt;= len(self.expect):
+            self.divergences.append(Divergence(
+                -1, "extra_call", "(recording ended)", got))
+            return "REPLAY: no recorded output for this call"
+        turn, cid, want = self.expect[self.i]
+        self.i += 1
+        if got != want:
+            self.divergences.append(Divergence(turn, "tool_call", want, got))
+        # Return the recorded output even on a mismatch: one divergence
+        # should not cascade into a hundred meaningless ones.
+        return self.output.get(cid, "")
+
+
+@dataclass
+class ReplayResult:
+    session: str
+    harness: str
+    turns: int
+    calls: int
+    divergences: list[Divergence] = field(default_factory=list)
+
+    @property
+    def ok(self) -&gt; bool:
+        return not self.divergences
+
+    def report(self) -&gt; str:
+        if self.ok:
+            return (f"{self.session}  {self.turns} turns, {self.calls} calls  "
+                    f"identical  (recorded by {self.harness})")
+        first, rest = self.divergences[0], self.divergences[1:]
+        out = [f"{self.session}  DIVERGED  (recorded by {self.harness})",
+               str(first)]
+        if rest:
+            out.append(f"    + {len(rest)} downstream divergence(s); "
+                       "fix the first and re-run")
+        return "\n".join(out)
+
+
+async def replay(path: str | Path) -&gt; ReplayResult:
+    session = read(path)
+    start = session.of("session_start")[0]
+    ws = start["workspace"]
+    # The workspace is long gone -- a temp dir from a previous run. It is
+    # passed for fidelity and never opened, because nothing executes.
+    task = session.text(start["task"])
+
+    model = RecordedModel(session)
+    stub = StubTools(session, ws)
+    sink = MemoryTrace(f"replay-{session.id}")
+
+    overran = None
+    try:
+        await run_session(task, Path(ws), model, sink, tool_runner=stub)
+    except OverranRecording as exc:
+        overran = exc
+
+    div = list(stub.divergences)
+
+    # The prefix hash is the cheap half of the check, and it fires before a
+    # single tool call has differed: it catches an edited system prompt or a
+    # reworded tool description, which are changes that WILL alter behaviour
+    # but might not on this particular recording.
+    rec = {e["prefix_sha"] for e in session.of("context_assembled")}
+    new = {e["prefix_sha"] for e in sink.events
+           if e["type"] == "context_assembled"}
+    if rec != new:
+        div.insert(0, Divergence(1, "prefix", " ".join(sorted(rec)),
+                                 " ".join(sorted(new))))
+    if len(rec) &gt; 1:
+        div.append(Divergence(1, "prefix_unstable",
+                              "one hash for the whole session",
+                              f"{len(rec)} distinct hashes"))
+    if overran:
+        div.append(Divergence(overran.n + 1, "extra_turn",
+                              f"{overran.n} turns recorded",
+                              "the loop asked for another"))
+
+    return ReplayResult(session=session.id,
+                        harness=session.header.get("harness", "unknown"),
+                        turns=len(model.turns), calls=len(stub.expect),
+                        divergences=div)</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Where M0&rsquo;s protocol quietly pays off</span>
+      <p><code>RecordedModel</code> is thirty lines and needs no SDK, no HTTP mocking, and no knowledge of any provider&rsquo;s response shape. That is entirely because M0 refused to let the loop name a provider. Had the loop spoken OpenAI&rsquo;s dialect directly, replay would mean counterfeiting <code>ChatCompletion</code> objects &mdash; and it would only ever replay traces recorded against OpenAI.</p>
+      <p>Note the other inheritance too: <code>RecordedModel</code> indexes off the history rather than a counter on <code>self</code>, exactly like <code>FakeModel</code>. A double that counts its own calls answers the second session from wherever the first one stopped &mdash; and the eval runner reuses one client across every seed.</p>
+    </div>
+  </div>
+</section>
+
+<section id="fail">
+  <h2><span class="hn">08</span>Prove it can fail</h2>
+  <p class="sub">A green check you have never seen go red is decoration</p>
+  <div class="measure">
+    <p>This is the most skippable section in the milestone and the one that determines whether any of it was worth building. A replay check that passes tells you nothing until you have watched it catch something. Write the negative controls first, watch them go red, then make them green.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/test_replay.py</span><span class="tag">new · no key required</span></div>
+<pre><code data-lang="py">"""Replay tests. Five assertions, and three of them are negative controls.
+
+The positive tests prove replay works. The negative ones prove it is
+capable of failing -- which is the only thing that makes the positive ones
+mean anything.
+"""
+import asyncio
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core import loop                                        # noqa: E402
+from core.replay import replay                                # noqa: E402
+from core.trace import Trace, read                            # noqa: E402
+from evals.fake_model import FakeModel, call, says            # noqa: E402
+
+FIX = ROOT / "evals" / "fixtures"
+
+
+def _record_synthetic(turns: int, root: Path) -&gt; Path:
+    """A recording of arbitrary length, made with the fake model.
+
+    The DoD asks for a 50-turn replay. G1 solves in six, and paying a model
+    to ramble for fifty is a waste -- what the requirement is really testing
+    is the writer, the reader, the blob store and the indexing at length.
+    A scripted session exercises all four, for free and deterministically.
+    """
+    script = [says("", call(f"t{i}", "run_bash", cmd=f"echo step {i}"))
+              for i in range(turns - 1)]
+    script.append(says("Done."))
+    trace = Trace(root=root, provider="fake", model="fake/scripted")
+    asyncio.run(loop.run_session("count", root, FakeModel(script), trace))
+    return trace.path
+
+
+def test_recorded_g1_session_replays_identically():
+    res = asyncio.run(replay(FIX / "g1_session.jsonl"))
+    assert res.ok, res.report()
+    assert res.calls &gt;= 3, res.report()
+
+
+def test_fifty_turn_session_replays_identically():
+    with tempfile.TemporaryDirectory() as td:
+        path = _record_synthetic(50, Path(td))
+        res = asyncio.run(replay(path))
+    assert res.ok, res.report()
+    assert res.turns == 50, res.report()
+
+
+def test_replay_catches_an_edited_system_prompt():
+    """The cheap half of the check. Changing SYSTEM must be caught even
+    though it changes no tool call on this recording."""
+    original = loop.SYSTEM
+    loop.SYSTEM = original + "\nAlways be concise."
+    try:
+        res = asyncio.run(replay(FIX / "g1_session.jsonl"))
+    finally:
+        loop.SYSTEM = original
+    assert not res.ok
+    assert res.divergences[0].kind == "prefix", res.report()
+
+
+def test_replay_catches_a_changed_tool_call():
+    """The expensive half. Mutate dispatch so the loop asks for something
+    the recording never contained."""
+    original = loop.assemble
+
+    def sabotage(state):
+        system, history = original(state)
+        return system, history[:1]          # amnesia after the first step
+    loop.assemble = sabotage
+    try:
+        res = asyncio.run(replay(FIX / "g1_session.jsonl"))
+    finally:
+        loop.assemble = original
+    assert not res.ok, "dropping history changed nothing?"
+
+
+def test_replay_touches_no_files():
+    """Hermetic: no trace written, no blob written, no tool executed."""
+    before = {p for p in (ROOT / "traces").rglob("*") if p.is_file()}
+    asyncio.run(replay(FIX / "g1_session.jsonl"))
+    after = {p for p in (ROOT / "traces").rglob("*") if p.is_file()}
+    assert before == after, sorted(after - before)
+
+
+if __name__ == "__main__":
+    for fn in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:
+        fn()
+        print(f"  ok  {fn.__name__}")
+    print("replay: PASS")</code></pre>
+
+  <div class="measure">
+    <h3>Committing the fixture</h3>
+    <p>One real recorded G1 session goes into <code>evals/fixtures/</code>, with its blobs, and it is committed. This is what lets the replay gate run on a machine with no API key &mdash; including CI, including a fresh clone six months from now.</p>
+  </div>
+
+<pre class="solo"><code data-lang="bash">python hx.py run --task gym/g1_single/task.txt --workspace /tmp/g1-scratch
+mkdir -p evals/fixtures/blobs
+cp traces/&lt;session&gt;.jsonl evals/fixtures/g1_session.jsonl
+
+# Copy only the blobs this trace references -- not the whole store.
+python - &lt;&lt;'PY'
+import json, shutil, pathlib
+src = pathlib.Path("evals/fixtures/g1_session.jsonl")
+for line in src.read_text().splitlines():
+    for v in json.loads(line).values():
+        if isinstance(v, dict) and "ref" in v:
+            shutil.copy(f"traces/blobs/{v['ref']}.txt", "evals/fixtures/blobs/")
+PY
+
+grep -c 'redacted' evals/fixtures/g1_session.jsonl   # sanity, not proof
+python evals/test_replay.py</code></pre>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Read the fixture before you commit it</span>
+      <p>Once. With your eyes. It is about to become a permanent, public-ish artefact of your repo, and it contains every byte your agent read from a workspace &mdash; which at M0 is whatever <code>cat</code> returned. The redaction layer is a seatbelt, and the one moment it is worth verifying by hand is the moment a trace crosses from <code>traces/</code> (gitignored) into <code>evals/fixtures/</code> (committed forever).</p>
+      <p>Also check the header says a clean sha, not <code>-dirty</code>. A fixture recorded from an uncommitted tree cannot be attributed to any code, so a future replay failure against it is unresolvable.</p>
+    </div>
+  </div>
+</section>
+
+<section id="cli">
+  <h2><span class="hn">09</span>The <code>hx</code> CLI</h2>
+  <p class="sub">The plan has been writing <code>hx eval all</code> since §0.2 &mdash; time to make it real</p>
+  <div class="measure">
+    <p>Until now the commands have been <code>python main.py</code> and <code>python evals/run.py</code>. Traces are the third entry point, and three is where an entry point earns a front door. Add <code>hx.py</code> with subcommands, plus a two-line shim so <code>./hx</code> works without activating the venv.</p>
+  </div>
+
+  <div class="file"><span class="path">hx.py</span><span class="tag">new · the front door</span></div>
+<pre><code data-lang="py">"""hx -- one entry point.
+
+    hx run    --task T --workspace W      one session, live model
+    hx eval   all [--seeds N]             replay gate, then the Gym
+    hx replay &lt;session|fixture&gt;           re-execute, report divergences
+    hx trace  show  &lt;session&gt; [--turn N]  a session as a transcript
+    hx trace  stats [&lt;session&gt; ...]       derived metrics
+    hx trace  diff  &lt;a&gt; &lt;b&gt;               where two sessions parted ways
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+from core.replay import replay                       # noqa: E402
+from core.trace import read                          # noqa: E402
+from evals.metrics import session_metrics, show, diff  # noqa: E402
+
+
+def _resolve(name: str) -&gt; Path:
+    """Accept a bare session id, a fixture name, or a path."""
+    for cand in (Path(name),
+                 ROOT / "traces" / f"{name}.jsonl",
+                 ROOT / "evals" / "fixtures" / f"{name}.jsonl"):
+        if cand.exists():
+            return cand
+    raise SystemExit(f"no trace named {name!r} in traces/ or evals/fixtures/")
+
+
+def main() -&gt; None:
+    ap = argparse.ArgumentParser(prog="hx")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("replay"); p.add_argument("session")
+    t = sub.add_parser("trace").add_subparsers(dest="sub", required=True)
+    s = t.add_parser("show");  s.add_argument("session"); s.add_argument("--turn", type=int)
+    st = t.add_parser("stats"); st.add_argument("session", nargs="*")
+    d = t.add_parser("diff");  d.add_argument("a"); d.add_argument("b")
+    # 'run' and 'eval' delegate to main.py and evals/run.py unchanged.
+    ...
+
+    args = ap.parse_args()
+    if args.cmd == "replay":
+        res = asyncio.run(replay(_resolve(args.session)))
+        print(res.report())
+        raise SystemExit(0 if res.ok else 1)
+    if args.cmd == "trace" and args.sub == "show":
+        print(show(read(_resolve(args.session)), turn=args.turn))
+    ...</code></pre>
+
+  <div class="measure">
+    <p><code>hx trace show</code> is the one you will actually use daily. Its job is to turn a JSONL wall into something you can read at 2am while wondering why seed 3 failed:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx trace show 1785941520-1a9691
+
+<span class="hi">session</span>  1785941520-1a9691   <span class="dim">harness f5f6e19 · anthropic/claude-sonnet-4.5 · 6 turns · 9.0k tok</span>
+<span class="hi">task</span>     calc.py contains a function running_total(nums) that should return…
+
+<span class="dim">─ turn 1 ──────────────────────────────────────────── 2680ms · 842→61 tok</span>
+  <span class="hi">→</span> run_bash  {"cmd": "cat calc.py"}
+    <span class="dim">exit=0 · 287 chars · 38ms</span>
+    def running_total(nums):
+        out = []
+        total = 0
+        for n in nums:
+            out.append(total)          <span class="dim">← 12 more lines, --full to expand</span>
+
+<span class="dim">─ turn 2 ──────────────────────────────────────────── 3110ms · 1203→214 tok</span>
+  <span class="dim">"The accumulator is appended before n is added, so every element is</span>
+  <span class="dim"> shifted by one. Rewriting:"</span>
+  <span class="hi">→</span> run_bash  {"cmd": "cat &gt; calc.py &lt;&lt;'EOF'\ndef running_total(nums):…"}
+    <span class="dim">exit=0 · 0 chars · 12ms</span>
+
+<span class="dim">─ turn 3 ──────────────────────────────────────────── 1890ms · 1502→88 tok</span>
+  <span class="hi">→</span> run_bash  {"cmd": "python3 -c \"from calc import running_total; …\""}
+    <span class="dim">exit=0 · 14 chars · 121ms</span>
+    [1, 3, 6]
+
+<span class="dim">…</span>
+<span class="dim">─ end ─────────────────────────────────────────────────────────────────────</span>
+  stop_reason  end_turn        verdict  <span class="ok">PASS</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <p><code>hx trace diff</code> is the tool you reach for when the Gym goes 4/5. Line up two sessions of the same task, walk forward until the canonical tool calls stop matching, and print the neighbourhood. Most of the time the answer is visible in three lines: the passing run read the file and the failing run guessed.</p>
+  </div>
+</section>
+
+<section id="metrics">
+  <h2><span class="hn">10</span>Metrics you can finally compute</h2>
+  <p class="sub">Curriculum 1.8: &ldquo;derived metrics that actually predict quality&rdquo;</p>
+  <div class="measure">
+    <p>The curriculum lists six: tool-error rate, error-recovery rate, post-compaction regression rate, turns-to-completion, redundant-read ratio, and policy-ask frequency. Three of them are computable from a trace you can record today. The other three need machinery that arrives at M3, M5 and M6.</p>
+    <p><strong>Write the extractor so the absent ones are absent, not zero.</strong> A metric reported as <code>0.0</code> because nothing emits it is a lie that will survive three milestones before anyone notices.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/metrics.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""Derived metrics, extracted from traces and nothing else.
+
+Every number the dashboard prints must be reconstructible from the trace
+corpus alone. That constraint is not tidiness: at M10 the evolution loop
+gets the traces and no other context, so a metric that depends on some
+in-memory value the runner happened to have is a metric M10 cannot use.
+"""
+from __future__ import annotations
+
+from statistics import mean
+
+from core.trace import Session
+
+
+def session_metrics(s: Session) -&gt; dict:
+    resp = s.of("model_response")
+    calls = s.of("tool_call_end")
+    end = (s.of("session_end") or [{}])[0]
+
+    seen: set[str] = set()
+    repeats = 0
+    for e in calls:
+        h = e.get("output_sha")
+        if h in seen:
+            repeats += 1
+        seen.add(h)
+
+    errors = sum(1 for e in calls if e.get("exit_code") not in (0, None))
+    n = max(len(calls), 1)
+
+    return {
+        "turns": len(resp),
+        "tool_calls": len(calls),
+        "tokens": sum(e.get("input_tokens", 0) + e.get("output_tokens", 0)
+                      for e in resp),
+        "tool_error_rate": round(errors / n, 3),
+        "redundant_read": round(repeats / n, 3),
+        "latency_ms/turn": round(mean([e.get("latency_ms", 0) for e in resp] or [0])),
+        "stop_reason": end.get("stop_reason"),
+        # Absent, not zero. Each arrives with the milestone that emits the
+        # event it is derived from:
+        #   cache_hit             M4  (model_response.cache_read)
+        #   post_compact_regress  M5  (compaction)
+        #   policy_ask_rate       M3  (policy_decision)
+        #   error_recovery_rate   M2  (needs structured tool errors)
+    }</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">What the first numbers will tell you</span>
+      <p>Run <code>hx trace stats</code> over your ten M0 traces and look at <code>redundant_read</code> before reading on. On a task whose entire content is one twelve-line file, a non-trivial fraction of tool calls returning bytes the agent already had is not model stupidity &mdash; it is an interface with no way to look at part of a file, and no way to edit without rewriting the whole thing.</p>
+      <p>That number, recorded today, is the entire argument for M2. Write it into the M1 snapshot so the M2 dashboard has something to beat.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dash">
+  <h2><span class="hn">11</span>The dashboard gains a gate</h2>
+  <p class="sub">Pilot plan §2: the replay check runs <em>before</em> the Gym</p>
+  <div class="measure">
+    <p>The ordering is the point. The replay gate costs a second and no money; the Gym costs a minute and real money. Running the cheap exact check first means a broken loop never gets to spend your budget confirming it.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/run.py</span><span class="tag">added above the Gym</span></div>
+<pre><code data-lang="py">FIXTURES = ROOT / "evals" / "fixtures"
+
+
+def replay_gate() -&gt; dict:
+    """Exact, free, and first. A harness that no longer reproduces its own
+    recorded behaviour has no business spending money on the Gym."""
+    paths = sorted(FIXTURES.glob("*.jsonl"))
+    if not paths:
+        raise SystemExit(
+            "no fixtures in evals/fixtures/ -- record one:\n"
+            "  hx run --task gym/g1_single/task.txt --workspace /tmp/ws\n"
+            "  cp traces/&lt;session&gt;.jsonl evals/fixtures/g1_session.jsonl")
+
+    results = [asyncio.run(replay(p)) for p in paths]
+    bad = [r for r in results if not r.ok]
+    turns = sum(r.turns for r in results)
+    calls = sum(r.calls for r in results)
+    mark = "OK" if not bad else "DIVERGED"
+    print(f"replay      {len(paths)} fixtures · {turns} turns · "
+          f"{calls} tool calls   {mark}")
+    for r in bad:
+        print("\n" + r.report() + "\n")
+    if bad:
+        raise SystemExit(
+            "Replay diverged, so the Gym was not run.\n"
+            "Either you changed behaviour (fix it, or re-record the fixture\n"
+            "on purpose and say so in the commit) or the fixture is stale --\n"
+            f"compare its harness sha against {harness_sha()}.")
+    return {"fixtures": len(paths), "turns": turns, "calls": calls}</code></pre>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval all --milestone M1 --compare M0
+
+replay      3 fixtures · 61 turns · 148 tool calls   <span class="ok">OK</span>
+verifier    g1_single                                <span class="ok">ok</span>
+  seed 0   <span class="ok">PASS</span>   turns=6  stop=end_turn
+  seed 1   <span class="ok">PASS</span>   turns=6  stop=end_turn
+  seed 2   <span class="ok">PASS</span>   turns=7  stop=end_turn
+  seed 3   <span class="ok">PASS</span>   turns=6  stop=end_turn
+  seed 4   <span class="ok">PASS</span>   turns=6  stop=end_turn
+
+GYM                                 M0            M1 (now)    delta
+
+g1_single                          5/5                 5/5        <span class="dim">=</span>
+
+PROBES
+turns/solved                         6                 6.2     +0.2
+tokens/solved                     9002                9184      +2%
+tool_error_rate                     --               0.083      new
+redundant_read                      --               0.167      new
+latency_ms/turn                     --                2410      new
+replay_ok                           --                 1.0      new
+
+snapshot -&gt; evals/snapshots/M1.json</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Read that table the way the pilot intends. <strong>The Gym row is <code>=</code> and the probe rows are wobbling.</strong> That is exactly right: M1 changed no behaviour, so the Gym should be statistically unchanged, and the small deltas on turns and tokens are model variance rather than signal. Which is precisely the argument for the row above them &mdash; <code>replay OK</code> is <em>exact</em>. Five live seeds cannot distinguish a harmless refactor from a subtle regression at this resolution. One replay can.</p>
+
+    <div class="note key">
+      <span class="h">Optional: decision observability in four lines</span>
+      <p>The third AHE observability is that every change carries a falsifiable prediction, checked against the next round. You can have a usable version of it today: add <code>--predict "..."</code> to <code>hx eval</code>, store the string in the snapshot, and print the previous milestone&rsquo;s prediction above the delta table when comparing.</p>
+      <p>Then M2 begins with <code>--predict "redundant_read below 0.05, tokens/solved down 25%"</code>, and the M2 dashboard shows you were right or wrong before you get to explain why. Four lines, and it converts the pilot&rsquo;s central habit from a discipline you remember into one the tool enforces.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">12</span>Definition of done</h2>
+  <p class="sub">Pilot plan §2 &mdash; all six, or the milestone is open</p>
+
+  <div class="progress"><span id="pct">0 of 6</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>A 50-turn session replays byte-identical</b><span>Synthesised with the fake model, so it costs nothing and is exactly reproducible. It is the writer, reader, blob store and indexing that are under test at that length.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>A real recorded G1 session replays byte-identical</b><span>Fixture committed with its blobs, read by eye before committing, recorded from a clean sha. Runs with no API key.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Replay is proved capable of failing</b><span>Both negative controls &mdash; edited system prompt, sabotaged assembly &mdash; go red before you make them green.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The dashboard shows a green <code>replay</code> row before the Gym</b><span>And refuses to run the Gym when it is red, with a message that names both possible causes.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The schema is versioned, payloads deduped, secrets redacted at write</b><span><code>read()</code> rejects a v0 trace by name. Blobs are write-once. <code>live_secrets</code> covers your key, and the shape regexes cover keys that were never yours.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>hx trace show|stats|diff</code> works, and the M1 snapshot is committed</b><span>With <code>G1</code> still 5/5 and the first <code>redundant_read</code> number recorded &mdash; the one M2 has to beat.</span></span></label></li>
+  </ul>
+
+  <div class="measure">
+    <div class="note pass">
+      <span class="h">The commit that closes M1</span>
+      <p><code>git add evals/fixtures core/replay.py evals/snapshots/M1.json &amp;&amp; git commit -m "M1: replayable traces, G1 5/5 unchanged"</code>. Say <em>unchanged</em> in the message and mean it &mdash; the value of this milestone is a diff that touches the trace layer, the loop&rsquo;s tool seam and the dashboard, and moves the Gym not at all.</p>
+    </div>
+  </div>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">13</span>What you did wrong on purpose</h2>
+  <p class="sub">Shorter than M0&rsquo;s list, and every row is still deliberate</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M1 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>Exit codes are parsed back out of a string prefix</td><td>The one wart that buys <code>tool_error_rate</code> a milestone early &mdash; and that metric is M2&rsquo;s own justification</td><td class="mono"><span class="pill m">M2</span></td></tr>
+        <tr><td>Replay stubs tools, so tool <em>behaviour</em> is not under test</td><td>Deliberate division of labour: replay tests the harness, the Gym tests the tools</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>Only the neutral context is hashed, not the rendered wire bytes</td><td>Nothing depends on wire bytes until cache breakpoints exist; hashing the neutral form keeps traces portable across providers</td><td class="mono"><span class="pill m">M4</span></td></tr>
+        <tr><td>Redaction is regex + env values, trivially defeated by encoding</td><td>Its actual job is keeping your key out of a committed fixture, and it does that</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>No blob garbage collection; <code>traces/blobs/</code> grows forever</td><td>Kilobytes per session, and premature GC on a content-addressed store risks deleting a fixture&rsquo;s payload</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>No sampling policy, no retention, no PII handling</td><td>Single user, single machine, workspaces you authored</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>No OpenTelemetry export</td><td>Field names are chosen to be compatible; the exporter is an afternoon whenever you want a real backend</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>Migration story is &ldquo;re-record it&rdquo;</td><td>Honest at v1 with ten traces. Write a real migrator the first time you have a corpus you cannot regenerate</td><td class="mono"><span class="pill m">M10</span></td></tr>
+        <tr><td>Replay is single-session; no corpus-wide replay-all</td><td>Three fixtures replay in a second. Revisit when the corpus is thousands and M10 is mining it</td><td class="mono"><span class="pill m">M10</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">14</span>Troubleshooting</h2>
+  <p class="sub">Replay fails in a small number of very specific ways</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">prefix divergence on every fixture</td>
+          <td>You edited <code>SYSTEM</code> or a tool description. This is replay working. Decide which it is: an accidental edit (revert it) or an intended one (re-record every fixture, in its own commit, so the diff shows a fixture change and nothing else).</td>
+        </tr>
+        <tr>
+          <td class="mono">no header line &mdash; an M0 trace?</td>
+          <td>Exactly what it says. M0 traces have no header and cannot be replayed. Delete them or archive them; they were never fixtures.</td>
+        </tr>
+        <tr>
+          <td class="mono">divergence only in argument order</td>
+          <td><code>canonical()</code> is not being used on one side of the comparison. Both sides must go through <code>json.dumps(..., sort_keys=True)</code>. If you see this, check you did not compare <code>raw_args</code> anywhere &mdash; that string is the provider&rsquo;s literal bytes and its key order is not yours to rely on.</td>
+        </tr>
+        <tr>
+          <td class="mono">divergence that mentions <code>/tmp/</code> or <code>/var/folders/</code></td>
+          <td>A workspace path leaked into a tool argument and was not normalised. Check that the <code>ws</code> passed to <code>canonical()</code> is the recorded <code>session_start.workspace</code>, not the current run&rsquo;s.</td>
+        </tr>
+        <tr>
+          <td class="mono">extra_turn: the loop asked for another</td>
+          <td>The loop now takes more turns on identical inputs. Almost always a stop condition: the <code>end_turn</code> break moved, or something appends to history that did not before. This is the most valuable failure replay produces &mdash; it is invisible to the Gym.</td>
+        </tr>
+        <tr>
+          <td class="mono">FileNotFoundError in <code>traces/blobs/</code></td>
+          <td>A fixture was committed without its blobs. The copy script in §8 walks the trace and copies only the referenced ones; running it again is idempotent.</td>
+        </tr>
+        <tr>
+          <td class="mono">replay passes, then fails when run twice</td>
+          <td>Something in the replay path carries state across runs. This is the <code>FakeModel</code> bug in a new costume: check <code>RecordedModel.complete</code> indexes off <code>history</code>, and that <code>StubTools</code> is constructed fresh inside <code>replay()</code> rather than cached.</td>
+        </tr>
+        <tr>
+          <td class="mono">prefix_unstable within one session</td>
+          <td>Something volatile is inside the hashed prefix &mdash; a timestamp, a cwd, a random id in the system prompt. Find it now. At M4 the same volatility silently destroys your cache hit rate on every turn, and there the symptom is only a bill.</td>
+        </tr>
+        <tr>
+          <td class="mono">the fixture&rsquo;s harness sha is <code>-dirty</code></td>
+          <td>Re-record it from a committed tree. A divergence against a dirty fixture cannot be attributed and will waste an hour.</td>
+        </tr>
+        <tr>
+          <td class="mono">test_replay_touches_no_files fails</td>
+          <td><code>run_session</code> got a real <code>Trace</code> instead of a <code>MemoryTrace</code>, or a stub fell through to <code>tools.run</code>. Both are one-line fixes and both matter: a replay with side effects is not a check, it is a second run.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">15</span>What M2 changes</h2>
+  <p class="sub">A real tool layer &mdash; and the first milestone that gets to use replay</p>
+  <div class="measure">
+    <p>M2 replaces <code>run_bash</code> with <code>read_file</code> (offset, limit, line numbers), <code>edit_file</code> (exact match, read-before-edit, unique-match-or-error), <code>grep</code> and <code>list_dir</code>, keeping <code>bash</code> as the escape hatch. The plan calls it the highest-leverage upgrade in the harness, and the numbers you recorded today are why: <code>redundant_read</code> and <code>tool_error_rate</code> are the before-picture.</p>
+
+    <p>Two things about M2 are different now that M1 exists, and both are the return on this milestone:</p>
+
+    <ul>
+      <li><strong>The G1 fixture will diverge, and that is correct.</strong> You are replacing the tool layer, so the recorded <code>run_bash</code> calls cannot survive. Re-record the fixture <em>as a deliberate commit</em> &mdash; and note that the replay gate forced you to notice, which is the entire mechanism. The failure mode it exists to prevent is a behaviour change nobody registered as one.</li>
+      <li><strong>The error-recovery experiment gets cheap.</strong> M2&rsquo;s claim is that enriched error messages roughly double the two-turn recovery rate. Testing that means running twenty seeded tool failures through two error styles &mdash; forty sessions. With replay, the loop-side half of that runs off recorded trajectories instead of live calls.</li>
+    </ul>
+
+    <p>The dashboard you will be reading at M2:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1">replay      4 fixtures · 74 turns · 171 tool calls   <span class="ok">OK</span>
+
+GYM                                 M1            M2 (now)    delta
+
+g1_single                          5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                      0/5                 5/5     <span class="ok">   +5</span>
+
+PROBES
+tokens/solved                     9184                6120      <span class="ok">-33%</span>
+redundant_read                   0.167               0.021      <span class="ok">-0.15</span>
+tool_error_rate                  0.083               0.104     +0.02
+error_recovery_rate                 --                0.71      new</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Two rows there are worth predicting before you build M2, in the sense of §11. <code>tokens/solved</code> should fall hard, because targeted reads beat <code>cat</code>. And <code>tool_error_rate</code> may well go <em>up</em> &mdash; four tools with strict preconditions produce more rejected calls than one tool that accepts any string. If that happens, it is not a regression, and knowing in advance that you predicted it is the difference between a finding and a scare.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 1 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §0.2 and §2, and <code>agent-harness-engineering-curriculum.md</code> §1.8 (with §3.6 and §4.2 for what consumes traces later).</p>
+  <p>Previous: <a href="m0-walking-skeleton.html">M0 &mdash; The Walking Skeleton</a>. The replay gate assumes at least one committed fixture in <code>evals/fixtures/</code>; record it before wiring the gate into <code>hx eval all</code>, or the first run will fail on an empty directory rather than on anything real.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---- syntax highlighting: one pass, non-capturing groups only ---- */
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  /* ---- scroll spy ---- */
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  /* ---- definition-of-done checklist, persisted ---- */
+  var KEY = "hx-m1-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>

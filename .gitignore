@@ -1,0 +1,9 @@
+# The harness keeps its own history. Tracking it from here would either
+# duplicate that history or, worse, record a bare gitlink with no .gitmodules
+# behind it -- a pointer to a commit this repo cannot resolve.
+hx/
+
+# Per-machine tool permissions, not a project artefact.
+.claude/settings.local.json
+
+.DS_Store

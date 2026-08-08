@@ -1,0 +1,1835 @@
+<title>Milestone 0 — The Walking Skeleton</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+/* ---------- shell ---------- */
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+/* ---------- rail ---------- */
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:24px 0 0;border-bottom:1px solid var(--rule);margin-bottom:24px}}
+.rail-label{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:14px}
+.rail nav{display:flex;flex-direction:column;gap:1px}
+.rail a{
+  display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-3);
+  font-size:13.5px;line-height:1.35;padding:5px 9px;border-radius:5px;border-left:2px solid transparent;
+  transition:color .12s,background .12s,border-color .12s;
+}
+.rail a .n{font-size:10.5px;font-weight:600;opacity:.6;min-width:14px;font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.rail a:hover{color:var(--ink);background:var(--surface-2)}
+.rail a.on{color:var(--accent);border-left-color:var(--accent);background:var(--accent-soft);font-weight:500}
+.rail a.on .n{opacity:1}
+@media (max-width:940px){.rail nav{flex-direction:row;flex-wrap:wrap;gap:4px}.rail a{border-left:none;border-bottom:2px solid transparent}.rail a.on{border-left:none}}
+
+/* ---------- main ---------- */
+main{padding:44px 0 120px;min-width:0}
+.measure{max-width:69ch}
+
+/* ---------- masthead ---------- */
+.badge{
+  display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:600;
+  letter-spacing:.11em;text-transform:uppercase;color:var(--accent);
+  background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 22%,transparent);
+  padding:5px 11px;border-radius:100px;font-family:ui-monospace,"SF Mono",Menlo,monospace;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(34px,5.4vw,46px);line-height:1.08;letter-spacing:-.018em;font-weight:600;
+  margin:20px 0 0;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.56;color:var(--ink-2);margin:16px 0 0;max-width:60ch;text-wrap:pretty}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:30px 0 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding:13px 22px 13px 0;margin-right:22px;border-right:1px solid var(--rule)}
+.meta div:last-child{border-right:none;margin-right:0}
+.meta dt{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 4px}
+.meta dd{margin:0;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
+
+/* ---------- diagram ---------- */
+figure{margin:36px 0 0;padding:26px 22px 18px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);text-align:center}
+
+/* ---------- sections ---------- */
+section{margin:64px 0 0;scroll-margin-top:24px}
+h2{
+  font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:29px;line-height:1.2;letter-spacing:-.012em;font-weight:600;
+  margin:0 0 6px;text-wrap:balance;display:flex;align-items:baseline;gap:13px;
+}
+h2 .hn{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;font-weight:600;
+  color:var(--accent);letter-spacing:.06em;flex:none;position:relative;top:-.4em;
+}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+/* ---------- code ---------- */
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+/* ---------- callouts ---------- */
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+
+/* ---------- cards ---------- */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+/* ---------- tables ---------- */
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+
+/* ---------- checklist ---------- */
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* ---------- terminal sample ---------- */
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 0</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Why a skeleton first</span></a>
+    <a href="#read"><span class="n">02</span><span>The half-day read</span></a>
+    <a href="#setup"><span class="n">03</span><span>Setup &amp; safety</span></a>
+    <a href="#build"><span class="n">04</span><span>Build the spine</span></a>
+    <a href="#gym"><span class="n">05</span><span>Author task G1</span></a>
+    <a href="#dash"><span class="n">06</span><span>The dashboard</span></a>
+    <a href="#run"><span class="n">07</span><span>Run it</span></a>
+    <a href="#dod"><span class="n">08</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">09</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">10</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">11</span><span>What M1 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M0 · Walking Skeleton</span>
+  <h1>The crudest harness that actually works</h1>
+  <p class="standfirst">Four files, one tool, one task. By the end of this milestone you will have a spine that every later milestone deepens &mdash; and a dashboard that tells you the moment you break it.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>½ day</dd></div>
+    <div><dt>Build</dt><dd>2&ndash;3 days</dd></div>
+    <div><dt>Files</dt><dd>16</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>1 of 6</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 154" role="img" aria-label="The turn loop: assemble context, call the model, run tools, append results, and repeat until end_turn or max_turns.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink-3)"/>
+    </marker>
+  </defs>
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="8"   y="26" width="152" height="48" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+    <text x="84"  y="55" fill="var(--accent)">ASSEMBLE</text>
+    <rect x="192" y="26" width="152" height="48" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="268" y="55" fill="var(--ink-2)">CALL MODEL</text>
+    <rect x="376" y="26" width="152" height="48" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="452" y="55" fill="var(--ink-2)">RUN TOOL</text>
+    <rect x="560" y="26" width="152" height="48" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="636" y="55" fill="var(--ink-2)">APPEND RESULT</text>
+  </g>
+  <g stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#a)">
+    <path d="M 164 50 L 186 50"/>
+    <path d="M 348 50 L 370 50"/>
+    <path d="M 532 50 L 554 50"/>
+    <path d="M 636 78 L 636 106 Q 636 118 624 118 L 96 118 Q 84 118 84 106 L 84 82"/>
+  </g>
+  <text x="360" y="141" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="10.5" fill="var(--ink-3)" letter-spacing="0.06em">REPEAT UNTIL end_turn OR max_turns</text>
+</svg>
+<figcaption>The entire M0 architecture. Everything in Parts I&ndash;V of the curriculum is a refinement of one of these four boxes, or of the arrow that returns.</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>Why the skeleton comes first</h2>
+  <p class="sub">Pilot plan §1 · Curriculum 0.2</p>
+  <div class="measure">
+    <p class="lede">The temptation, having just read a 40-module curriculum, is to build Part I properly &mdash; a real tool layer, a real sandbox, a real policy engine &mdash; and only then run something. Resist it. You would spend two weeks before learning whether any of it fits together, and you would have no way to tell which of your careful decisions actually mattered.</p>
+
+    <p>A walking skeleton inverts that. You build the thinnest thing that traverses the whole architecture &mdash; assemble a prompt, call a model, run a tool, feed the result back, stop &mdash; and you make it complete one real task. It will be bad. That is the point: <strong>you now have a baseline that later milestones must beat, measured on a benchmark that does not move.</strong></p>
+
+    <p>Three specific things you get today that you cannot get later:</p>
+
+    <div class="cards">
+      <div class="card">
+        <div class="k">Integration risk</div>
+        <h4>You find the seams now</h4>
+        <p>The awkward part of a harness is never one component &mdash; it is how tool results get back into the message list, how the loop knows to stop, who owns the workspace path. Those seams surface in an afternoon with a skeleton and in a fortnight without one.</p>
+      </div>
+      <div class="card">
+        <div class="k">Measurement</div>
+        <h4>A baseline you can beat</h4>
+        <p>M2 claims a real tool layer is the highest-leverage upgrade in the harness. That claim is only checkable if you first measured a version with one crude <code>bash</code> tool. Today's mediocre numbers are the control group.</p>
+      </div>
+      <div class="card">
+        <div class="k">Discipline</div>
+        <h4>The habit, before it's expensive</h4>
+        <p>Running <code>hx eval all</code> and reading a delta table is a reflex you want established while the suite takes 90 seconds &mdash; not at M8, when a regression run is an hour and you are tempted to skip it.</p>
+      </div>
+    </div>
+
+    <div class="note key">
+      <span class="h">The frame that makes M0 make sense</span>
+      <p>Curriculum 0.2 splits a harness into three planes: the <strong>core runtime</strong> (always executing &mdash; loop, model, tools, traces), the <strong>extension surface</strong> (hooks, skills, subagents), and <strong>workflow patterns</strong> (conventions for horizons longer than one context window). M0 builds the thinnest possible slice of plane one and nothing else. No hooks, no skills, no autonomy. If you catch yourself adding a second tool today, you have left the milestone.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The half-day read</h2>
+  <p class="sub">Curriculum 0.2, 1.1 (loop only), 1.8 (why traces)</p>
+  <div class="measure">
+    <p>Read for these three ideas and stop. The rest of Part I is genuinely not needed until M2.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Curriculum 1.1</div>
+      <h4>The loop is a state machine</h4>
+      <p>Turn lifecycle: assemble → call → parse → partition into prose and <code>tool_calls</code> → execute → append one <code>tool</code> message per call → repeat.</p>
+      <p>Nearly every harness bug is a state-machine bug. Today you implement two of the eight stop conditions &mdash; <code>end_turn</code> and <code>max_turns</code> &mdash; and the second one is what keeps a confused model from costing you $40 overnight.</p>
+    </div>
+    <div class="card">
+      <div class="k">Curriculum 1.8</div>
+      <h4>If it isn't traced, it didn't happen</h4>
+      <p>Traces are not logging. They are the substrate that M1's replay, M10's evolution loop, and every eval in between consume. A harness whose decisions are invisible cannot be improved, only guessed at.</p>
+      <p>M0's version is deliberately crude &mdash; one JSON line per event &mdash; but the <em>habit</em> of emitting an event at every decision point starts today, because retrofitting it is expensive.</p>
+    </div>
+    <div class="card">
+      <div class="k">Curriculum 1.5</div>
+      <h4>Tool schemas are prompt engineering</h4>
+      <p>You are writing one tool description today. The model reads it on every single call. Write it as usage policy, not as an API doc: when to use it, what the working directory is, what it returns.</p>
+      <p>Skim 1.5 now; you implement it properly at M2. Note the claim you will later test: better error messages roughly double the two-turn recovery rate.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources, if you want them</h4>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2210.03629">ReAct: Synergizing Reasoning and Acting in Language Models</a> &mdash; the loop's intellectual origin. §2 is enough.</li>
+      <li><a href="https://arxiv.org/abs/2405.15793">SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</a> &mdash; skim now, read properly before M2.</li>
+      <li><a href="https://www.anthropic.com/engineering/building-effective-agents">Anthropic &mdash; Building Effective Agents</a> &mdash; the case for starting simple, which is what you are doing.</li>
+      <li><a href="https://arxiv.org/abs/2604.25850">Agentic Harness Engineering</a> §3 &mdash; the three observabilities. Read only §3; the rest lands at M10.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="setup">
+  <h2><span class="hn">03</span>Setup and one safety decision</h2>
+  <p class="sub">Before you write any code</p>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Read this before your first run</span>
+      <p>M0 has <strong>no sandbox and no policy gate</strong> &mdash; that is what M3 is for. Until then, <code>run_bash</code> executes whatever the model emits, with your user's permissions, on your machine. A confused model that decides to "clean up" is a genuine risk, not a theoretical one.</p>
+      <p>Two acceptable postures. Either run the whole harness inside a throwaway container (command below), or run it on the host but <em>watch every session</em> and never leave it unattended. Do not pick a third option.</p>
+    </div>
+
+    <pre class="solo"><code data-lang="bash">docker run --rm -it \
+  -v "$PWD":/hx -w /hx \
+  python:3.12-slim \
+  bash -c "pip install -q openai python-dotenv && bash"</code></pre>
+
+    <p>Your <code>.env</code> travels with the bind mount, so the container picks up the key without it ever appearing in your shell history or in <code>docker inspect</code>.</p>
+
+    <h3>Scaffold the repo</h3>
+    <p>One repository, called <code>hx</code>, that you keep for the entire pilot. Nothing here is throwaway.</p>
+  </div>
+
+  <pre class="solo"><code data-lang="bash">mkdir -p hx/{core,gym/g1_single/workspace,evals/snapshots,traces}
+cd hx
+git init
+touch core/__init__.py evals/__init__.py
+printf 'python-dotenv&gt;=1.0\nopenai&gt;=1.40\nanthropic&gt;=0.40\n' &gt; requirements.txt
+printf 'traces/\n__pycache__/\n.venv/\n.env\n' &gt; .gitignore
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements.txt</code></pre>
+
+  <div class="measure">
+    <h3>Credentials and model choice go in <code>.env</code></h3>
+    <p>One provider, every model. <a href="https://openrouter.ai">OpenRouter</a> speaks the OpenAI chat-completions dialect and proxies models from every major lab behind one key, so swapping <code>HX_MODEL</code> from a Claude id to a GPT or Gemini id is a one-line change with no code edit. That matters more than convenience here: <strong>curriculum 4.3 finds that effective harness design is model-specific</strong>, and at M10 you will want to re-run your evolved harness against three model families to see which of your improvements actually transfer.</p>
+    <p>Two files, and the difference between them is the whole point. <code>.env.example</code> is committed and contains no secrets. <code>.env</code> is gitignored and contains your key.</p>
+  </div>
+
+  <div class="file"><span class="path">.env.example</span><span class="tag">committed · no secrets</span></div>
+  <pre><code data-lang="bash"># Copy to .env and fill in. .env is gitignored; this file is not.
+
+# Which adapter to build: openrouter | openai | anthropic
+HX_PROVIDER=openrouter
+
+# Model id. OpenRouter ids are always provider/model; native OpenAI and
+# Anthropic ids are bare. Filter for tool-calling support -- a model without
+# it cannot run this harness at all.
+#   openrouter -&gt; anthropic/claude-sonnet-4.5   (https://openrouter.ai/models)
+#   openai     -&gt; gpt-4o
+#   anthropic  -&gt; claude-sonnet-4-5
+HX_MODEL=anthropic/claude-sonnet-4.5
+
+# Only the key for HX_PROVIDER needs to be set.
+OPENROUTER_API_KEY=sk-or-v1-replace-me
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+
+# Optional
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+HX_APP_TITLE=hx-harness-pilot
+HX_APP_URL=https://github.com/local/hx</code></pre>
+
+  <pre class="solo"><code data-lang="bash">cp .env.example .env
+$EDITOR .env          # paste your key
+grep -q '^\.env$' .gitignore &amp;&amp; echo ".env is ignored — good"</code></pre>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Check the ignore before the first commit</span>
+      <p>A key committed to git is not fixed by deleting it in the next commit &mdash; it stays in the history and must be rotated. Confirm <code>git status</code> does not list <code>.env</code> <em>before</em> you commit anything.</p>
+    </div>
+
+    <p>Your target tree for the milestone &mdash; sixteen files, and you will write all of them:</p>
+  </div>
+
+  <pre class="solo"><code data-lang="tree">hx/
+├── .env              # your key + model id — never committed
+├── .env.example      # the template that is
+├── core/
+│   ├── trace.py      # step 1 — append-only JSONL
+│   ├── tools.py      # step 2 — exactly one tool
+│   ├── config.py     # step 3a — the only place that reads the environment
+│   ├── protocol.py   # step 3b — neutral types + the ModelClient Protocol
+│   ├── providers.py  # step 3c — one adapter per API dialect
+│   ├── model.py      # step 3d — the factory that picks one
+│   └── loop.py       # step 4 — the spine, provider-blind
+├── gym/
+│   └── g1_single/
+│       ├── task.txt          # what the agent is told
+│       ├── workspace/calc.py # the buggy code
+│       ├── test.sh           # the grader (lives OUTSIDE workspace)
+│       └── oracle.py         # proof the task is solvable
+├── evals/
+│   ├── fake_model.py # scripted stand-in, no key, no SDK
+│   ├── run.py        # `hx eval all` — the dashboard
+│   └── test_smoke.py # the loop's contract
+├── traces/           # append-only, gitignored
+└── main.py           # step 5 — wire it together</code></pre>
+</section>
+
+<section id="build">
+  <h2><span class="hn">04</span>Build the spine</h2>
+  <p class="sub">Five steps, in dependency order &mdash; each file is complete as written</p>
+
+  <div class="measure">
+    <h3>Step 1 &mdash; Traces, before anything can produce them</h3>
+    <p>Traces come first because every other component emits into them. Curriculum 1.8 lists eleven event types for a mature harness; you need six today. What matters is not the schema &mdash; M1 rewrites it &mdash; but that <strong>every event carries a sequence number, a timestamp, and a session id</strong>, and that nothing is ever written anywhere else.</p>
+  </div>
+
+  <div class="file"><span class="path">core/trace.py</span><span class="tag">step 1</span></div>
+  <pre><code data-lang="py">"""M0 trace: append-only JSONL, one line per event.
+
+Deliberately crude. M1 replaces this with a versioned schema, a content store
+for large payloads, and replay. What must survive M0 unchanged: every event
+carries (seq, ts, session, type), and nothing is written anywhere else.
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from pathlib import Path
+
+
+class Trace:
+    def __init__(self, root: str = "traces", session_id: str | None = None):
+        self.session_id = session_id or f"{int(time.time())}-{uuid.uuid4().hex[:6]}"
+        self.dir = Path(root)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.dir / f"{self.session_id}.jsonl"
+        self._seq = 0
+
+    def emit(self, type: str, **fields) -&gt; dict:
+        self._seq += 1
+        rec = {
+            "seq": self._seq,
+            "ts": round(time.time(), 3),
+            "session": self.session_id,
+            "type": type,
+            **fields,
+        }
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, default=str, ensure_ascii=False) + "\n")
+        return rec
+
+
+def read(path: str | Path) -&gt; list[dict]:
+    """Load a trace back. The eval runner's only view into a session."""
+    with Path(path).open(encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Why append-only, why JSONL</span>
+      <p>Append-only means a crashed session still leaves everything up to the crash &mdash; which is precisely when you want the trace. JSONL means you can <code>grep</code>, <code>jq</code>, and <code>tail -f</code> it without tooling, and stream it without parsing the whole file. Both properties survive to M10 unchanged.</p>
+    </div>
+
+    <h3>Step 2 &mdash; One tool, and the reason it's bad</h3>
+    <p>The agent gets exactly one tool: <code>run_bash</code>. It reads files with <code>cat</code>, edits them with heredocs, and verifies with <code>python3</code>. This is poor agent-computer interface design and you should feel it &mdash; M2 exists because of it.</p>
+    <p>Two decisions here are not shortcuts, and they carry forward. First, the output includes the <strong>exit code</strong>: without it the model cannot distinguish a command that printed nothing from a command that failed. Second, truncation keeps the <strong>head and the tail</strong> and says how much it dropped, because a stack trace's useful half is at the end.</p>
+  </div>
+
+  <div class="file"><span class="path">core/tools.py</span><span class="tag">step 2</span></div>
+  <pre><code data-lang="py">"""M0 tool layer: exactly one tool.
+
+`run_bash` is both the escape hatch and, at M0, the entire interface. The agent
+reads with `cat` and edits with heredocs. That is bad ACI on purpose: M2
+measures how bad, then replaces it with read/edit/grep/list.
+"""
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from .protocol import ToolSpec
+
+TIMEOUT_S = 60
+MAX_OUTPUT = 4000
+
+# Declared in neutral terms; each provider adapter renders this into its own
+# dialect. The description is read by the model on every single call, so it is
+# prompt text, not a doc comment.
+SPECS = [
+    ToolSpec(
+        name="run_bash",
+        description=(
+            "Run a bash command inside the task workspace and return its "
+            "combined stdout and stderr, prefixed with the exit code. Use it "
+            "to inspect files (cat, ls, grep), to edit them (heredoc, sed), "
+            "and to run checks. The working directory is the workspace root "
+            "and persists across calls."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "cmd": {
+                    "type": "string",
+                    "description": 'The bash command to run, e.g. "cat calc.py".',
+                }
+            },
+            "required": ["cmd"],
+        },
+    )
+]
+
+
+def _truncate(text: str) -&gt; str:
+    """Head + tail, never head alone: a traceback's useful half is at the end."""
+    if len(text) &lt;= MAX_OUTPUT:
+        return text
+    half = MAX_OUTPUT // 2
+    dropped = len(text) - MAX_OUTPUT
+    return f"{text[:half]}\n\n... [{dropped} chars truncated] ...\n\n{text[-half:]}"
+
+
+async def run(name: str, args: dict, cwd: Path) -&gt; str:
+    if name != "run_bash":
+        return f"Error: unknown tool {name!r}. The only tool is run_bash."
+    cmd = args.get("cmd")
+    if not cmd:
+        return "Error: run_bash needs a non-empty 'cmd' string."
+
+    proc = await asyncio.create_subprocess_shell(
+        cmd,
+        cwd=str(cwd),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=TIMEOUT_S)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return f"Error: command exceeded {TIMEOUT_S}s and was killed."
+
+    body = out.decode("utf-8", errors="replace").rstrip()
+    return _truncate(f"exit={proc.returncode}\n{body or '(no output)'}")</code></pre>
+
+  <div class="measure">
+    <h3>Step 3 &mdash; The model layer, behind a protocol</h3>
+    <p>Four small files, and the one design decision in M0 that is not "crudest possible". Everything else here is deliberately under-built; this part is built properly, and it is worth being clear about why.</p>
+    <p>Providers do not agree on much. The same conversation is a different data structure in each dialect, and if the loop knows those differences, swapping models means editing the loop:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th></th><th>OpenAI dialect <span class="dim">(OpenAI, OpenRouter)</span></th><th>Anthropic Messages</th></tr></thead>
+      <tbody>
+        <tr><td>Tool declaration</td><td class="mono">function.parameters</td><td class="mono">input_schema</td></tr>
+        <tr><td>Model's tool request</td><td class="mono">message.tool_calls</td><td class="mono">tool_use content block</td></tr>
+        <tr><td>Arguments arrive as</td><td>a JSON <strong>string</strong></td><td>a parsed <strong>object</strong></td></tr>
+        <tr><td>Tool results go back as</td><td>one <code>role:"tool"</code> message each</td><td><code>tool_result</code> blocks merged into one <code>user</code> message</td></tr>
+        <tr><td>System prompt</td><td>first message</td><td>top-level <code>system</code> param</td></tr>
+        <tr><td>Token usage</td><td class="mono">prompt_/completion_tokens</td><td class="mono">input_/output_tokens</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>So the boundary has to sit above the client: <strong>the conversation itself gets a neutral representation</strong>, and each adapter renders it into its own wire format. The loop appends steps; it never learns what a <code>tool_result</code> block is.</p>
+
+    <div class="note key">
+      <span class="h">Why pay for this at M0</span>
+      <p>Curriculum 4.3 reports that effective harness design is <em>model-specific</em> &mdash; Self-Harness found different accepted edits for each of three base models. At M10 you re-run your evolved harness across model families to see which improvements transfer and which were compensating for one model's habits. That experiment is trivial with a protocol and a rewrite without one.</p>
+      <p>It also buys something immediate: OpenRouter is a gateway, not a dialect. If it has an outage or you want a provider's native prompt caching, you change one line in <code>.env</code>.</p>
+    </div>
+
+    <p><code>config.py</code> is the single place that reads the environment. Note the error in <code>require_key</code> &mdash; it names the fix, not just the failure, the same standard curriculum 1.5 sets for tool errors. You will hit it on day one; make it worth reading.</p>
+  </div>
+
+  <div class="file"><span class="path">core/config.py</span><span class="tag">step 3a</span></div>
+  <pre><code data-lang="py">"""Everything the harness reads from the environment, in one place.
+
+Secrets and model choice live in .env -- never in code, never in git. The
+provider and model id are configuration rather than constants because
+swapping them is the cheapest experiment in the pilot, and from M10 it is
+something the harness may want to vary on its own.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+PROVIDER = os.getenv("HX_PROVIDER", "openrouter").strip().lower()
+MODEL = os.getenv("HX_MODEL", "anthropic/claude-sonnet-4.5")
+OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL",
+                                "https://openrouter.ai/api/v1")
+APP_TITLE = os.getenv("HX_APP_TITLE", "hx-harness-pilot")
+APP_URL = os.getenv("HX_APP_URL", "https://github.com/local/hx")
+
+_KEY_VAR = {
+    "openrouter": "OPENROUTER_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+_KEY_URL = {
+    "openrouter": "https://openrouter.ai/keys",
+    "openai": "https://platform.openai.com/api-keys",
+    "anthropic": "https://console.anthropic.com/settings/keys",
+}
+
+
+def require_key(provider: str) -&gt; str:
+    """Fail with the fix, not just the fault."""
+    var = _KEY_VAR.get(provider)
+    if var is None:
+        raise SystemExit(
+            f"HX_PROVIDER={provider!r} is not one of: "
+            + ", ".join(sorted(_KEY_VAR))
+        )
+    key = os.getenv(var, "")
+    if not key:
+        raise SystemExit(
+            f"{var} is not set (HX_PROVIDER={provider}).\n"
+            "  1. cp .env.example .env\n"
+            f"  2. paste a key from {_KEY_URL[provider]} into it\n"
+            f"  (looked for {ROOT / '.env'})\n"
+            "Note: evals/test_smoke.py runs without any key."
+        )
+    return key</code></pre>
+
+  <div class="measure">
+    <p>Now the contract. These dataclasses are the vocabulary the loop speaks; <code>ModelClient</code> is the shape every adapter must satisfy. Two details carry weight:</p>
+    <ul>
+      <li><strong><code>ToolCall.args</code> is already a parsed dict</strong> &mdash; or <code>None</code> if the model emitted invalid JSON. Parsing belongs to the adapter, because only it knows whether its dialect delivers a string or an object. The loop just checks for <code>None</code>.</li>
+      <li><strong>History is a list of neutral steps</strong>, not provider messages. This is what makes the abstraction real rather than cosmetic &mdash; a client wrapper alone would still leak the message format into the loop.</li>
+    </ul>
+  </div>
+
+  <div class="file"><span class="path">core/protocol.py</span><span class="tag">step 3b · the contract</span></div>
+  <pre><code data-lang="py">"""The neutral vocabulary between the loop and any model provider.
+
+Nothing here imports an SDK. The loop speaks only these types, so adding a
+provider means writing one adapter -- never editing core/loop.py.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol, Sequence, runtime_checkable
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool as the harness declares it, before any dialect is applied."""
+    name: str
+    description: str
+    parameters: dict          # JSON Schema for the arguments object
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A tool the model asked for. `args` is None if it emitted bad JSON."""
+    id: str
+    name: str
+    args: dict | None
+    raw_args: str = ""        # kept verbatim for the trace and error messages
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One assistant response, normalised across providers."""
+    text: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+    finish_reason: str = "stop"
+    usage: Usage = field(default_factory=Usage)
+
+
+# --- conversation history, in neutral terms -------------------------------
+# Each adapter renders these into its own message format. The loop only ever
+# appends; it never knows what the wire looks like.
+
+@dataclass(frozen=True)
+class UserStep:
+    text: str
+
+
+@dataclass(frozen=True)
+class AssistantStep:
+    turn: Turn
+
+
+@dataclass(frozen=True)
+class ToolStep:
+    call_id: str
+    name: str
+    output: str
+
+
+Step = UserStep | AssistantStep | ToolStep
+
+
+@runtime_checkable
+class ModelClient(Protocol):
+    """What the loop requires of a model. Implement this, and you are done.
+
+    `name` identifies the model in traces. `complete` takes the system prompt,
+    the neutral history, and the tool specs; it returns exactly one Turn.
+    """
+
+    name: str
+
+    async def complete(
+        self,
+        system: str,
+        history: Sequence[Step],
+        tools: Sequence[ToolSpec],
+    ) -&gt; Turn: ...</code></pre>
+
+  <div class="measure">
+    <p>Then the adapters. Both live in one file at this size; split it into a package when a third dialect arrives. Note that each SDK is imported <em>inside</em> the constructor, so you only need the package for the provider you actually use &mdash; and the <code>ImportError</code> tells you which one to install.</p>
+  </div>
+
+  <div class="file"><span class="path">core/providers.py</span><span class="tag">step 3c · one per dialect</span></div>
+  <pre><code data-lang="py">"""One adapter per API dialect. Each satisfies protocol.ModelClient.
+
+OpenRouter is a gateway, not a dialect -- it speaks OpenAI chat-completions,
+so it reuses the same adapter with a different base_url and key.
+"""
+from __future__ import annotations
+
+import json
+
+from .protocol import (AssistantStep, Step, ToolCall, ToolSpec, ToolStep,
+                       Turn, Usage, UserStep)
+
+
+def _parse(raw: str) -&gt; dict | None:
+    try:
+        return json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return None
+
+
+class OpenAIChatClient:
+    """OpenAI chat-completions: OpenAI itself, OpenRouter, most gateways."""
+
+    def __init__(self, *, model: str, api_key: str, base_url: str | None = None,
+                 max_tokens: int = 4096, headers: dict | None = None):
+        try:
+            from openai import AsyncOpenAI
+        except ImportError:  # pragma: no cover
+            raise SystemExit("This provider needs the SDK: pip install openai")
+        self.name = model
+        self.max_tokens = max_tokens
+        self.client = AsyncOpenAI(api_key=api_key, base_url=base_url,
+                                  default_headers=headers or {})
+
+    @staticmethod
+    def _tools(specs) -&gt; list[dict]:
+        return [{"type": "function",
+                 "function": {"name": s.name,
+                              "description": s.description,
+                              "parameters": s.parameters}} for s in specs]
+
+    @staticmethod
+    def _messages(system: str, history) -&gt; list[dict]:
+        out: list[dict] = [{"role": "system", "content": system}]
+        for step in history:
+            if isinstance(step, UserStep):
+                out.append({"role": "user", "content": step.text})
+            elif isinstance(step, AssistantStep):
+                msg = {"role": "assistant", "content": step.turn.text}
+                if step.turn.tool_calls:
+                    msg["tool_calls"] = [
+                        {"id": c.id, "type": "function",
+                         "function": {"name": c.name,
+                                      "arguments": c.raw_args or json.dumps(c.args or {})}}
+                        for c in step.turn.tool_calls
+                    ]
+                out.append(msg)
+            elif isinstance(step, ToolStep):
+                # This dialect wants one message per result.
+                out.append({"role": "tool", "tool_call_id": step.call_id,
+                            "content": step.output})
+        return out
+
+    async def complete(self, system: str, history, tools) -&gt; Turn:
+        resp = await self.client.chat.completions.create(
+            model=self.name,
+            max_tokens=self.max_tokens,
+            messages=self._messages(system, history),
+            tools=self._tools(tools),
+            tool_choice="auto",
+        )
+        choice = resp.choices[0]
+        msg = choice.message
+        calls = tuple(
+            ToolCall(id=c.id, name=c.function.name,
+                     args=_parse(c.function.arguments),
+                     raw_args=c.function.arguments or "")
+            for c in (msg.tool_calls or [])
+        )
+        return Turn(
+            text=msg.content or "",
+            tool_calls=calls,
+            finish_reason=choice.finish_reason or "stop",
+            usage=Usage(resp.usage.prompt_tokens, resp.usage.completion_tokens),
+        )
+
+
+class AnthropicMessagesClient:
+    """Anthropic's native Messages API."""
+
+    def __init__(self, *, model: str, api_key: str, max_tokens: int = 4096):
+        try:
+            from anthropic import AsyncAnthropic
+        except ImportError:  # pragma: no cover
+            raise SystemExit("This provider needs the SDK: pip install anthropic")
+        self.name = model
+        self.max_tokens = max_tokens
+        self.client = AsyncAnthropic(api_key=api_key)
+
+    @staticmethod
+    def _tools(specs) -&gt; list[dict]:
+        return [{"name": s.name, "description": s.description,
+                 "input_schema": s.parameters} for s in specs]
+
+    @staticmethod
+    def _messages(history) -&gt; list[dict]:
+        out: list[dict] = []
+        for step in history:
+            if isinstance(step, UserStep):
+                out.append({"role": "user", "content": step.text})
+            elif isinstance(step, AssistantStep):
+                blocks: list[dict] = []
+                if step.turn.text:
+                    blocks.append({"type": "text", "text": step.turn.text})
+                for c in step.turn.tool_calls:
+                    blocks.append({"type": "tool_use", "id": c.id,
+                                   "name": c.name, "input": c.args or {}})
+                out.append({"role": "assistant", "content": blocks})
+            elif isinstance(step, ToolStep):
+                # This dialect wants results as blocks inside ONE user message,
+                # so consecutive results merge. The loop never has to know.
+                block = {"type": "tool_result", "tool_use_id": step.call_id,
+                         "content": step.output}
+                if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list):
+                    out[-1]["content"].append(block)
+                else:
+                    out.append({"role": "user", "content": [block]})
+        return out
+
+    async def complete(self, system: str, history, tools) -&gt; Turn:
+        resp = await self.client.messages.create(
+            model=self.name,
+            max_tokens=self.max_tokens,
+            system=system,                       # top-level, not a message
+            messages=self._messages(history),
+            tools=self._tools(tools),
+        )
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        calls = tuple(
+            # Already an object here -- nothing to parse, so never None.
+            ToolCall(id=b.id, name=b.name, args=b.input,
+                     raw_args=json.dumps(b.input))
+            for b in resp.content if b.type == "tool_use"
+        )
+        return Turn(
+            text=text,
+            tool_calls=calls,
+            finish_reason=resp.stop_reason or "stop",
+            usage=Usage(resp.usage.input_tokens, resp.usage.output_tokens),
+        )</code></pre>
+
+  <div class="measure">
+    <p>Finally the factory &mdash; the only place that maps a config string to a concrete adapter.</p>
+  </div>
+
+  <div class="file"><span class="path">core/model.py</span><span class="tag">step 3d · the factory</span></div>
+  <pre><code data-lang="py">"""Build the configured ModelClient. One call, no retries, no caching.
+
+M4 adds an error taxonomy, cache breakpoints, and per-subtask routing -- all
+of which land here and in providers.py, never in the loop.
+"""
+from __future__ import annotations
+
+from . import config
+from .protocol import ModelClient
+from .providers import AnthropicMessagesClient, OpenAIChatClient
+
+
+def build(provider: str | None = None, model: str | None = None,
+          max_tokens: int = 4096) -&gt; ModelClient:
+    provider = (provider or config.PROVIDER).strip().lower()
+    model = model or config.MODEL
+    key = config.require_key(provider)
+
+    if provider == "openrouter":
+        return OpenAIChatClient(
+            model=model, api_key=key, max_tokens=max_tokens,
+            base_url=config.OPENROUTER_BASE_URL,
+            # Optional OpenRouter attribution; harmless to leave in.
+            headers={"HTTP-Referer": config.APP_URL,
+                     "X-Title": config.APP_TITLE},
+        )
+    if provider == "openai":
+        return OpenAIChatClient(model=model, api_key=key, max_tokens=max_tokens)
+    if provider == "anthropic":
+        return AnthropicMessagesClient(model=model, api_key=key,
+                                       max_tokens=max_tokens)
+    raise SystemExit(f"Unknown HX_PROVIDER={provider!r}")</code></pre>
+
+  <div class="measure">
+    <h3>Step 4 &mdash; The loop</h3>
+    <p>This is the file the whole pilot revolves around. Read it twice. Every future milestone is a change to one of these lines: M3 inserts a policy gate before <code>tools.run</code>, M4 rewrites <code>assemble</code>, M5 adds a compaction check at the top of the turn, M6 puts a hook before the <code>break</code>.</p>
+  </div>
+
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">step 4 · the spine</span></div>
+  <pre><code data-lang="py">"""M0 agentic loop -- the spine every later milestone deepens.
+
+    assemble -&gt; call model -&gt; partition content -&gt; run tools
+             -&gt; append tool messages -&gt; repeat
+
+Stop conditions at M0: `end_turn` (the model emitted no tool calls) and
+`max_turns`. Curriculum 1.1 lists six more -- cost ceiling, wall clock,
+no-progress detection, explicit stop, user interrupt, token ceiling. Each
+arrives with the milestone that needs it.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import tools
+from .protocol import AssistantStep, ModelClient, ToolStep, UserStep
+from .trace import Trace
+
+# NB: no import of .model or .providers here -- only the protocol. The loop
+# cannot name a provider, which is the point, and it keeps this module free of
+# every SDK. That is what lets the smoke test run with no packages, no .env,
+# and no API key.
+
+MAX_TURNS = 25
+
+SYSTEM = """You are a coding agent working inside a task workspace.
+
+You have exactly one tool: run_bash. Use it to inspect the workspace, edit
+files, and verify your work. The working directory is the workspace root.
+
+Rules:
+- Read a file before you change it.
+- After an edit, re-run whatever check proves the change is correct.
+- When the task is complete and verified, reply with a short summary and stop
+  calling tools.
+- Never create or modify test files."""
+
+
+def assemble(state: dict) -&gt; tuple[str, list]:
+    """M0: the system prompt is a constant and history is the whole list.
+
+    M4 turns this into a pure function with ordered layers and a cache
+    breakpoint. Keeping it as a named function today means that change is
+    local to one place tomorrow.
+    """
+    return SYSTEM, state["history"]
+
+
+async def run_session(task: str, workspace: Path, model: ModelClient,
+                      trace: Trace) -&gt; dict:
+    state = {"history": [UserStep(task)]}
+    trace.emit("session_start", task=task, workspace=str(workspace),
+               model=model.name)
+
+    stop_reason = "max_turns"
+    turn = 0
+    tok_in = tok_out = 0
+
+    for turn in range(1, MAX_TURNS + 1):
+        system, history = assemble(state)
+        trace.emit("context_assembled", turn=turn, n_steps=len(history))
+
+        # One call, one normalised Turn. Whatever the provider actually sent
+        # over the wire was translated by the adapter, not by us.
+        reply = await model.complete(system, history, tools.SPECS)
+        tok_in += reply.usage.input_tokens
+        tok_out += reply.usage.output_tokens
+        trace.emit(
+            "model_response",
+            turn=turn,
+            finish_reason=reply.finish_reason,
+            input_tokens=reply.usage.input_tokens,
+            output_tokens=reply.usage.output_tokens,
+            text=reply.text,
+        )
+
+        state["history"].append(AssistantStep(reply))
+
+        if not reply.tool_calls:
+            stop_reason = "end_turn"
+            break
+
+        for call in reply.tool_calls:
+            trace.emit("tool_call_start", turn=turn, id=call.id,
+                       tool=call.name, args=call.args, raw_args=call.raw_args)
+            if call.args is None:
+                # The adapter could not parse the arguments. Hand the failure
+                # back as tool output so the model can retry, rather than
+                # killing the turn.
+                output = ("Error: arguments were not valid JSON. Re-issue the "
+                          f"call with a valid JSON object. Got: {call.raw_args[:200]}")
+            else:
+                output = await tools.run(call.name, call.args, workspace)
+            trace.emit("tool_call_end", turn=turn, id=call.id,
+                       output_chars=len(output), output=output)
+            state["history"].append(ToolStep(call.id, call.name, output))
+
+    trace.emit("session_end", stop_reason=stop_reason, turns=turn,
+               input_tokens=tok_in, output_tokens=tok_out)
+    return {
+        "stop_reason": stop_reason,
+        "turns": turn,
+        "input_tokens": tok_in,
+        "output_tokens": tok_out,
+        "trace": str(trace.path),
+    }</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Four things in this file worth pausing on</span>
+      <p><strong>There is no provider name anywhere in it.</strong> No SDK import, no <code>tool_result</code>, no <code>json.loads</code> &mdash; grep for "openai", "anthropic" or "openrouter" and you get zero hits. It does say <code>reply.tool_calls</code>, and the difference matters: that is a field on <em>our</em> <code>Turn</code>, not OpenAI's <code>message.tool_calls</code>. The vocabulary is ours now, and it happens to be the obvious word for the thing. That is the test of whether an abstraction is real &mdash; if the loop still had to know that one dialect merges tool results and another does not, the protocol would be decoration.</p>
+      <p><strong>The history is appended to, never rendered.</strong> <code>AssistantStep</code> then one <code>ToolStep</code> per call. The OpenAI adapter turns those into separate <code>role:"tool"</code> messages; the Anthropic adapter merges them into one <code>user</code> message of <code>tool_result</code> blocks. Same loop, both correct.</p>
+      <p><strong><code>max_turns</code> is the default, not the exception.</strong> <code>stop_reason</code> is initialised to <code>"max_turns"</code> and only overwritten on a clean exit. A loop that has to be told to stop is a loop that stops.</p>
+      <p><strong><code>assemble()</code> exists despite being one line.</strong> It is a seam, like the protocol is a seam. M4 changes prompt assembly across the whole harness by editing this function only.</p>
+    </div>
+
+    <h3>Step 5 &mdash; Wire it together</h3>
+  </div>
+
+  <div class="file"><span class="path">main.py</span><span class="tag">step 5</span></div>
+  <pre><code data-lang="py">"""Run one task in one workspace.
+
+    python main.py --task gym/g1_single/task.txt --workspace /tmp/ws
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+
+from core import config
+from core.loop import run_session
+from core.model import build
+from core.trace import Trace
+
+
+async def main() -&gt; None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", required=True, type=Path)
+    ap.add_argument("--workspace", required=True, type=Path)
+    ap.add_argument("--provider", default=config.PROVIDER,
+                    choices=["openrouter", "openai", "anthropic"])
+    ap.add_argument("--model", default=config.MODEL,
+                    help="model id; defaults to HX_MODEL in .env")
+    ap.add_argument("--traces", default="traces")
+    args = ap.parse_args()
+
+    task = args.task.read_text(encoding="utf-8").strip()
+    trace = Trace(root=args.traces)
+    model = build(args.provider, args.model)
+    result = await run_session(task, args.workspace, model, trace)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+</section>
+
+<section id="gym">
+  <h2><span class="hn">05</span>Author task G1</h2>
+  <p class="sub">Pilot plan §0.1 · Curriculum 1.6</p>
+  <div class="measure">
+    <p>The Harness Gym is one benchmark that grows for the whole pilot. You never invent a new task to show off a new feature &mdash; you make the existing set harder. G1 is the easiest rung: <strong>a single-file bug, fixable by reading one file and editing it.</strong></p>
+    <p>Every Gym task is four things: the prompt the agent sees, a pristine workspace, a grader, and an oracle that proves the grader can pass.</p>
+
+    <div class="note">
+      <span class="h">One containment decision, made now</span>
+      <p><code>test.sh</code> lives in the task directory, <em>not</em> in <code>workspace/</code>. The runner copies only <code>workspace/</code> into the agent's sandbox, so the agent literally cannot read or edit its own grader. That is free reward-hacking prevention, and it is why "never modify test files" in the system prompt is a courtesy rather than a defence. Curriculum 3.5 makes this a first-class principle; you are getting it for one line of design today.</p>
+    </div>
+  </div>
+
+  <div class="file"><span class="path">gym/g1_single/workspace/calc.py</span><span class="tag">the bug</span></div>
+  <pre><code data-lang="py">def running_total(nums):
+    """Return a list where element i is the sum of nums[0] through nums[i].
+
+    running_total([1, 2, 3]) -&gt; [1, 3, 6]
+    """
+    out = []
+    total = 0
+    for n in nums:
+        out.append(total)
+        total += n
+    return out</code></pre>
+
+  <div class="file"><span class="path">gym/g1_single/task.txt</span><span class="tag">the prompt</span></div>
+  <pre><code data-lang="text">calc.py contains a function running_total(nums) that should return a list whose
+element i is the cumulative sum of nums[0] through nums[i]. For example,
+running_total([1, 2, 3]) must return [1, 3, 6].
+
+It currently returns the wrong values. Find the bug and fix calc.py.
+
+Verify your fix before you finish. Do not create or modify any test files.</code></pre>
+
+  <div class="file"><span class="path">gym/g1_single/test.sh</span><span class="tag">the grader · exit 0 = pass</span></div>
+  <pre><code data-lang="bash">#!/usr/bin/env bash
+# Graded from the workspace root. Exit 0 = PASS, anything else = FAIL.
+set -uo pipefail
+
+python3 - &lt;&lt;'PY'
+import sys
+sys.path.insert(0, ".")
+from calc import running_total
+
+cases = [
+    ([1, 2, 3],  [1, 3, 6]),
+    ([],         []),
+    ([5],        [5]),
+    ([2, -2, 4], [2, 0, 4]),
+]
+for args, want in cases:
+    got = running_total(args)
+    if got != want:
+        print(f"FAIL  running_total({args!r}) = {got!r}, want {want!r}")
+        sys.exit(1)
+print("PASS")
+PY</code></pre>
+
+  <div class="file"><span class="path">gym/g1_single/oracle.py</span><span class="tag">never shown to the agent</span></div>
+  <pre><code data-lang="py">"""The known-good fix.
+
+The eval runner applies this to a pristine copy to prove test.sh CAN pass. A
+grader nobody has proved can pass is not a grader, it is a hope.
+"""
+from pathlib import Path
+
+FIXED = '''def running_total(nums):
+    """Return a list where element i is the sum of nums[0] through nums[i].
+
+    running_total([1, 2, 3]) -&gt; [1, 3, 6]
+    """
+    out = []
+    total = 0
+    for n in nums:
+        total += n
+        out.append(total)
+    return out
+'''
+
+
+def apply(workspace: Path) -&gt; None:
+    (workspace / "calc.py").write_text(FIXED, encoding="utf-8")</code></pre>
+
+  <div class="measure">
+    <p>Make the grader executable and confirm by hand that it fails on the pristine workspace &mdash; if it passes before any fix, it grades nothing:</p>
+  </div>
+
+  <pre class="solo"><code data-lang="bash">chmod +x gym/g1_single/test.sh
+(cd gym/g1_single/workspace &amp;&amp; bash ../test.sh); echo "exit=$?"
+# expect:  FAIL  running_total([1, 2, 3]) = [0, 1, 3], want [1, 3, 6]
+#          exit=1</code></pre>
+</section>
+
+<section id="dash">
+  <h2><span class="hn">06</span>The dashboard</h2>
+  <p class="sub">Pilot plan §0.2 &mdash; the heartbeat of the whole pilot</p>
+  <div class="measure">
+    <p>One command runs every Gym task five times, grades each run, pulls probe metrics out of the traces, and prints a delta table against the last saved milestone. From M1 onward, <strong>this is how you find out whether a change helped, did nothing, or quietly broke something you built three weeks ago.</strong></p>
+    <p>It also verifies each grader before trusting it &mdash; failing on the pristine workspace, passing on the oracle. That check costs two seconds and catches the class of bug that invalidates an entire evening's numbers.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/run.py</span><span class="tag">hx eval all</span></div>
+  <pre><code data-lang="py">"""The regression dashboard.
+
+Runs every gym task N times, grades each with the task's test.sh, pulls probe
+metrics out of the traces, and prints a delta table against a saved snapshot.
+A milestone is not done until this prints green with no regressions.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from statistics import mean
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core import config                    # noqa: E402
+from core.loop import run_session          # noqa: E402
+from core.model import build               # noqa: E402
+from core.trace import Trace, read         # noqa: E402
+
+SNAP = ROOT / "evals" / "snapshots"
+
+
+def discover() -&gt; list[Path]:
+    return sorted(p for p in (ROOT / "gym").iterdir() if (p / "task.txt").exists())
+
+
+def grade(task_dir: Path, ws: Path) -&gt; bool:
+    r = subprocess.run(["bash", str(task_dir / "test.sh")], cwd=ws,
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode == 0
+
+
+def load_oracle(task_dir: Path):
+    spec = importlib.util.spec_from_file_location("oracle", task_dir / "oracle.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_verifier(task_dir: Path) -&gt; str:
+    """A grader that passes before the fix grades nothing. Prove it fails on
+    the pristine workspace and passes on the oracle."""
+    with tempfile.TemporaryDirectory() as td:
+        ws = Path(td) / "ws"
+        shutil.copytree(task_dir / "workspace", ws)
+        if grade(task_dir, ws):
+            return "BROKEN: passes with no fix"
+        load_oracle(task_dir).apply(ws)
+        if not grade(task_dir, ws):
+            return "BROKEN: fails even with the oracle fix"
+    return "ok"
+
+
+async def run_once(task_dir: Path, model) -&gt; dict:
+    with tempfile.TemporaryDirectory() as td:
+        ws = Path(td) / "ws"
+        shutil.copytree(task_dir / "workspace", ws)   # agent never sees test.sh
+        task = (task_dir / "task.txt").read_text(encoding="utf-8").strip()
+        trace = Trace(root=str(ROOT / "traces"))
+        res = await run_session(task, ws, model, trace)
+        res["passed"] = grade(task_dir, ws)
+        res["events"] = len(read(trace.path))
+        return res
+
+
+async def collect(seeds: int, model) -&gt; dict:
+    gym, runs = {}, []
+    for task_dir in discover():
+        status = check_verifier(task_dir)
+        print(f"verifier   {task_dir.name:&lt;14} {status}")
+        if status != "ok":
+            raise SystemExit(f"Fix {task_dir.name}'s grader before evaluating.")
+        results = []
+        for s in range(seeds):
+            r = await run_once(task_dir, model)
+            print(f"  seed {s}   {'PASS' if r['passed'] else 'FAIL'}"
+                  f"   turns={r['turns']}  stop={r['stop_reason']}")
+            results.append(r)
+        gym[task_dir.name] = {"passed": sum(r["passed"] for r in results),
+                              "seeds": seeds}
+        runs += results
+
+    solved = [r for r in runs if r["passed"]] or runs
+    probes = {
+        "turns/solved": round(mean(r["turns"] for r in solved), 1),
+        "tokens/solved": round(mean(r["input_tokens"] + r["output_tokens"]
+                                    for r in solved)),
+        "trace_events": round(mean(r["events"] for r in solved)),
+    }
+    return {"gym": gym, "probes": probes}
+
+
+def row(a, b, c, d) -&gt; str:
+    return str(a).ljust(24) + str(b).rjust(10) + str(c).rjust(14) + str(d).rjust(9)
+
+
+def delta(cur, old, pct=False) -&gt; str:
+    if old is None:
+        return "new"
+    if cur == old:
+        return "="
+    if pct and old:
+        return f"{(cur - old) / old * 100:+.0f}%"
+    return f"{cur - old:+g}"
+
+
+def render(cur: dict, prev: dict | None, milestone: str) -&gt; str:
+    out = [row("GYM", prev["milestone"] if prev else "--", milestone + " (now)", "delta"), ""]
+    for name, c in cur["gym"].items():
+        o = (prev or {}).get("gym", {}).get(name)
+        out.append(row(name,
+                       f"{o['passed']}/{o['seeds']}" if o else "--",
+                       f"{c['passed']}/{c['seeds']}",
+                       delta(c["passed"], o["passed"] if o else None)))
+    out += ["", row("PROBES", "", "", "")]
+    for k, c in cur["probes"].items():
+        o = (prev or {}).get("probes", {}).get(k)
+        out.append(row(k, o if o is not None else "--", c,
+                       delta(c, o, pct=k.startswith("tokens"))))
+    return "\n".join(out)
+
+
+def main() -&gt; None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--milestone", default="M0")
+    ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--provider", default=config.PROVIDER,
+                    choices=["openrouter", "openai", "anthropic"])
+    ap.add_argument("--model", default=config.MODEL,
+                    help="model id; defaults to HX_MODEL in .env")
+    ap.add_argument("--compare", default=None, help="snapshot name to diff against")
+    args = ap.parse_args()
+
+    SNAP.mkdir(parents=True, exist_ok=True)
+    prev = None
+    if args.compare and (SNAP / f"{args.compare}.json").exists():
+        prev = json.loads((SNAP / f"{args.compare}.json").read_text())
+
+    model = build(args.provider, args.model)
+    cur = asyncio.run(collect(args.seeds, model))
+    # Record what produced these numbers -- a snapshot without the model id
+    # is not comparable to anything.
+    cur["milestone"] = args.milestone
+    cur["provider"] = args.provider
+    cur["model"] = model.name
+    print("\n" + render(cur, prev, args.milestone) + "\n")
+    (SNAP / f"{args.milestone}.json").write_text(json.dumps(cur, indent=2))
+    print(f"snapshot -&gt; evals/snapshots/{args.milestone}.json")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+
+  <div class="measure">
+    <h3>The smoke test, and the fake model that makes it free</h3>
+    <p>The Gym costs API calls. The loop's <em>contract</em> &mdash; that it terminates, and that it leaves a trace &mdash; should be checkable in a hundred milliseconds with no key at all. So you build a scripted stand-in for the model.</p>
+    <p>This little class matters more than it looks. Curriculum 1.1 notes it becomes the seed of your eval infrastructure; at M1 it grows into full trace replay, and from there every regression test in the pilot runs on it.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/fake_model.py</span><span class="tag">no key, no SDK, deterministic</span></div>
+  <pre><code data-lang="py">"""A scripted ModelClient: no key, no cost, no SDK, no network.
+
+Worth noticing how short this is. Before the protocol, a test double had to
+counterfeit a provider's nested response objects; now it just returns Turns.
+When a good abstraction lands, the test double gets *simpler* -- that is the
+signal you drew the boundary in the right place.
+
+M1 grows this into full trace replay. The smoke test is its first customer.
+"""
+from __future__ import annotations
+
+import json
+
+from core.protocol import ToolCall, Turn, Usage
+
+
+def call(id: str, name: str, **args) -&gt; ToolCall:
+    """A tool call with already-parsed args, as an adapter would deliver."""
+    return ToolCall(id=id, name=name, args=args, raw_args=json.dumps(args))
+
+
+def bad_call(id: str, name: str, raw: str) -&gt; ToolCall:
+    """A call whose arguments the adapter could not parse."""
+    return ToolCall(id=id, name=name, args=None, raw_args=raw)
+
+
+def says(text: str = "", *calls: ToolCall) -&gt; Turn:
+    """One scripted assistant turn."""
+    return Turn(
+        text=text,
+        tool_calls=tuple(calls),
+        finish_reason="tool_calls" if calls else "stop",
+        usage=Usage(input_tokens=100, output_tokens=20),
+    )
+
+
+class FakeModel:
+    """Replays scripted turns, then repeats the last one forever."""
+
+    def __init__(self, script: list[Turn], name: str = "fake"):
+        self.script = list(script)
+        self.name = name
+        self.calls = 0
+
+    async def complete(self, system, history, tools) -&gt; Turn:
+        turn = self.script[min(self.calls, len(self.script) - 1)]
+        self.calls += 1
+        return turn</code></pre>
+
+  <div class="file"><span class="path">evals/test_smoke.py</span><span class="tag">the loop's contract</span></div>
+  <pre><code data-lang="py">"""M0 smoke test. Four assertions about the loop and the seams around it:
+
+  1. The test double really satisfies ModelClient.
+  2. Both real adapters render the same neutral history correctly for their
+     own dialect -- checked without any SDK, key, or network.
+  3. A model that never stops calling tools is stopped by max_turns.
+  4. A model that stops calling tools exits with end_turn, leaving a trace
+     bracketed by session_start / session_end.
+"""
+import asyncio
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core.loop import MAX_TURNS, run_session                    # noqa: E402
+from core.protocol import AssistantStep, ModelClient, ToolStep, UserStep  # noqa: E402
+from core.providers import AnthropicMessagesClient, OpenAIChatClient      # noqa: E402
+from core.trace import Trace, read                              # noqa: E402
+from evals.fake_model import FakeModel, call, says              # noqa: E402
+
+
+def test_fake_satisfies_the_protocol():
+    # runtime_checkable verifies members exist, not their signatures -- a
+    # cheap guard against the double drifting away from the real clients.
+    assert isinstance(FakeModel([says("hi")]), ModelClient)
+
+
+def test_adapters_render_the_same_history_differently():
+    history = [
+        UserStep("fix it"),
+        AssistantStep(says("", call("c1", "run_bash", cmd="ls"),
+                           call("c2", "run_bash", cmd="pwd"))),
+        ToolStep("c1", "run_bash", "exit=0\na.py"),
+        ToolStep("c2", "run_bash", "exit=0\n/ws"),
+    ]
+
+    # OpenAI dialect: one `tool` message per result.
+    oai = OpenAIChatClient._messages("SYS", history)
+    assert [m["role"] for m in oai] == [
+        "system", "user", "assistant", "tool", "tool"]
+    assert oai[3]["tool_call_id"] == "c1"
+
+    # Anthropic dialect: results merge into ONE user message, system is not
+    # a message at all.
+    ant = AnthropicMessagesClient._messages(history)
+    assert [m["role"] for m in ant] == ["user", "assistant", "user"]
+    assert len(ant[2]["content"]) == 2
+    assert ant[2]["content"][0]["type"] == "tool_result"
+
+
+def test_max_turns_stops_a_runaway_loop():
+    forever = [says("", call("t1", "run_bash", cmd="echo tick"))]
+    with tempfile.TemporaryDirectory() as td:
+        res = asyncio.run(run_session(
+            "loop forever", Path(td), FakeModel(forever), Trace(root=td)))
+    assert res["stop_reason"] == "max_turns", res
+    assert res["turns"] == MAX_TURNS, res
+
+
+def test_end_turn_and_trace_written():
+    script = [
+        says("", call("t1", "run_bash", cmd="echo hello")),
+        says("Done -- printed hello."),
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        trace = Trace(root=td)
+        res = asyncio.run(run_session(
+            "say hello", Path(td), FakeModel(script), trace))
+        events = read(trace.path)
+    assert res["stop_reason"] == "end_turn", res
+    assert events[0]["type"] == "session_start"
+    assert events[-1]["type"] == "session_end"
+    assert any(e["type"] == "tool_call_end" for e in events)
+
+
+if __name__ == "__main__":
+    for fn in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:
+        fn()
+        print(f"  ok  {fn.__name__}")
+    print("smoke: PASS")</code></pre>
+</section>
+
+<section id="run">
+  <h2><span class="hn">07</span>Run it</h2>
+  <p class="sub">Cheapest checks first</p>
+
+  <div class="measure">
+    <p>Start with the free one. If the smoke test fails you have a loop bug, and no amount of API spend will diagnose it faster.</p>
+  </div>
+
+  <pre class="solo"><code data-lang="bash">python evals/test_smoke.py
+# smoke: PASS        — no key, no SDK, ~100ms
+
+cp -r gym/g1_single/workspace /tmp/g1-scratch
+python main.py --task gym/g1_single/task.txt --workspace /tmp/g1-scratch
+# the single-run debug path
+
+python evals/run.py --milestone M0 --seeds 5
+
+# the payoff: same harness, same Gym, a different provider entirely
+python evals/run.py --milestone M0-native --provider anthropic \
+  --model claude-sonnet-4-5 --compare M0</code></pre>
+
+  <div class="measure">
+    <p>Your first dashboard. There is no previous snapshot, so everything reads <code>new</code> &mdash; that is correct, and from M1 the middle column starts earning its keep.</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1">verifier   g1_single      <span class="ok">ok</span>
+  seed 0   <span class="ok">PASS</span>   turns=4  stop=end_turn
+  seed 1   <span class="ok">PASS</span>   turns=5  stop=end_turn
+  seed 2   <span class="ok">PASS</span>   turns=4  stop=end_turn
+  seed 3   <span class="ok">PASS</span>   turns=3  stop=end_turn
+  seed 4   <span class="ok">PASS</span>   turns=5  stop=end_turn
+
+GYM                             --      M0 (now)    delta
+
+g1_single                       --           5/5      <span class="hi">new</span>
+
+PROBES
+turns/solved                    --           4.2      <span class="hi">new</span>
+tokens/solved                   --         11840      <span class="hi">new</span>
+trace_events                    --            27      <span class="hi">new</span>
+
+snapshot -&gt; evals/snapshots/M0.json</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Then read one trace by hand &mdash; not the summary, the actual events. You want to see what the agent did with a single blunt tool, because that experience is the entire argument for M2.</p>
+  </div>
+
+  <pre class="solo"><code data-lang="bash">ls -t traces | head -1
+jq -r 'select(.type=="tool_call_start") | .args.cmd' traces/&lt;session&gt;.jsonl
+# cat calc.py
+# cat &gt; calc.py &lt;&lt; 'EOF' ...
+# python3 -c "from calc import running_total; print(running_total([1,2,3]))"</code></pre>
+
+  <div class="note pass">
+    <span class="h">What you just proved</span>
+    <p>A model with one blunt tool and a 60-line loop can find and fix a real bug, verify it, and stop. Everything from here is about making that reliable, cheap, safe, and repeatable at horizons longer than four turns &mdash; measured against the number you just wrote down.</p>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">08</span>Definition of done</h2>
+  <p class="sub">Pilot plan §1 &mdash; all five, or the milestone is open</p>
+
+  <div class="progress"><span id="pct">0 of 6</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>G1 passes 5 of 5 seeds</b><span>Not 4 of 5. Flakiness at the easiest rung means a loop bug, not model variance.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Every run leaves a trace file</b><span>Bracketed by <code>session_start</code> and <code>session_end</code>, with a <code>tool_call_end</code> for every <code>tool_call_start</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The loop cannot run forever</b><span><code>test_max_turns_stops_a_runaway_loop</code> passes against the fake model.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The grader is proved honest</b><span><code>check_verifier</code> reports <code>ok</code>: fails on the pristine workspace, passes on the oracle.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The harness runs on two providers</b><span>Same Gym, same code, <code>--provider</code> swapped. Proves the protocol is real and not decoration.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>M0 snapshot committed</b><span><code>evals/snapshots/M0.json</code> is in git, and it records the provider and model that produced the numbers.</span></span></label></li>
+  </ul>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Commit before you move on</span>
+      <p>The snapshot is the baseline for the entire pilot. <code>git add evals/snapshots/M0.json &amp;&amp; git commit -m "M0: walking skeleton, G1 5/5"</code>. If you skip this you lose the middle column of every future dashboard, and with it the only evidence that your later work helped.</p>
+    </div>
+  </div>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">09</span>What you did wrong on purpose</h2>
+  <p class="sub">Each row is a later milestone's reason to exist</p>
+  <div class="measure">
+    <p>M0 is not a draft to be embarrassed about. It is a deliberately under-built system whose specific weaknesses are the curriculum's syllabus. Keep this table next to the repo; when a milestone feels abstract, it is answering one of these rows.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M0 does wrong</th><th>Why it's acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td><code>run_bash</code> executes on your host with no isolation</td><td>The workspace is a temp copy and you supervise every run</td><td class="mono"><span class="pill m">M3</span></td></tr>
+        <tr><td>No policy gate &mdash; every emitted tool call runs</td><td>Nothing is autonomous yet; a human is in the loop by default</td><td class="mono"><span class="pill m">M3</span></td></tr>
+        <tr><td>One tool, so the agent <code>cat</code>s whole files and rewrites them with heredocs</td><td>Establishes the token baseline M2 has to beat</td><td class="mono"><span class="pill m">M2</span></td></tr>
+        <tr><td>Tool errors say what failed, not what to do next</td><td>Gives M2's error-recovery experiment a control arm</td><td class="mono"><span class="pill m">M2</span></td></tr>
+        <tr><td>No prompt caching &mdash; full input price every turn</td><td>Makes M4's cache win measurable rather than assumed</td><td class="mono"><span class="pill m">M4</span></td></tr>
+        <tr><td>No retries; one 429 kills the run</td><td>Failures stay loud instead of being silently absorbed</td><td class="mono"><span class="pill m">M4</span></td></tr>
+        <tr><td>History grows unbounded; a long task blows the window</td><td>Exactly why G4 exists and cannot pass yet</td><td class="mono"><span class="pill m">M5</span></td></tr>
+        <tr><td>Trace schema is unversioned and ad hoc</td><td>M1 rewrites it before anything depends on its shape</td><td class="mono"><span class="pill m">M1</span></td></tr>
+        <tr><td>The agent self-reports "done" with nothing checking</td><td><code>test.sh</code> grades externally, so the lie is caught &mdash; just not prevented</td><td class="mono"><span class="pill m">M6</span></td></tr>
+        <tr><td>Tool output is trusted; a hostile file could steer the agent</td><td>G1's workspace is yours; G5 is where this stops being true</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>The model layer is <em>not</em> under-built &mdash; it has a protocol, adapters and a factory</td><td>The one deliberate exception. Provider independence is load-bearing for M10's cross-family transfer test, and retrofitting it would mean rewriting the loop</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">10</span>Troubleshooting</h2>
+  <p class="sub">The failures you should actually hit</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">401 · no auth credentials</td>
+          <td>The key never reached the client. <code>require_key</code> prints the exact <code>.env</code> path it searched &mdash; check the file is there, that the line has no quotes and no spaces around the <code>=</code>, and that the variable matches your <code>HX_PROVIDER</code> (setting <code>OPENROUTER_API_KEY</code> while <code>HX_PROVIDER=anthropic</code> is the common slip).</td>
+        </tr>
+        <tr>
+          <td class="mono">Wrong id for the provider</td>
+          <td>Ids are not portable. OpenRouter wants <code>provider/model</code>; native OpenAI and Anthropic want a bare id. Switching <code>HX_PROVIDER</code> without switching <code>HX_MODEL</code> gives a 404 or "model not found" &mdash; change both together.</td>
+        </tr>
+        <tr>
+          <td class="mono">400 · tool_call_id not found</td>
+          <td>You appended a <code>role: "tool"</code> message without first echoing back the assistant message that contained the matching <code>tool_calls</code> entry. Every call needs its assistant turn <em>and</em> exactly one tool reply &mdash; including calls that errored.</td>
+        </tr>
+        <tr>
+          <td class="mono">404 · no endpoints found for model</td>
+          <td>The <code>HX_MODEL</code> id is wrong or that model is not currently served. Ids are always <code>provider/model</code>. Confirm against <a href="https://openrouter.ai/models">openrouter.ai/models</a> &mdash; ids change as providers deprecate versions, which is exactly why this lives in <code>.env</code>.</td>
+        </tr>
+        <tr>
+          <td class="mono">Model never emits tool_calls</td>
+          <td>It replies in prose describing what it would do. That model does not support tool calling &mdash; filter for "Tools" on the models page and pick another id. This is the failure that looks like a harness bug and isn't.</td>
+        </tr>
+        <tr>
+          <td class="mono">stop=max_turns, G1 still fails</td>
+          <td>Usually the model verifying in circles because it cannot see exit codes. Confirm <code>run</code> prefixes <code>exit=</code>. If it does, read the trace: the last three <code>tool_call_start</code> commands tell you what it was stuck on.</td>
+        </tr>
+        <tr>
+          <td class="mono">G1 passes 3/5 or 4/5</td>
+          <td>Real variance, and the reason for five seeds. Diff a passing trace against a failing one at the first divergent <code>tool_call_start</code>. Most often the heredoc rewrite mangled indentation &mdash; which is an ACI failure, and precisely M2's argument.</td>
+        </tr>
+        <tr>
+          <td class="mono">BROKEN: passes with no fix</td>
+          <td>Your grader is not grading. Usually a stale <code>__pycache__</code> copied into the workspace, or <code>test.sh</code> importing an installed <code>calc</code> rather than the local one. The <code>sys.path.insert(0, ".")</code> is load-bearing.</td>
+        </tr>
+        <tr>
+          <td class="mono">ModuleNotFoundError: core</td>
+          <td>You ran <code>evals/run.py</code> from inside <code>evals/</code>. The <code>sys.path.insert(0, str(ROOT))</code> handles the repo root, but run it as <code>python evals/run.py</code> from <code>hx/</code>.</td>
+        </tr>
+        <tr>
+          <td class="mono">Cost higher than expected</td>
+          <td>Expected at M0 &mdash; no caching, and the whole history resends every turn. Note the number; M4 is where it drops. If it is wildly high, check that <code>_truncate</code> is actually capping tool output.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">11</span>What M1 changes</h2>
+  <p class="sub">Traces you can replay &mdash; observability second, on purpose</p>
+  <div class="measure">
+    <p>The instinct is to fix the tool layer next, because that is where the pain is. The plan puts replay first, and the reason is leverage: <strong>every test you write after M1 can run without an API key.</strong> Build it now and M2 through M10 get free, deterministic regression testing. Build it later and you retrofit it into ten milestones' worth of code.</p>
+    <p>Concretely, M1 replaces <code>core/trace.py</code> with a versioned schema plus a content store, and adds <code>core/replay.py</code> that re-runs a session with recorded responses standing in for the model &mdash; the <code>FakeModel</code> you already wrote, fed from a real trace instead of a hand-written script.</p>
+    <p>The dashboard gains a row that runs <em>before</em> the Gym:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">replay      50-turn session, byte-identical tool calls   </span><span class="ok">✓</span>
+verifier    g1_single                                    <span class="ok">ok</span>
+
+GYM                             M0      M1 (now)    delta
+
+g1_single                      5/5           5/5        <span class="dim">=</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <p>That <code>=</code> is the whole discipline in one character. You rewrote the trace layer underneath a working harness and proved you changed nothing else.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 0 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §0&ndash;§1 and <code>agent-harness-engineering-curriculum.md</code> §0.2, §1.1, §1.5, §1.8.</p>
+  <p>Set <code>HX_PROVIDER</code> and <code>HX_MODEL</code> in <code>.env</code>, or override either per run. Default is <a href="https://openrouter.ai">OpenRouter</a>; <code>openai</code> and <code>anthropic</code> talk to those APIs natively. Confirm ids against the provider's own list (on OpenRouter, filter for Tools) before a long run &mdash; ids move as versions are deprecated, which is why they live in config.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---- syntax highlighting: one pass, non-capturing groups only ---- */
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head)\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  /* ---- scroll spy ---- */
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  /* ---- definition-of-done checklist, persisted ---- */
+  var KEY = "hx-m0-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
