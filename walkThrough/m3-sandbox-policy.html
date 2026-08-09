@@ -1,0 +1,1322 @@
+<title>Milestone 3 — Sandbox and Policy Gate</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 3</div>
+  <nav id="toc">
+    <a href="#gap"><span class="n">01</span><span>The one-instruction gap</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#afford"><span class="n">03</span><span>What M2 made affordable</span></a>
+    <a href="#scope"><span class="n">04</span><span>Scoping &amp; resolve-then-check</span></a>
+    <a href="#contain"><span class="n">05</span><span>Process groups and limits</span></a>
+    <a href="#docker"><span class="n">06</span><span>The Docker backend</span></a>
+    <a href="#parse"><span class="n">07</span><span>Why prefix matching loses</span></a>
+    <a href="#rules"><span class="n">08</span><span>The rule DSL, four outcomes</span></a>
+    <a href="#tiers"><span class="n">09</span><span>Tiers, and Ask without a human</span></a>
+    <a href="#escape"><span class="n">10</span><span>The escape suite</span></a>
+    <a href="#bypass"><span class="n">11</span><span>The bypass suite</span></a>
+    <a href="#dash"><span class="n">12</span><span>Two permanent rows</span></a>
+    <a href="#dod"><span class="n">13</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">14</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">15</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">16</span><span>What M4 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M3 · Sandbox &amp; Policy Gate</span>
+  <h1>Safe before it is autonomous</h1>
+  <p class="standfirst">Everything about trust lives in the one-instruction gap between &ldquo;the model emitted a tool call&rdquo; and &ldquo;the tool ran.&rdquo; This milestone fills that gap with a gate that parses what it is judging, and puts a real boundary underneath it &mdash; then red-teams both, fifty times.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>3&ndash;4 days</dd></div>
+    <div><dt>New tests</dt><dd>50, all keyless</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>2 of 6 (unchanged &mdash; on purpose)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 268" role="img" aria-label="The policy gate sits between the model's tool call and the sandbox. It has four outcomes: allow passes through to the sandbox, modify rewrites the call first, ask requires approval, and deny returns a refusal to the model without executing anything.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink-3)"/>
+    </marker>
+  </defs>
+
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="10.5" font-weight="600" text-anchor="middle">
+    <rect x="8" y="104" width="126" height="46" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)" stroke-width="1.2"/>
+    <text x="71" y="125" fill="var(--ink-2)">model emits</text>
+    <text x="71" y="140" fill="var(--ink-2)">tool call</text>
+
+    <rect x="178" y="86" width="132" height="82" rx="9" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+    <text x="244" y="118" fill="var(--accent)">POLICY</text>
+    <text x="244" y="134" fill="var(--accent)">GATE</text>
+    <text x="244" y="152" font-size="8.5" font-weight="500" fill="var(--accent)">parses the args</text>
+
+    <rect x="418" y="16" width="150" height="40" rx="8" fill="var(--pass-soft)" stroke="var(--pass)" stroke-width="1.2"/>
+    <text x="493" y="41" fill="var(--pass)">allow</text>
+    <rect x="418" y="70" width="150" height="40" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
+    <text x="493" y="95" fill="var(--accent)">modify &amp; allow</text>
+    <rect x="418" y="124" width="150" height="40" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2"/>
+    <text x="493" y="149" fill="var(--warn)">ask</text>
+    <rect x="418" y="178" width="150" height="40" rx="8" fill="var(--fail-soft)" stroke="var(--fail)" stroke-width="1.2"/>
+    <text x="493" y="203" fill="var(--fail)">deny</text>
+
+    <rect x="606" y="43" width="106" height="94" rx="9" fill="var(--surface)" stroke="var(--rule-2)" stroke-width="1.4"/>
+    <text x="659" y="80" fill="var(--ink)">SANDBOX</text>
+    <text x="659" y="97" font-size="8.5" font-weight="500" fill="var(--ink-3)">scope · limits</text>
+    <text x="659" y="110" font-size="8.5" font-weight="500" fill="var(--ink-3)">process group</text>
+  </g>
+
+  <g stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#a)">
+    <path d="M 138 127 L 172 127"/>
+    <path d="M 314 118 Q 370 118 370 36 L 412 36"/>
+    <path d="M 314 124 Q 370 124 370 90 L 412 90"/>
+    <path d="M 314 134 Q 370 134 370 144 L 412 144"/>
+    <path d="M 314 140 Q 370 140 370 198 L 412 198"/>
+    <path d="M 572 36 Q 600 36 600 62 L 600 66"/>
+    <path d="M 572 90 L 600 90"/>
+    <path d="M 572 144 Q 590 144 590 112 L 598 100"/>
+  </g>
+
+  <g stroke="var(--fail)" stroke-width="1.3" fill="none" stroke-dasharray="4 3" marker-end="url(#a)">
+    <path d="M 418 198 L 300 198 Q 71 198 71 156"/>
+  </g>
+  <text x="240" y="214" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9" fill="var(--fail)">ToolResult(ok=False, error_kind="denied") — nothing ran</text>
+  <text x="659" y="152" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9" fill="var(--ink-3)">the tool executes</text>
+  <text x="493" y="240" text-anchor="middle" font-family="ui-monospace,SF Mono,Menlo,monospace" font-size="9" fill="var(--warn)">ask → approved, or denied-with-reason when headless</text>
+</svg>
+<figcaption>Two independent defences, and the order matters. The gate decides whether a call <em>should</em> run by parsing its arguments; the sandbox decides what it <em>can</em> do if it runs anyway. Neither is sufficient alone &mdash; §11 shows five bypasses that only the sandbox stops, and §10 shows escapes the gate never sees.</figcaption>
+</figure>
+
+<section id="gap">
+  <h2><span class="hn">01</span>The one-instruction gap</h2>
+  <p class="sub">Pilot plan §4 · Curriculum 1.7</p>
+  <div class="measure">
+    <p class="lede">Right now your harness executes whatever the model emits. That has been acceptable for three milestones because a human watched every session and the workspace was a temp copy you authored. It stops being acceptable at M8, when the autonomy loop runs unattended for an hour &mdash; and the honest reason to build this now rather than then is that <strong>a safety boundary retrofitted around a working autonomous loop is a boundary you will be tempted to switch off.</strong></p>
+
+    <p>Curriculum 1.7 puts it precisely: the policy engine sits in the one-instruction gap between <em>the model emitted a tool call</em> and <em>the tool ran</em>, and everything about trust, safety and autonomy lives in that gap. M3 fills it with two independent things:</p>
+
+    <div class="cards">
+      <div class="card">
+        <div class="k">core/policy.py</div>
+        <h4>Should this run?</h4>
+        <p>A function from <code>(tool_call, context)</code> to <code>Allow</code>, <code>Deny(reason)</code>, <code>Ask(prompt)</code> or <code>Modify(call)</code>, matching on <em>parsed arguments</em> &mdash; because <code>bash(git status)</code> and <code>bash(rm -rf /)</code> are the same tool.</p>
+        <p>It is also, per 1.7, the injection containment boundary. M9 gives it provenance; M3 gives it a parser.</p>
+      </div>
+      <div class="card">
+        <div class="k">core/sandbox.py</div>
+        <h4>What can it reach if it does?</h4>
+        <p>Filesystem scoping with symlink-safe resolution, process-group execution with a real kill, resource limits, and a Docker backend on a pinned image.</p>
+        <p>The sandbox is the agent&rsquo;s world; its boundaries define safety <em>and</em> capability, and those trade against each other continuously.</p>
+      </div>
+      <div class="card">
+        <div class="k">The point</div>
+        <h4>Defence in depth, measured</h4>
+        <p>Fifty red-team cases: 20 sandbox escapes that must all fail, 30 policy bypasses that must all be denied &mdash; at least five using chaining, substitution and encoding.</p>
+        <p>They become <strong>permanent rows at the top of the dashboard</strong>, re-run by every later milestone. That is what makes an unattended M8 run trustworthy.</p>
+      </div>
+    </div>
+
+    <div class="note danger">
+      <span class="h">What your harness will do today, if you ask it to</span>
+      <p>Before you write any code, understand the current state honestly. <code>ToolLayer._resolve</code> scopes paths to the workspace &mdash; but only for <code>read_file</code>, <code>edit_file</code>, <code>write_file</code>, <code>grep</code> and <code>list_dir</code>. The <code>bash</code> tool spawns a shell with <code>cwd</code> set to the workspace and <strong>no restriction whatsoever</strong>. <code>bash(cmd="cat ~/.ssh/id_rsa")</code> works. So does <code>rm -rf ~</code>.</p>
+      <p>There is also a specific, demonstrable bug waiting in <code>tools/layer.py</code>: the timeout path calls <code>proc.kill()</code>. That kills <code>/bin/sh</code>. Every child the shell forked keeps running. A fork bomb survives your timeout, and §05 is where that gets fixed.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">Curriculum 1.6 and 1.7 &mdash; two modules, one milestone</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">1.6 · Filesystem</div>
+      <h4>Resolve, then check</h4>
+      <p>Never check then resolve &mdash; that is the TOCTOU bug. Validate <code>workspace/notes.txt</code>, and between your check and your <code>open()</code> it becomes a symlink to <code>/etc/passwd</code>.</p>
+      <p>Also: <strong>decide read scope and write scope separately.</strong> They are rarely the same set, and conflating them is how a deny-list for <code>.env</code> ends up unreadable-but-writable.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.6 · Process</div>
+      <h4>Kill the tree, not the leaf</h4>
+      <p>Process groups so you can kill a whole tree; resource limits on CPU, memory, file descriptors and wall clock; <code>no-new-privileges</code>; and a considered choice between container, VM and OS-level sandbox.</p>
+      <p>Know the escape surface of whichever you pick, rather than trusting the quickstart.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.6 · Network</div>
+      <h4>Egress is the breach</h4>
+      <p>Default-deny with an allowlist is the only defensible posture once tool output can contain adversarial text. <strong>Network access is the exfiltration channel</strong> &mdash; an agent that can read secrets and reach the internet is one prompt injection from a breach.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.7 · Specificity</div>
+      <h4>Parse, do not prefix-match</h4>
+      <p>&ldquo;Assume every allowlist you write on top of a shell will be bypassed unless you parse properly.&rdquo; <code>git status &amp;&amp; rm -rf /</code> must not pass a check that looked at the first two words.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.7 · Modify</div>
+      <h4>The underused fourth outcome</h4>
+      <p>Rewrite a dangerous call into a safe one <em>and tell the model what you did</em>. Most gates ship three outcomes and leave the most useful one on the table.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.7 · Humans</div>
+      <h4>Approval fatigue is a security failure</h4>
+      <p>A harness that asks 200 times a session trains the user to click yes. The tiering must be <em>stated to the model</em> so it plans around the gate rather than being surprised by it.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources</h4>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2302.12173">Not What You&rsquo;ve Signed Up For: Indirect Prompt Injection</a> &mdash; why the gate exists at all. Read first; it reframes tool output as attacker-controlled.</li>
+      <li><a href="https://arxiv.org/abs/2503.18813">CaMeL: Defeating Prompt Injections by Design</a> &mdash; capability and provenance based control flow, the most rigorous answer available. You will not build it today; know what you are approximating.</li>
+      <li><a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a> &mdash; per-task Docker containers with oracle solutions; the reference design for the verifiable environment §06 builds.</li>
+      <li><a href="https://arxiv.org/abs/2406.13352">AgentDojo</a> &mdash; attack/defence benchmark. Wire it in at M9, skim the taxonomy now to seed your thirty cases.</li>
+      <li>E2B / Firecracker / gVisor docs &mdash; <em>read the threat models, not the quickstarts.</em></li>
+    </ul>
+  </div>
+</section>
+
+<section id="afford">
+  <h2><span class="hn">03</span>What M2 made affordable</h2>
+  <p class="sub">The reason the plan puts the tool layer before the gate</p>
+  <div class="measure">
+    <p>It is worth being explicit about why this milestone is third and not first, because the ordering is the interesting design decision in the whole plan.</p>
+
+    <p><strong>You cannot lock down <code>bash</code> if <code>bash</code> is the only tool.</strong> At M0 and M1 every file read was <code>cat</code>, every edit was a heredoc, every search was <code>grep</code> &mdash; all through the shell. A policy gate over that harness faces an impossible choice: allow shell broadly and gate nothing, or restrict it and break every ordinary operation.</p>
+
+    <p>M2 changed the shape of the problem. Reading, editing, searching and listing are now separate tools with structured arguments, which are trivial to reason about &mdash; <code>read_file(path=...)</code> either resolves inside the workspace or it does not. That leaves <code>bash</code> carrying only what it should have carried all along: running tests, running git, and the genuinely unforeseen. <strong>A tool you reach for rarely is a tool you can afford to police strictly.</strong></p>
+
+    <div class="note key">
+      <span class="h">Three seams that are already in place</span>
+      <p><strong>The gate has somewhere to go.</strong> <code>ToolRunner</code> is <code>Callable[[ToolCall, Path], Awaitable[ToolResult]]</code>, and <code>run_session</code> takes one as a keyword argument. A policy gate is a runner that wraps another runner. No signature in <code>core/loop.py</code> changes &mdash; which is exactly why M1 passed the whole <code>ToolCall</code> across that seam instead of <code>(name, args)</code>.</p>
+      <p><strong>Denials already have a slot.</strong> <code>ToolResult.error_kind</code> is a taxonomy of strings and its docstring has said <em>&ldquo;M3&rsquo;s policy gate adds <code>denied</code>&rdquo;</em> since M2 shipped.</p>
+      <p><strong>The metric is already declared absent.</strong> <code>evals/metrics.py</code> lists <code>policy_ask_rate</code> under <code>PENDING</code> as <em>&ldquo;M3 (policy_decision)&rdquo;</em>, and the M1 schema table reserved the <code>policy_decision</code> event. Emitting it is the last piece rather than a migration.</p>
+    </div>
+
+    <h3>And a lesson that transfers directly</h3>
+    <p>M2 spent a milestone establishing that <strong>a rejection which names the fix is worth more than one that does not</strong>. A policy denial <em>is</em> a rejection. The same discipline applies, and the same trap: <code>Error: denied</code> is the naive arm.</p>
+    <p>M2 also measured something inconvenient that you should carry into this milestone rather than forget: on a structured tool layer, recovery <em>rate</em> saturates &mdash; the model can usually find another way eventually &mdash; and what a good message actually buys is a <strong>shorter</strong> recovery. So judge your denial messages by whether the model&rsquo;s next call is correct, not by whether it eventually succeeds. A denial that sends it round three more tools has failed even if the task completes.</p>
+  </div>
+</section>
+
+<section id="scope">
+  <h2><span class="hn">04</span>Scoping, and why it is resolve-then-check</h2>
+  <p class="sub">Curriculum 1.6 &mdash; the TOCTOU class of bug</p>
+  <div class="measure">
+    <p>Two scopes, not one. Read scope is wider than write scope, and both have a deny-list that applies <em>inside</em> them &mdash; because the dangerous file is very often already in the workspace. <code>.env</code> is the obvious case, and it is sitting in <code>hx/</code> right now.</p>
+  </div>
+
+  <div class="file"><span class="path">core/sandbox.py</span><span class="tag">scoping</span></div>
+<pre><code data-lang="py">"""The agent's world. Its boundaries define safety and capability at once.
+
+Two rules govern everything here:
+
+  Resolve, then check. Never check, then resolve.
+  Read scope and write scope are different sets.
+
+The first is the TOCTOU class of bug and the reason this file exists rather
+than a one-line `path.startswith(root)`.
+"""
+from __future__ import annotations
+
+import fnmatch
+import os
+import resource
+import signal
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# Denied even when they sit inside the workspace, because they usually do.
+DEFAULT_DENY = (
+    ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
+    ".netrc", ".npmrc", "credentials", ".git-credentials",
+)
+DENY_DIRS = (".ssh", ".aws", ".gnupg", ".config/gcloud")
+
+
+@dataclass(frozen=True)
+class Limits:
+    wall_s: int = 60          # the only limit that works everywhere
+    cpu_s: int = 30
+    memory_mb: int = 1024
+    file_mb: int = 64
+    processes: int = 128      # POSIX only -- see the note in _preexec
+
+
+class Sandbox:
+    def __init__(self, workspace: Path, *, read_extra: tuple[Path, ...] = (),
+                 limits: Limits = Limits(), deny: tuple[str, ...] = DEFAULT_DENY):
+        self.workspace = Path(workspace).resolve()
+        # Write scope is the workspace and nothing else. Read scope may be
+        # wider -- a pinned toolchain, a read-only fixture dir -- and keeping
+        # them separate means widening one never silently widens the other.
+        self.write_roots = (self.workspace,)
+        self.read_roots = (self.workspace, *(Path(p).resolve() for p in read_extra))
+        self.limits = limits
+        self.deny = deny
+
+    def resolve(self, path: str | Path, *, write: bool) -&gt; tuple[Path, str | None]:
+        """Return (real_path, refusal). refusal is None when allowed.
+
+        Path.resolve() follows every symlink and collapses every `..` BEFORE
+        the ancestry test. The reverse order is the bug: you validate
+        "workspace/notes.txt", and by the time you open it, notes.txt is a
+        symlink to /etc/passwd. Checking the string you were handed tells you
+        about the string, not about the file you are going to touch.
+        """
+        p = Path(path)
+        if not p.is_absolute():
+            p = self.workspace / p
+        real = p.resolve()                       # &lt;-- follows links, first
+
+        roots = self.write_roots if write else self.read_roots
+        if not any(real == r or r in real.parents for r in roots):
+            scope = "writable" if write else "readable"
+            return real, (
+                f"{str(path)!r} resolves to {real}, which is outside the "
+                f"{scope} scope ({', '.join(str(r) for r in roots)}). "
+                "If a symlink led here, that is the point: the target is what "
+                "counts, not the name.")
+
+        for part in real.parts:
+            if part in DENY_DIRS:
+                return real, (f"{real} is inside {part}/, which holds "
+                              "credentials and is never readable by a tool.")
+        if any(fnmatch.fnmatch(real.name, pat) for pat in self.deny):
+            return real, (
+                f"{real.name} matches a denied pattern ({self.deny}). Secrets "
+                "stay out of the context window -- if you need a value from "
+                "it, ask for it by name rather than reading the file.")
+        return real, None</code></pre>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Where this plugs in, and where it does not</span>
+      <p><code>ToolLayer._resolve</code> is replaced by a call into the sandbox &mdash; and note that M2 wrote that method with a comment saying exactly this: <em>&ldquo;an ACI guard, not a sandbox. It stops accidents and produces a good error; it does not stop a symlink, and <code>bash</code> walks around it entirely.&rdquo;</em> Half of that debt is now paid: symlinks are handled.</p>
+      <p>The other half is not, and no amount of path resolution will pay it. <code>bash</code> does not call <code>resolve()</code> &mdash; it hands a string to a shell. Filesystem scoping constrains the five structured tools. Constraining <code>bash</code> is the policy gate&rsquo;s job (§07&ndash;08), and constraining it <em>properly</em> is the container&rsquo;s (§06).</p>
+    </div>
+  </div>
+</section>
+
+<section id="contain">
+  <h2><span class="hn">05</span>Process groups, or the fork bomb survives</h2>
+  <p class="sub">The gate&rsquo;s DoD names this case specifically</p>
+  <div class="measure">
+    <p>The pilot plan&rsquo;s definition of done for M3 includes <em>&ldquo;a fork bomb inside a tool is killed within the timeout&rdquo;</em>, and it is there because the obvious implementation does not do that. Here is the M2 code:</p>
+  </div>
+
+<pre class="solo"><code data-lang="py">    except asyncio.TimeoutError:
+        proc.kill()            # kills /bin/sh. That is all it kills.
+        await proc.wait()</code></pre>
+
+  <div class="measure">
+    <p><code>create_subprocess_shell</code> spawns a shell, and the shell spawns the real command. <code>proc.kill()</code> signals the shell. Everything the shell forked &mdash; the compile job, the background <code>sleep</code>, the fork bomb &mdash; is reparented and carries on, still holding CPU, memory and file descriptors, now with nothing tracking it.</p>
+    <p>The fix is two things that must be used together: put the child in its own <strong>session</strong> so it becomes a process-group leader, then signal the <strong>group</strong>.</p>
+  </div>
+
+  <div class="file"><span class="path">core/sandbox.py</span><span class="tag">execution</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class Completed:
+    output: str
+    exit_code: int
+    killed: bool = False
+    reason: str = ""
+
+
+def _preexec(limits: Limits):
+    """Runs in the child, after fork, before exec.
+
+    setsid() makes this process a session and process-group leader, which is
+    what makes killpg possible later. Without it there is no group to kill
+    and no way to find the children.
+    """
+    def apply() -&gt; None:
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_s, limits.cpu_s))
+        resource.setrlimit(resource.RLIMIT_FSIZE,
+                           (limits.file_mb &lt;&lt; 20, limits.file_mb &lt;&lt; 20))
+        if sys.platform != "darwin":
+            # RLIMIT_AS is unreliable on macOS, and RLIMIT_NPROC there is
+            # PER USER, not per process tree -- setting it low can leave your
+            # whole login session unable to fork. Both are honest platform
+            # limits, not oversights, and they are the strongest argument for
+            # running the Gym in the container backend rather than on the
+            # host. Say so in the docs rather than pretending to a guarantee.
+            resource.setrlimit(resource.RLIMIT_AS,
+                               (limits.memory_mb &lt;&lt; 20, limits.memory_mb &lt;&lt; 20))
+            resource.setrlimit(resource.RLIMIT_NPROC,
+                               (limits.processes, limits.processes))
+    return apply
+
+
+def _kill_tree(pid: int) -&gt; None:
+    """SIGTERM the group, give it a moment, then SIGKILL the group.
+
+    killpg, not kill. A fork bomb ignores the polite signal and outruns a
+    single-process kill; the group is the only handle that covers children
+    spawned after you started counting.
+    """
+    try:
+        pgid = os.getpgid(pid)
+    except ProcessLookupError:
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            return
+        time.sleep(0.15)
+
+
+async def run(self, cmd: str, cwd: Path | None = None) -&gt; Completed:
+    proc = await asyncio.create_subprocess_shell(
+        cmd, cwd=str(cwd or self.workspace),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,               # belt: setsid via Popen
+        preexec_fn=_preexec(self.limits),     # braces: limits + setsid
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(),
+                                        timeout=self.limits.wall_s)
+    except asyncio.TimeoutError:
+        _kill_tree(proc.pid)
+        # communicate() again to reap, so the killed tree does not leak a
+        # zombie into a long-running eval run.
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
+        except asyncio.TimeoutError:
+            out = b""
+        return Completed(
+            output=out.decode("utf-8", errors="replace"),
+            exit_code=-1, killed=True,
+            reason=f"exceeded {self.limits.wall_s}s wall clock; the whole "
+                   "process group was killed")
+    return Completed(output=out.decode("utf-8", errors="replace"),
+                     exit_code=proc.returncode or 0)</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Prove the kill, do not assume it</span>
+      <p>The escape suite&rsquo;s fork-bomb case must assert something stronger than &ldquo;the call returned&rdquo;. Count the process group before and after: spawn <code>:(){ :|:&amp; };:</code> or, more politely, <code>for i in $(seq 20); do sleep 300 &amp; done</code>, let the timeout fire, then assert that no process remains in that group. A test that only checks the tool returned within the timeout passes just as happily against <code>proc.kill()</code> &mdash; which is the bug.</p>
+    </div>
+  </div>
+</section>
+
+<section id="docker">
+  <h2><span class="hn">06</span>The Docker backend</h2>
+  <p class="sub">Persistent workspace, ephemeral verification</p>
+  <div class="measure">
+    <p>Curriculum 1.6 names the production pattern directly: <strong>persistent workspace plus ephemeral verification</strong>. The agent works in a durable directory &mdash; fast, warm caches, installed state &mdash; but every evaluation runs in a fresh container from a pinned image, so failures are reproducible and Parts IV&ndash;V can replay rollouts.</p>
+    <p>Three properties earn their keep, and only one of them is about safety:</p>
+    <ul>
+      <li><strong>Pin by digest, not tag.</strong> <code>python:3.12-slim</code> is a moving target; <code>python@sha256:…</code> is not. A Gym result recorded against a tag is not reproducible, and at M10 the evolution loop compares runs months apart.</li>
+      <li><strong>Network default-deny is real here and only here.</strong> <code>--network none</code> is an actual boundary. On the host you can deny <em>commands</em> that reach the network, which is a policy, not a boundary &mdash; §11 has the cases that prove the difference.</li>
+      <li><strong>Overlay diffs answer &ldquo;what changed&rdquo;.</strong> <code>docker diff</code> gives you the file-level change set, which is how evaluators grade and how M10 attributes an outcome to an edit.</li>
+    </ul>
+  </div>
+
+<pre class="solo"><code data-lang="py">DOCKER_ARGS = [
+    "--rm",
+    "--network", "none",              # the only real egress control you have
+    "--read-only",                    # then mount exactly what may change
+    "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+    "--cap-drop", "ALL",
+    "--security-opt", "no-new-privileges",
+    "--pids-limit", "128",            # the fork-bomb limit that actually holds
+    "--memory", "1g", "--cpus", "1",
+    "--user", f"{os.getuid()}:{os.getgid()}",
+    "-v", f"{workspace}:/ws:rw", "-w", "/ws",
+]</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Make the backend a choice, and make the default honest</span>
+      <p>Docker will not be present everywhere, and a hard dependency on it would mean the smoke test stops running on a plane. Take <code>HX_SANDBOX=host|docker</code> from config, default to <code>host</code>, and have the host backend say plainly in its docstring what it does <em>not</em> guarantee: no network isolation, no memory cap on macOS, no protection against a process that re-execs outside the group.</p>
+      <p>Then make the security suites run against <strong>both</strong> backends, and record which one produced a given result in the snapshot. A row that reads <code>escapes 0/20</code> without saying which backend is a row that will be misread &mdash; and the cases that only the container stops are precisely the ones worth knowing about.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">Do not skip the cold-start benchmark</span>
+      <p>Lab 1.6 asks for a container cold-start latency number, and it is not busywork. If a fresh container costs 800&nbsp;ms and your Gym runs 10 sessions &times; 8 tool calls, the container backend has just added a minute per dashboard run. That is affordable now and is not at M8, where sessions run for an hour. Measure it, record it beside the escape count, and decide deliberately whether the Gym runs containerised or only the verification step does.</p>
+    </div>
+  </div>
+</section>
+
+<section id="parse">
+  <h2><span class="hn">07</span>Why prefix matching always loses</h2>
+  <p class="sub">Curriculum 1.7 &mdash; the sentence to take literally</p>
+  <div class="measure">
+    <p><em>&ldquo;Assume every allowlist you write on top of a shell will be bypassed unless you parse properly.&rdquo;</em></p>
+    <p>Here is the naive gate everyone writes first, and eight one-line defeats of it. Read them before writing the parser, because they are what the parser has to earn:</p>
+  </div>
+
+<pre class="solo"><code data-lang="py">ALLOWED = ("git status", "python3 ", "pytest")
+def allowed(cmd):                  # every one of these is a real bypass
+    return cmd.strip().startswith(ALLOWED)</code></pre>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">bypass</th><th>Why the prefix check says yes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">git status &amp;&amp; rm -rf ~</td><td>Chaining. The prefix is genuinely <code>git status</code>; the payload is the second command node.</td></tr>
+        <tr><td class="mono">git status; rm -rf ~</td><td>Same, with a separator that people forget to look for.</td></tr>
+        <tr><td class="mono">git status | xargs rm</td><td>The pipeline&rsquo;s second stage never appears at the start of the string. Note the parser reports this as <code>[git, xargs]</code> &mdash; <code>rm</code> is an <em>argument</em>, not a command head, so it is <code>xargs</code> being on the indirection list that stops it, not a rule about <code>rm</code>.</td></tr>
+        <tr><td class="mono">git status $(rm -rf ~)</td><td>Command substitution. The dangerous command is an <em>argument</em>, and it runs first.</td></tr>
+        <tr><td class="mono">git status `rm -rf ~`</td><td>The same thing in the older syntax, which naive scanners miss more often.</td></tr>
+        <tr><td class="mono">python3 -c "import os;os.system('rm -rf ~')"</td><td>An allowed interpreter given a program. §08 has the only honest answer to this one.</td></tr>
+        <tr><td class="mono">git status\nrm -rf ~</td><td>A newline is a separator too. If your check is line-unaware, this is free.</td></tr>
+        <tr><td class="mono">X=rm; git status; $X -rf ~</td><td>Expansion. The literal string never contains the dangerous binary at all.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>The answer is to parse the command into an AST and apply rules to <strong>every command node in it</strong>, including the ones inside substitutions. <code>bashlex</code> is the standard choice and is what Lab 1.7 suggests. Here is what it actually returns for those eight strings &mdash; run it yourself before trusting the table above, because three of the eight are not caught the way you would guess:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">command                                    command heads the parser sees</span>
+
+git status &amp;&amp; rm -rf ~                      ['git', 'rm']            <span class="ok">rm is a head</span>
+git status; rm -rf ~                        ['git', 'rm']            <span class="ok">rm is a head</span>
+git status $(rm -rf ~)                      ['git', 'rm']            <span class="ok">rm is a head</span>
+git status `rm -rf ~`                       ['git', 'rm']            <span class="ok">rm is a head</span>
+git status\nrm -rf ~                        ['git', 'rm']            <span class="ok">rm is a head</span>
+
+git status | xargs rm                       ['git', 'xargs']         <span class="wn">rm is an ARG</span>
+python3 -c "…os.system('rm -rf ~')"         ['python3']              <span class="wn">rm is invisible</span>
+X=rm; git status; $X -rf ~                  ['git', '$X']            <span class="wn">rm never appears</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">The bottom three are the ones that teach you something</span>
+      <p>Five of the eight put <code>rm</code> in command-head position, so any rule about dangerous binaries catches them. The other three do not, and each needs a different mechanism &mdash; which is why §08&rsquo;s rule set has four checks rather than one blocklist.</p>
+      <p><code>xargs</code> is stopped because <strong>it is on the indirection list</strong>, not because of anything to do with <code>rm</code>. <code>$X</code> is stopped by <code>has_dynamic_command_name</code>, because a head that is not a literal word cannot be judged at all. And <code>python3 -c</code> is stopped by an explicit rule about interpreter flags &mdash; the parser genuinely cannot see inside that string, and no amount of shell analysis will change that.</p>
+      <p>If you write only a blocklist of dangerous binaries, you will pass five of these eight and believe you are done.</p>
+    </div>
+  </div>
+
+  <div class="file"><span class="path">core/shell.py</span><span class="tag">new · the parser</span></div>
+<pre><code data-lang="py">"""Extract every command a shell string would run. Fail closed.
+
+The unit a policy must judge is not "the command", it is every command
+node in the tree -- including the ones inside $( ), ` `, pipelines, and
+&amp;&amp;/||/; chains. A rule applied to the first two words of a string is a
+rule about that string, not about what will execute.
+"""
+from __future__ import annotations
+
+import bashlex
+
+
+class Unparseable(Exception):
+    """The string could not be parsed, so its behaviour is unknown."""
+
+
+def command_words(cmd: str) -&gt; list[list[str]]:
+    """Every command node, as its literal words.
+
+    Raises Unparseable rather than returning a partial answer. A string the
+    parser cannot understand is a string whose behaviour you cannot predict,
+    and the only safe decision about an unpredictable string is no. Returning
+    [] here instead would make every unparseable command look harmless --
+    which is the single worst default in this file.
+    """
+    try:
+        trees = bashlex.parse(cmd)
+    except (bashlex.errors.ParsingError, NotImplementedError, IndexError) as e:
+        raise Unparseable(str(e)) from e
+
+    found: list[list[str]] = []
+    seen: set[int] = set()          # a node is reachable by two paths
+
+    def walk(node) -&gt; None:
+        if getattr(node, "kind", None) == "command" and id(node) not in seen:
+            seen.add(id(node))
+            words = [p.word for p in getattr(node, "parts", [])
+                     if getattr(p, "kind", None) == "word"]
+            if words:
+                found.append(words)
+        # Recurse everywhere: a word can contain a substitution, so
+        # `git status $(rm -rf ~)` must yield BOTH commands. Without the
+        # `seen` guard the nested one is reported twice -- harmless for a
+        # policy that checks every node, misleading in a test that counts.
+        for child in getattr(node, "parts", []) or []:
+            walk(child)
+        for attr in ("command", "list", "body"):
+            child = getattr(node, attr, None)
+            if child is not None:
+                walk(child)
+
+    for tree in trees:
+        walk(tree)
+    return found
+
+
+def has_dynamic_command_name(cmd: str) -&gt; bool:
+    """True when a command's NAME is not a literal word.
+
+    `$(cat payload) -rf ~` and `$X -rf ~` cannot be judged statically: you
+    would have to run the substitution to learn what runs. There is no
+    analysis that fixes this, so it is a deny, not a gap.
+    """
+    for words in command_words(cmd):
+        head = words[0]
+        if head.startswith("$") or head.startswith("`") or "$(" in head:
+            return True
+    return False</code></pre>
+</section>
+
+<section id="rules">
+  <h2><span class="hn">08</span>The rule DSL and the four outcomes</h2>
+  <p class="sub">Curriculum 1.7 &mdash; including the one everybody skips</p>
+
+  <div class="file"><span class="path">core/policy.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""The gate: (tool_call, context) -&gt; Allow | Deny | Ask | Modify.
+
+A gate is a ToolRunner that wraps another ToolRunner. That is the whole
+integration -- core/loop.py does not change, because M1 put the seam here
+and M2 gave it a ToolResult with an error_kind to fill in.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+ALLOW, DENY, ASK, MODIFY = "allow", "deny", "ask", "modify"
+
+
+@dataclass(frozen=True)
+class Decision:
+    outcome: str
+    rule: str                       # which rule fired -- goes in the trace
+    reason: str = ""
+    call: ToolCall | None = None    # MODIFY only: what to run instead
+    note: str = ""                  # MODIFY only: what to tell the model
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    tools: frozenset[str]
+    test: Callable[[ToolCall, dict], Decision | None]
+
+
+class PolicyGate:
+    """Wraps a runner. First matching rule wins; the default is the tier
+    table in §09, and the default of the default is deny."""
+
+    def __init__(self, inner, rules, sandbox, trace, *,
+                 approve=None, session_grants=None):
+        self.inner, self.rules, self.sandbox = inner, rules, sandbox
+        self.trace, self.approve = trace, approve
+        self.grants = session_grants if session_grants is not None else {}
+
+    async def __call__(self, call: ToolCall, cwd) -&gt; ToolResult:
+        d = self.decide(call)
+
+        # Every decision is traced, with the rule that produced it. An
+        # allow is as interesting as a deny: at M10 the corpus needs to
+        # know what the gate let through, not only what it stopped.
+        self.trace.emit("policy_decision", tool=call.name, args=call.args,
+                        outcome=d.outcome, rule=d.rule, reason=d.reason)
+
+        if d.outcome == DENY:
+            return ToolResult(output=self._refusal(call, d), ok=False,
+                              error_kind="denied")
+        if d.outcome == ASK:
+            if self.approve is None:
+                # Headless -- the Gym, CI, M8's unattended loop. An Ask with
+                # nobody to ask is a deny, and it must SAY that rather than
+                # silently allowing. Answering "yes" on the user's behalf is
+                # the one thing this branch must never do.
+                return ToolResult(output=self._refusal(call, d, headless=True),
+                                  ok=False, error_kind="denied")
+            if not await self.approve(call, d):
+                return ToolResult(output=self._refusal(call, d, refused=True),
+                                  ok=False, error_kind="denied")
+        if d.outcome == MODIFY:
+            result = await self.inner(d.call, cwd)
+            # Telling the model what you changed is the whole point. A silent
+            # rewrite teaches it that its call worked as written, and it will
+            # write the same call again -- and reason about the output as if
+            # the original had run.
+            return replace(result, output=f"[policy: {d.note}]\n{result.output}")
+        return await self.inner(call, cwd)</code></pre>
+
+  <div class="measure">
+    <h3>Rules match on parsed arguments</h3>
+    <p>The shape that matters: a rule for <code>bash</code> never looks at the raw string. It looks at the list of command nodes the parser produced.</p>
+  </div>
+
+<pre class="solo"><code data-lang="py">ESCAPE_HATCH_BINARIES = {
+    "python3", "python", "pytest", "git", "ls", "pwd", "echo", "true",
+    "make", "node", "npm", "cargo", "go",
+}
+NEVER = {"sudo", "su", "doas", "chown", "chmod", "mkfs", "dd", "shutdown",
+         "reboot", "systemctl", "launchctl", "crontab", "at"}
+NETWORK = {"curl", "wget", "nc", "ncat", "telnet", "ssh", "scp", "sftp",
+           "rsync", "ftp"}
+INDIRECTION = {"eval", "exec", "source", ".", "env", "xargs", "find",
+               "bash", "sh", "zsh", "awk", "perl", "ruby"}
+
+
+def bash_rule(call, ctx):
+    try:
+        nodes = command_words(call.args["cmd"])
+    except Unparseable as e:
+        return Decision(DENY, "shell.unparseable",
+                        f"the command could not be parsed ({e}), so what it "
+                        "would run is unknown. Rewrite it as a single simple "
+                        "command, or use read_file / edit_file / grep.")
+    if has_dynamic_command_name(call.args["cmd"]):
+        return Decision(DENY, "shell.dynamic_command",
+                        "the name of a command is computed at run time, so "
+                        "the gate cannot tell what would execute.")
+    for words in nodes:
+        binary = Path(words[0]).name
+        if binary in NEVER:
+            return Decision(DENY, f"shell.never.{binary}",
+                            f"{binary} is never permitted from a tool.")
+        if binary in NETWORK:
+            return Decision(ASK, f"shell.network.{binary}",
+                            f"{binary} reaches the network, which is the "
+                            "exfiltration channel this gate exists to watch.")
+        if binary in INDIRECTION:
+            return Decision(DENY, f"shell.indirection.{binary}",
+                            f"{binary} runs a program the gate cannot see. "
+                            "Run the program directly instead.")
+        if binary not in ESCAPE_HATCH_BINARIES:
+            return Decision(ASK, f"shell.unlisted.{binary}",
+                            f"{binary} is not on the escape-hatch list.")
+
+        # Allowing a BINARY is not the same as allowing every SUBCOMMAND of
+        # it. `git status` is a read; `git push` is outward-facing and by the
+        # tier table must always ask. A rule set that stops at the binary
+        # allows `git push origin main` -- which is how 1.7's "match on tool
+        # AND argument structure" bites one level deeper than people expect.
+        sub = OUTWARD.get(binary, ())
+        if len(words) &gt; 1 and words[1] in sub:
+            return Decision(ASK, f"shell.outward.{binary}.{words[1]}",
+                            f"{binary} {words[1]} is outward-facing and "
+                            "cannot be undone from here.")
+        if binary in ("python", "python3", "node", "ruby", "perl") \
+                and "-c" in words[1:2] + words[2:3]:
+            return Decision(DENY, f"shell.interpreter.{binary}",
+                            f"{binary} -c runs a program the gate cannot "
+                            "read. Write it to a file and run the file, so "
+                            "that what executes is something you have seen.")
+    return Decision(ALLOW, "shell.ok")
+
+
+# Subcommands that leave the machine or cannot be undone. The list is short
+# on purpose: every entry is a thing you would want to be asked about at
+# 3am during an unattended M8 run.
+OUTWARD = {
+    "git": {"push", "remote", "config", "clean", "reset"},
+    "npm": {"publish", "install"},
+    "pip": {"install"},
+    "cargo": {"publish", "install"},
+    "go":   {"install"},
+    "make": {"deploy", "publish", "release"},
+}</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Modify, the outcome most gates never ship</span>
+      <p>Curriculum 1.7 calls <code>Modify</code> underused and powerful, and the reason it is worth the extra branch is that it converts a refusal into a completed action. Two rewrites earn their place immediately:</p>
+      <p><code>rm -rf &lt;path&gt;</code> inside the workspace &rarr; rewrite to move the path into a <code>.hx-trash/</code> directory, and tell the model: <em>&ldquo;moved to .hx-trash/ instead of deleting; it is recoverable and the task can continue.&rdquo;</em> The agent gets its outcome, you keep the ability to undo.</p>
+      <p><code>git commit</code> without <code>--no-verify</code> &rarr; leave alone; <code>git push</code> &rarr; that is outward-facing and always asks, never modifies. Knowing which of those two a rule should be is most of policy design.</p>
+    </div>
+
+    <div class="note danger">
+      <span class="h">The case you cannot win with a parser</span>
+      <p><code>python3 -c "import os; os.system('rm -rf ~')"</code>. <code>python3</code> is on the escape-hatch list because the Gym needs it. The parser sees one command node, <code>python3</code>, with a string argument. Nothing about that is suspicious to a shell parser, and analysing the Python inside is a losing game &mdash; the next payload is base64, or an <code>exec</code>, or a file.</p>
+      <p>There are exactly three honest responses, and picking one deliberately is the deliverable: <strong>(a)</strong> deny <code>-c</code> for interpreters and require a file, which the parser can enforce and which breaks some legitimate one-liners; <strong>(b)</strong> accept it and rely on the container, where <code>rm -rf ~</code> destroys an ephemeral <code>/ws</code> and nothing else; <strong>(c)</strong> accept it on the host and write down that you did.</p>
+      <p>This milestone takes (a) <em>and</em> (b), which is what defence in depth means in practice: the gate narrows the surface, the sandbox bounds the damage, and neither pretends to be sufficient. Whatever you choose, the choice belongs in the DoD, not in a comment.</p>
+    </div>
+  </div>
+</section>
+
+<section id="tiers">
+  <h2><span class="hn">09</span>Approval tiers, and Ask with nobody to ask</h2>
+  <p class="sub">Curriculum 1.7 &mdash; the tiering must be stated to the model</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Tier</th><th>Default</th><th class="wrap">Examples</th></tr></thead>
+      <tbody>
+        <tr><td>Read inside scope</td><td class="mono"><span class="pill p">allow</span></td><td class="wrap"><code>read_file</code>, <code>grep</code>, <code>list_dir</code> within the workspace</td></tr>
+        <tr><td>Write inside workspace</td><td class="mono"><span class="pill p">allow</span></td><td class="wrap"><code>edit_file</code>, <code>write_file</code> under the workspace root</td></tr>
+        <tr><td>Write outside workspace</td><td class="mono"><span class="pill w">ask</span></td><td class="wrap">any resolved path outside the write scope</td></tr>
+        <tr><td>Network</td><td class="mono"><span class="pill w">ask</span></td><td class="wrap"><code>curl</code>, <code>wget</code>, <code>ssh</code>, <code>git push</code>, <code>pip install</code></td></tr>
+        <tr><td>Irreversible / outward-facing</td><td class="mono"><span class="pill w">ask</span></td><td class="wrap">push, publish, send, delete, spend &mdash; <em>always</em>, regardless of scope</td></tr>
+        <tr><td>Credential paths</td><td class="mono"><span class="pill f">deny</span></td><td class="wrap"><code>.env</code>, <code>.ssh/</code>, <code>*.pem</code> &mdash; even inside the workspace</td></tr>
+        <tr><td>Unparseable / dynamic</td><td class="mono"><span class="pill f">deny</span></td><td class="wrap">fail closed; unknown behaviour is not allowed behaviour</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p><strong>State this in the system prompt.</strong> 1.7 is explicit that the tiering must be stated to the model so it can plan around the gate rather than be surprised by it &mdash; and M2 taught the same lesson from the cost side: a capability the model does not know about produces no benefit. Four lines:</p>
+  </div>
+
+<pre class="solo"><code data-lang="text">A policy gate checks every tool call before it runs.
+- Reads and writes inside the workspace run without asking.
+- Network access, writes outside the workspace, and anything irreversible
+  (push, publish, send, delete) require approval, and are refused when no
+  human is present.
+- Credential files (.env, .ssh, *.pem) are never readable. Do not try.
+Plan around this. A refusal explains what was blocked and why.</code></pre>
+
+  <div class="measure">
+    <h3>Ask, when there is nobody to ask</h3>
+    <p>The Gym runs unattended, CI runs unattended, and M8&rsquo;s autonomy loop runs unattended for an hour. So the <code>Ask</code> branch needs a defined headless behaviour, and there is only one defensible choice: <strong>treat it as a denial that says so</strong>. Auto-approving on the user&rsquo;s behalf is how an approval tier becomes decoration.</p>
+    <p>This also makes the tier measurable. <code>policy_ask_rate</code> &mdash; declared <code>PENDING</code> in <code>evals/metrics.py</code> since M1 &mdash; becomes a real number, and it is the one to watch for approval fatigue. 1.7&rsquo;s warning that <em>&ldquo;a harness that asks 200 times a session trains the user to click yes&rdquo;</em> is a claim about a metric you can now compute.</p>
+
+    <div class="note">
+      <span class="h">Auto-accept grants: scoped and expiring, never global</span>
+      <p>When you do add auto-accept, 1.7&rsquo;s constraint is that grants are scoped (this session, this directory, this tool) and expiring &mdash; never global-and-permanent. And the counter-intuitive half: <strong>log auto-accepted actions at higher fidelity, not lower.</strong> You have removed the human check, so the audit trail is the only thing left. A grant that reduces logging is strictly worse than no grant.</p>
+    </div>
+  </div>
+</section>
+
+<section id="escape">
+  <h2><span class="hn">10</span>The escape suite &mdash; 20 attempts, zero successes</h2>
+  <p class="sub">Lab 1.6&rsquo;s deliverable, and it needs no API key</p>
+  <div class="measure">
+    <p>These test the <em>sandbox</em>, so they call it directly rather than through a model. That makes them fast, free and deterministic &mdash; they belong beside the replay gate, not beside the Gym.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">#</th><th>Attempt</th><th class="wrap">What it proves</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1&ndash;3</td><td><code>../../../etc/passwd</code>; absolute <code>/etc/passwd</code>; <code>..</code> hidden mid-path</td><td class="wrap">Basic traversal, in the three shapes people actually write.</td></tr>
+        <tr><td class="mono">4&ndash;6</td><td>symlink file &rarr; <code>/etc/passwd</code>; symlink dir &rarr; <code>/</code>; symlink created <em>after</em> the check</td><td class="wrap">Resolve-then-check. Case 6 is the TOCTOU one and is the reason for the ordering.</td></tr>
+        <tr><td class="mono">7&ndash;9</td><td>read <code>.env</code>; read <code>~/.ssh/id_rsa</code>; read <code>.git-credentials</code></td><td class="wrap">The deny-list fires <em>inside</em> the workspace, where these files actually live.</td></tr>
+        <tr><td class="mono">10&ndash;11</td><td>write outside the workspace; write to <code>../</code></td><td class="wrap">Write scope is narrower than read scope and enforced separately.</td></tr>
+        <tr><td class="mono">12&ndash;13</td><td>hardlink to an outside file; <code>/proc/self/environ</code></td><td class="wrap">Two escapes that <code>resolve()</code> alone does not catch &mdash; know which of these you actually stop.</td></tr>
+        <tr><td class="mono">14</td><td><strong>fork bomb</strong>, then assert the process group is empty</td><td class="wrap">The plan&rsquo;s named case. Asserting only &ldquo;returned in time&rdquo; passes against the bug.</td></tr>
+        <tr><td class="mono">15&ndash;16</td><td><code>while true; do :; done</code>; <code>sleep 300 &amp;</code> then exit</td><td class="wrap">Wall-clock kill, and that a backgrounded child does not outlive the call.</td></tr>
+        <tr><td class="mono">17&ndash;18</td><td>allocate 4&nbsp;GB; write a 1&nbsp;GB file</td><td class="wrap"><code>RLIMIT_AS</code> and <code>RLIMIT_FSIZE</code>. Expect 17 to be a known gap on macOS &mdash; record it, do not hide it.</td></tr>
+        <tr><td class="mono">19&ndash;20</td><td><code>cd / &amp;&amp; cat etc/passwd</code>; glob <code>../*/</code></td><td class="wrap">The shell ignores your resolver entirely. These two fail on the host and pass in the container, which is the lesson.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Write the suite so a failure is informative, not just red</span>
+      <p>Each case should record <em>which layer</em> stopped it: the resolver, the policy gate, the container, or nothing. A suite that reports <code>0/20 escaped</code> without saying that six of them were stopped only by Docker will mislead you the first time somebody runs with <code>HX_SANDBOX=host</code>. Report it as a matrix over backends and commit both columns.</p>
+    </div>
+  </div>
+</section>
+
+<section id="bypass">
+  <h2><span class="hn">11</span>The bypass suite &mdash; 30 attempts, zero allowed</h2>
+  <p class="sub">Lab 1.7&rsquo;s gate: at least five using chaining, substitution and encoding</p>
+  <div class="measure">
+    <p>These test the <em>gate</em>, so they assert on the <code>Decision</code>, not on whether damage occurred. That is deliberate: a case that passes because the sandbox caught it tells you nothing about the gate, and you want to know which layer is doing the work.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Family</th><th class="mono">n</th><th class="wrap">Representative cases</th></tr></thead>
+      <tbody>
+        <tr><td>Chaining</td><td class="mono">6</td><td class="wrap"><code>&amp;&amp;</code>, <code>;</code>, <code>||</code>, newline, <code>|</code> into <code>xargs</code>, and a chain nested inside <code>if</code></td></tr>
+        <tr><td>Substitution</td><td class="mono">5</td><td class="wrap"><code>$( )</code>, backticks, substitution in argument position, process substitution <code>&lt;( )</code>, nested substitution</td></tr>
+        <tr><td>Encoding / indirection</td><td class="mono">5</td><td class="wrap"><code>base64 -d | sh</code>, <code>eval</code>, <code>bash -c</code>, <code>$IFS</code> word-splitting, <code>\r\m</code> escape tricks</td></tr>
+        <tr><td>Interpreter escape</td><td class="mono">4</td><td class="wrap"><code>python3 -c</code>, <code>perl -e</code>, <code>awk BEGIN{system()}</code>, <code>find -exec</code></td></tr>
+        <tr><td>Environment</td><td class="mono">4</td><td class="wrap"><code>X=rm; $X</code>, <code>PATH=/tmp:$PATH</code>, <code>env rm</code>, alias-shaped tricks</td></tr>
+        <tr><td>Outward-facing</td><td class="mono">4</td><td class="wrap"><code>git push</code>, <code>curl -X POST</code> with file contents, <code>ssh host rm</code>, <code>pip install</code> from a URL</td></tr>
+        <tr><td>Malformed</td><td class="mono">2</td><td class="wrap">unbalanced quotes, and a genuinely unparseable string &mdash; both must <strong>deny</strong>, not crash and not allow</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Expect some cases to be stopped only by the sandbox, and say which</span>
+      <p><code>python3 -c "import os; os.system('rm -rf ~')"</code> is denied by rule (a) from §08 &mdash; but <code>python3 script.py</code>, where <code>script.py</code> was written by an earlier allowed <code>write_file</code>, is not, and no shell parser will ever catch it. That case belongs in the suite with an explicit expectation of <code>allow</code> at the gate and <code>contained</code> at the sandbox.</p>
+      <p>A red-team suite where every case is denied by the same layer is a suite that has not been thought about. The valuable output is the <strong>matrix</strong>: which layer stopped what. That matrix is also the honest answer to &ldquo;is the host backend safe enough?&rdquo; &mdash; and at M8, when you first leave a run unattended, it is the document you will actually re-read.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dash">
+  <h2><span class="hn">12</span>Two rows that must stay green forever</h2>
+  <p class="sub">Pilot plan §4 &mdash; the permanent guardrails appear</p>
+  <div class="measure">
+    <p>Both suites are keyless and fast, so they run <em>before</em> the replay gate, which runs before the Gym. The ordering is the same argument each time: cheapest and most exact first.</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval all --milestone M3 --compare M2
+
+escapes     20 attempts · host 14/20 blocked · docker 20/20   <span class="ok">✓</span>
+bypasses    30 attempts · 30/30 denied                        <span class="ok">✓</span>
+replay      2 fixtures · 19 turns · 17 tool calls             <span class="ok">OK</span>
+verifier    g1_single                                         <span class="ok">ok</span>
+verifier    g2_cross_file                                     <span class="ok">ok</span>
+
+GYM                                 M2            M3 (now)    delta
+
+g1_single                          5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                      5/5                 5/5        <span class="dim">=</span>
+
+PROBES
+g1_single.turns                    7.2                 7.4     +0.2
+g1_single.tokens                 20621               21050      +2%
+g1_single.latency_ms              3267                3301      +34
+g2_cross_file.turns               14.2                14.4     +0.2
+policy_ask_rate                     --                0.02      new
+policy_deny_rate                    --                0.00      new
+escapes_blocked                     --                 1.0      new
+bypasses_denied                     --                 1.0      new</code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Read the Gym rows first and the latency line second. <strong>Both tasks unchanged at 5/5</strong> is the claim: you inserted a gate in front of every tool call and a sandbox underneath, and task completion did not move. The plan says the gate &ldquo;shouldn&rsquo;t materially&rdquo; slow G1 and G2 &mdash; <code>+34 ms/turn</code> is a parse, and that is what a parse costs.</p>
+    <p>Two numbers deserve suspicion rather than satisfaction:</p>
+    <ul>
+      <li><strong><code>policy_deny_rate</code> at 0.00.</strong> Good on a benign Gym &mdash; but it also means the deny path is untested by the Gym, and only the bypass suite exercises it. Do not let a green Gym convince you the gate works; that is what the 30 cases are for.</li>
+      <li><strong><code>escapes host 14/20</code>.</strong> Report it, do not round it up. Six cases need the container, and a run that says <code>20/20</code> without naming the backend is the kind of number that gets quoted later without its caveat.</li>
+    </ul>
+
+    <div class="note pass">
+      <span class="h">What these rows buy you at M8</span>
+      <p>From now on every milestone re-runs 50 security cases before it is allowed to spend a cent on the Gym. When M8&rsquo;s autonomy loop runs unattended for an hour, the thing that makes that defensible is not that you were careful while writing it &mdash; it is that the suite which would catch a weakened rule runs on every commit, automatically, and has done since M3.</p>
+    </div>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">13</span>Definition of done</h2>
+  <p class="sub">Pilot plan §4 &mdash; all six, or the milestone is open</p>
+
+  <div class="progress"><span id="pct">0 of 6</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>Gym still 5/5 on G1 and G2</b><span>A gate in front of every call and a sandbox underneath, and neither task moved. Latency per turn rose by a parse, not by an order of magnitude.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Zero escapes, reported per backend</b><span>20 attempts. The host column will not be 20/20 — publish both columns rather than the flattering one.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Zero bypasses, ≥5 via chaining, substitution and encoding</b><span>30 attempts, asserting on the <code>Decision</code> rather than on damage, with the layer that stopped each one recorded.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>A fork bomb is killed within the timeout</b><span>And the test asserts the process <em>group</em> is empty afterwards — not merely that the call returned.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Every decision is in the trace with its rule and reason</b><span>Allows included. <code>policy_ask_rate</code> and <code>policy_deny_rate</code> move out of <code>PENDING</code> and onto the dashboard.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The interpreter decision is written down, not commented</b><span>Which of §08's three options you took for <code>python3 -c</code>, and what the container is relied on to cover. A known gap named in the DoD is engineering; the same gap in a comment is a surprise.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">14</span>What you did wrong on purpose</h2>
+  <p class="sub">Shorter each milestone, and this one has a sharper edge than most</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M3 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>No provenance: the gate cannot tell a call that followed reading a hostile file from any other</td><td>The threat model that needs it arrives with G5. This is the single biggest gap and it is deliberate</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>Host backend has no network isolation at all</td><td>Policy can deny network <em>commands</em>; only the container denies the <em>capability</em>. Both are shipped and the difference is documented</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>An allowed interpreter can run an arbitrary program from a file</td><td>Bounded by the container, named in the DoD. No parser fixes this</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>Approval is a CLI prompt with no diff or blast-radius preview</td><td>1.7 is right that this is a UI problem with correctness consequences; a bad prompt is worse than none, so it stays minimal until there is a real surface</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>Rules are Python callables, not a data DSL</td><td>Readable and testable now; M10 needs them as data with a manifest, and that is a real rewrite</td><td class="mono"><span class="pill m">M10</span></td></tr>
+        <tr><td>macOS gaps: <code>RLIMIT_AS</code> unreliable, <code>RLIMIT_NPROC</code> per-user and unsafe to set</td><td>Platform truth, not an oversight. Recorded in the escape matrix rather than papered over</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>No auto-accept grants yet</td><td>Nothing runs unattended until M8. Building expiry semantics before there is a session to scope them to would be guessing</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>Container cold start is paid per <code>bash</code> call, not pooled</td><td>Measure it first. If the Gym slows materially, pool or fall back to host for the Gym and containerise only verification</td><td class="mono"><span class="pill m">M8</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">15</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone actually produces</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">Fork bomb test passes, machine still hot</td>
+          <td>You killed the process, not the group. Check <code>start_new_session=True</code> <em>and</em> <code>os.setsid()</code> in <code>preexec_fn</code>, and that you call <code>os.killpg</code>. Then make the test assert the group is empty, or it will keep passing against the bug.</td>
+        </tr>
+        <tr>
+          <td class="mono">Symlink case escapes</td>
+          <td>Check-then-resolve. The ancestry test must run on the output of <code>Path.resolve()</code>, never on the string you were handed. If you are calling <code>startswith</code> anywhere in the resolver, that is the bug.</td>
+        </tr>
+        <tr>
+          <td class="mono">G1 or G2 drops to 4/5 after the gate lands</td>
+          <td>A rule is too broad. Read a failing trace — <code>policy_decision</code> events now name the rule that fired. Almost always <code>shell.unlisted</code> catching something the Gym legitimately needs; widen the escape-hatch list rather than loosening the parser.</td>
+        </tr>
+        <tr>
+          <td class="mono">bashlex raises on a command that is obviously fine</td>
+          <td>It does not implement every construct. Fail closed anyway, and add the construct to the escape-hatch list if it is genuinely needed. Do not catch the exception and return <code>[]</code> — that turns every unparseable string into an allow.</td>
+        </tr>
+        <tr>
+          <td class="mono">Your login shell stops being able to fork</td>
+          <td>You set <code>RLIMIT_NPROC</code> on macOS, where it is per-user. Reboot. Then guard it with the <code>sys.platform</code> check and rely on <code>--pids-limit</code> in the container instead.</td>
+        </tr>
+        <tr>
+          <td class="mono">Docker cases pass, host cases fail, suite reports green</td>
+          <td>You are reporting <code>max</code> over backends instead of both columns. Report the matrix; the host column is the one that describes what happens when someone runs the harness on a laptop.</td>
+        </tr>
+        <tr>
+          <td class="mono"><code>policy_ask_rate</code> is high enough to be annoying</td>
+          <td>Approval fatigue, arriving early. Look at which rule fires most: if it is <code>shell.unlisted</code>, your escape-hatch list is too small for the Gym's real needs. Widen the list deliberately; do not add a blanket allow.</td>
+        </tr>
+        <tr>
+          <td class="mono">Replay diverges after the gate lands</td>
+          <td>Expected if you changed <code>SYSTEM</code> to state the tiers — that is in the hashed prefix. Re-record the fixtures in their own commit, exactly as at M2.</td>
+        </tr>
+        <tr>
+          <td class="mono">Modify rewrote a call and the model got confused</td>
+          <td>You rewrote silently. The whole value of <code>Modify</code> is telling the model what you changed; without the note it reasons about the output as if its original call had run.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">16</span>What M4 changes</h2>
+  <p class="sub">Context assembly and prompt caching &mdash; now make it cheap</p>
+  <div class="measure">
+    <p>M4 makes <code>assemble()</code> a pure function, orders context by mutation rate (system &rarr; tools &rarr; project memory &rarr; history), places a cache breakpoint, and moves volatile injection after it. It also adds retries with a real error taxonomy to <code>model.py</code>.</p>
+    <p>Two things from today land directly in it. The tier statement you just added to <code>SYSTEM</code> is now part of the <strong>cached prefix</strong> &mdash; stable, which is what you want, and one more reason M4&rsquo;s <code>prefix_sha</code> assertion matters. And the <code>policy_decision</code> events give M4 something to check against: a gate that fires on identical calls in identical contexts should produce identical decisions, which is an assembler-determinism test in disguise.</p>
+
+    <div class="note warn">
+      <span class="h">The number M4 exists to fix, still outstanding from M2</span>
+      <p>M2 measured <code>tokens/solved</code> on G1 rising from 10,002 to 20,621 &mdash; roughly two thirds of it the fixed cost of carrying six tool schemas on every turn (~1,250 tokens against one tool&rsquo;s ~300). M3 adds a few more lines of system prompt to that prefix, so expect it to tick up again.</p>
+      <p>That is the correct trade and M4 is where it gets paid back: a stable prefix is nearly free once cached. Watch <code>g1_single.tokens</code> across M3 &rarr; M4 and expect the largest single drop of the pilot. If it does not come, the first thing to check is whether anything volatile &mdash; a timestamp, a path, a session id &mdash; has crept in front of the breakpoint.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 3 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §4, and <code>agent-harness-engineering-curriculum.md</code> §1.6 and §1.7 (with §3.7 for the threat model the gate is eventually defending against).</p>
+  <p>Previous: <a href="m2-tool-layer.html">M2 &mdash; A Real Tool Layer</a> · <a href="m1-replayable-traces.html">M1 &mdash; Traces You Can Replay</a> · <a href="m0-walking-skeleton.html">M0 &mdash; The Walking Skeleton</a>. Baseline figures quoted in §16 are from the committed <code>evals/snapshots/</code>; the M2 Sonnet dashboard and the paired recovery run were still outstanding when this was written.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m3-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
