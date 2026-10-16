@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.2 The Model Interface — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 1.2: the model client as a control mechanism — streaming event grammars, an error taxonomy with retry policy, prompt-caching economics with worked numbers from a real session, model routing, cost attribution, and the provider documentation as primary sources.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 1.2</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The most expensive dependency</span><i class="lv dot1"></i></a>
+    <a href="#anatomy"><span class="n">02</span><span>Request &amp; response anatomy</span><i class="lv dot1"></i></a>
+    <a href="#streaming"><span class="n">03</span><span>Streaming is control</span><i class="lv dot2"></i></a>
+    <a href="#errors"><span class="n">04</span><span>The error taxonomy</span><i class="lv dot2"></i></a>
+    <a href="#caching"><span class="n">05</span><span>Prompt caching economics</span><i class="lv dot2"></i></a>
+    <a href="#worked"><span class="n">06</span><span>Worked numbers</span><i class="lv dot3"></i></a>
+    <a href="#routing"><span class="n">07</span><span>Model routing</span><i class="lv dot3"></i></a>
+    <a href="#production"><span class="n">08</span><span>Production concerns</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier topics</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Sources, read closely</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 1.2: core/model.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="1-1-the-agentic-loop.html"><b>← Previous</b>1.1 The agentic loop</a>
+    <a href="1-3-context-assembly-and-memory.html"><b>Next →</b>1.3 Context assembly &amp; memory</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part I — The Core Runtime / Phase 1</div>
+  <span class="badge">Chapter 1.2 · Weeks 2–3</span>
+  <h1>The model interface</h1>
+  <p class="standfirst">The model client is the thinnest-looking layer in the harness: one HTTP call. It is also the one that decides most of your bill, a large share of your latency, and how gracefully the agent survives the API's bad days. This chapter covers streaming as a control mechanism, an error taxonomy you can act on, the economics of prompt caching (with numbers from a real session), and routing work to the right model.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P1 · weeks 2–3</dd></div>
+    <div><dt>Lab output</dt><dd><code>core/model.py</code> + cache chart</dd></div>
+    <div><dt>Builds on</dt><dd>1.1 (the loop)</dd></div>
+    <div><dt>Reading time</dt><dd>~75 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>What a request and response contain.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Stream assembly, error classes, how caching works.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Cost math, routing, hedging, attribution.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>TTL pacing, append-only enforcement, the context tax.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>The most expensive dependency you have <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Think of the model API as a remote oracle that is brilliant, metered by the word, sometimes slow, occasionally overloaded, and that forgets everything between calls. You would not wrap a payment gateway in a bare <code>requests.post()</code> and hope for the best. The model deserves the same respect, for the same reasons: every call costs money, some failures are worth retrying and some are not, and the shape of what you send determines the price you pay.</p>
+  <p>The curriculum puts it in one line: <em>streaming is not a UX feature; it is a control mechanism.</em> The same is true of the whole client. Retries, caching, and routing are not optimizations you add at the end. They are policies that decide what the agent can afford to do, and an agent that cannot afford its next step stops.</p>
+</section>
+
+<section id="anatomy" class="measure">
+  <h2><span class="hn">02</span>Request and response anatomy <span class="lvl l1">Foundations</span></h2>
+  <p>Every chat-style model API has the same shape, though names differ by provider. In Anthropic's Messages API a request carries:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Field</th><th>What it is</th><th>Harness concern</th></tr></thead>
+    <tbody>
+      <tr><td><code>model</code></td><td>Which model serves this call</td><td>Routing (Section 07); caches are per model</td></tr>
+      <tr><td><code>max_tokens</code></td><td>Cap on output length</td><td>Too low cuts tool calls in half; too high hides runaway generation</td></tr>
+      <tr><td><code>tools</code></td><td>Tool schemas</td><td>First in the cache prefix; any edit invalidates everything after it</td></tr>
+      <tr><td><code>system</code></td><td>System prompt blocks</td><td>Second in the prefix; should be byte-stable</td></tr>
+      <tr><td><code>messages</code></td><td>The conversation: user / assistant turns of content blocks</td><td>Grows every step; append-only for caching and for thinking blocks</td></tr>
+      <tr><td><code>cache_control</code></td><td>Cache breakpoints</td><td>Where the reusable prefix ends</td></tr>
+      <tr><td><code>stream</code></td><td>Server-sent events instead of one JSON body</td><td>Section 03</td></tr>
+    </tbody>
+  </table></div>
+  <p>The response returns content blocks (Chapter 1.1), a <code>stop_reason</code> (<code>end_turn</code>, <code>tool_use</code>, <code>max_tokens</code>, <code>stop_sequence</code>, <code>pause_turn</code>, <code>refusal</code>), and a <code>usage</code> object. The usage object is the most underused field in agent engineering, because it is your cost meter and your cache diagnostic in one:</p>
+<pre class="solo"><code><span class="t-s">"usage"</span>: {
+  <span class="t-s">"input_tokens"</span>: <span class="t-n">2</span>,                      <span class="t-c">// after the last cache breakpoint: billed at 1×</span>
+  <span class="t-s">"cache_creation_input_tokens"</span>: <span class="t-n">1214</span>,   <span class="t-c">// newly written to cache: 1.25× (5-min TTL) or 2× (1-hour)</span>
+  <span class="t-s">"cache_read_input_tokens"</span>: <span class="t-n">32331</span>,     <span class="t-c">// served from cache: 0.1× (0.05× on the newest models)</span>
+  <span class="t-s">"output_tokens"</span>: <span class="t-n">524</span>
+}
+<span class="t-c">// total input = cache_read + cache_creation + input_tokens = 33,547</span></code></pre>
+  <p>Those numbers are from call 2 of the real session analyzed in Chapter 0.2. Read them like a doctor reads vital signs. A healthy step reads almost everything from cache and writes only the new tail. A sudden call where <code>cache_read</code> drops to zero and <code>cache_creation</code> jumps to the whole prompt means something invalidated your prefix. That is worth an alert.</p>
+</section>
+
+<section id="streaming" class="measure">
+  <h2><span class="hn">03</span>Streaming is control, not cosmetics <span class="lvl l2">Working knowledge</span></h2>
+  <p>With streaming, the response arrives as a sequence of server-sent events (SSE) instead of a single JSON body. Users see text appear as it is generated, which is nice. For a harness, streaming gives you three things that matter more:</p>
+  <ul>
+    <li><strong>Early action.</strong> A <code>tool_use</code> block is complete when its <code>content_block_stop</code> arrives, which may be well before the whole message ends. A harness can start the policy check, or even execution for safe reads, while the model is still writing later blocks.</li>
+    <li><strong>Early detection.</strong> You can see runaway generation (thousands of tokens of repeated text, a tool argument growing without bound) and cancel it before paying for <code>max_tokens</code>.</li>
+    <li><strong>Visibility.</strong> Thinking and text deltas can be forwarded to the UI, to hooks, and to the trace as they happen, so an interrupted turn still has a record.</li>
+  </ul>
+  <h3>The event grammar</h3>
+  <p>Read the raw grammar, not just an SDK wrapper, because your assembler is a parser for it. Anthropic's stream is:</p>
+<pre class="solo"><code>message_start                      <span class="t-c">← Message with empty content; initial usage</span>
+( content_block_start               <span class="t-c">← block i begins: text | thinking | tool_use (with id, name)</span>
+  content_block_delta*              <span class="t-c">← text_delta | thinking_delta | signature_delta | input_json_delta</span>
+  content_block_stop )*             <span class="t-c">← block i complete</span>
+message_delta+                     <span class="t-c">← stop_reason, cumulative usage</span>
+message_stop
+<span class="t-c">( ping and error events may appear anywhere; unknown event types must be ignored )</span></code></pre>
+  <p>Four details trip people up:</p>
+  <ol>
+    <li><strong>Tool inputs arrive as fragments of a JSON string</strong> (<code>input_json_delta.partial_json</code>), not as an object. Accumulate the strings and parse once, at <code>content_block_stop</code>. If the stream ends early, for example on <code>max_tokens</code>, you are left with unparseable JSON. That is a malformed call, never something to execute.</li>
+    <li><strong>Errors can arrive after HTTP 200.</strong> An <code>overloaded_error</code> can appear as an <code>event: error</code> in the middle of a stream that started successfully. Your retry logic must cover mid-stream failures, not just bad status codes.</li>
+    <li><strong>Usage in <code>message_delta</code> is cumulative.</strong> Do not add successive deltas together.</li>
+    <li><strong>New event types will appear.</strong> The documentation says so explicitly. An assembler that throws on an unknown event breaks on the provider's next release.</li>
+  </ol>
+  <p>Other providers differ in names but not in substance. OpenAI's Chat Completions API streams <code>choices[].delta.tool_calls[]</code> chunks keyed by index with partial <code>arguments</code> strings. Its Responses API emits typed events such as <code>response.output_text.delta</code>, <code>response.function_call_arguments.delta</code>, and <code>response.completed</code>. The design lesson is the same everywhere: <em>your harness owns a small parser, and that parser has error states.</em></p>
+  <h3>Recovering an interrupted stream</h3>
+  <p>If the connection drops halfway through a long answer, you do not have to pay for the whole thing again. Capture what arrived, then ask for a continuation. On older models you could put the partial answer in a final assistant message ("prefill") and let the model continue it. Newer models reject prefill, so current guidance is a user message that quotes the partial response and asks the model to continue from where it left off. Two limits: <strong>tool_use and thinking blocks cannot be partially recovered</strong>, so only text can be resumed. And a partially streamed tool call must be discarded and re-requested, never executed.</p>
+</section>
+
+<section id="errors" class="measure">
+  <h2><span class="hn">04</span>An error taxonomy you can act on <span class="lvl l2">Working knowledge</span></h2>
+  <p>The single most common model-client bug is a retry loop that treats every error the same way. Some errors are temporary and retrying fixes them. Some are deterministic and retrying burns money, because you send the identical bad request again and get the identical failure. Some require a different <em>harness action</em> entirely. Classify first, then act:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Class</th><th>Typical signal</th><th>Action</th><th>Blind retry?</th></tr></thead>
+    <tbody>
+      <tr><td><b>(a) Transient transport</b></td><td>Connection reset, TLS or DNS failure, 500 <code>api_error</code>, 504 <code>timeout_error</code></td><td>Retry with exponential backoff + jitter</td><td><span class="pill p">yes</span></td></tr>
+      <tr><td><b>(b) Rate limited</b></td><td>429 <code>rate_limit_error</code> with <code>retry-after</code></td><td>Wait at least <code>retry-after</code>, then retry; slow the whole session down</td><td><span class="pill p">yes</span></td></tr>
+      <tr><td><b>(c) Overloaded</b></td><td>529 <code>overloaded_error</code>, also mid-stream</td><td>Backoff; after N attempts, fall back to another model tier</td><td><span class="pill p">yes</span></td></tr>
+      <tr><td><b>(d) Context too long</b></td><td>400 "prompt is too long"; 413 for request size in bytes</td><td><strong>Compact</strong> (Chapter 1.4), then retry once</td><td><span class="pill f">no</span></td></tr>
+      <tr><td><b>(e) Content filter / refusal</b></td><td><code>stop_reason: refusal</code> or a policy block</td><td>Stop the turn, record it, surface it to a human</td><td><span class="pill f">no</span></td></tr>
+      <tr><td><b>(f) Malformed tool call</b></td><td>Unparseable JSON, schema violation, unknown tool name</td><td><strong>Repair prompt</strong>: return an error result naming the exact problem</td><td><span class="pill f">no</span></td></tr>
+      <tr><td><b>(g) Fatal</b></td><td>401/403 auth, 402 billing, 400 invalid request, a spend-cap 429 <em>without</em> <code>retry-after</code></td><td>Abort the session with a clear reason</td><td><span class="pill f">no</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>Only (a)–(c) are blind-retryable. Retrying (d) verbatim fails identically: the prompt is still too long. Retrying (f) verbatim, by re-sending the same context and hoping the model writes valid JSON this time, works sometimes, which makes it worse: it hides the bug and doubles the cost. The fix for (f) is to tell the model precisely what was wrong ("<code>edit_file</code> requires <code>old_string</code>; you sent <code>old_text</code>"), which costs one cheap step and usually works on the first try. Note that (g) includes a subtle case: a 429 caused by hitting a monthly <em>spend cap</em> carries no <code>retry-after</code> header and keeps failing until access resumes. Retrying it with backoff just wastes hours.</p>
+  <h3>Backoff in practice</h3>
+  <p>Exponential backoff doubles the wait each attempt. <strong>Jitter</strong> randomizes it so that many clients that failed together do not retry together and cause the next overload. The standard "full jitter" formula is <code>sleep = uniform(0, min(cap, base × 2^attempt))</code>. In the real session from Chapter 0.2, the harness logged 59 retried API errors across 380 calls. The waits ran roughly 0.5 s → 1.1 s → 2.2 s → 4.4 s → 8.8 s → 16.7 s, so the client doubles with a small jitter and caps at around 40 s, giving up after seven attempts. About 40% of those errors were connection-level failures. The session completed anyway, which is what a well-designed retry layer looks like from the outside: invisible.</p>
+  <div class="note warn"><span class="h">Don't double-retry</span><p>Official SDKs retry transient errors themselves (Anthropic's default is two retries with exponential backoff, honoring <code>retry-after</code>). If your harness also retries, a single failure can turn into 3 × 6 = 18 attempts. Either disable SDK retries and own the policy, or leave them on and retry only at the harness level for things the SDK cannot see, such as mid-stream errors and the harness actions for classes (d) and (f).</p></div>
+</section>
+
+<section id="caching" class="measure">
+  <h2><span class="hn">05</span>Prompt caching economics <span class="lvl l2">Working knowledge</span></h2>
+  <p>This is the single highest-leverage runtime skill in the course, so it is worth building the intuition carefully.</p>
+  <h3>What is being cached</h3>
+  <p>When a model reads your prompt, it computes internal representations (the "key/value cache") for every token, and each token's computation depends on all the tokens before it. If the next request starts with exactly the same tokens, the provider can reuse that computation instead of redoing it. That makes the call cheaper and faster to its first token. Two consequences follow directly from "depends on all tokens before it":</p>
+  <ol>
+    <li><strong>Caching is prefix-based.</strong> Only an exact, byte-identical <em>prefix</em> can be reused. Change one token at position 500, and nothing after position 500 can be reused, even if it is identical.</li>
+    <li><strong>Order is everything.</strong> Content that never changes must come first; content that changes every turn must come last.</li>
+  </ol>
+  <h3>The rules, as of late 2026 (Anthropic API)</h3>
+  <ul>
+    <li><strong>Prefix order</strong> is <code>tools</code> → <code>system</code> → <code>messages</code>. A change to tool definitions invalidates everything. Changing <code>tool_choice</code> or adding an image invalidates the system and message caches.</li>
+    <li><strong>Breakpoints:</strong> up to 4 <code>cache_control</code> markers, or automatic caching that moves a single breakpoint forward as the conversation grows. On a miss, the system looks back at most 20 block positions per breakpoint for an earlier entry, so very long single turns need an intermediate breakpoint.</li>
+    <li><strong>Prices</strong> relative to base input: cache <em>write</em> 1.25× (5-minute TTL) or 2× (1-hour TTL); cache <em>read</em> 0.1×. The newest models price reads lower still, at 0.05× (Opus 5.5, Sonnet 5.5), which makes the argument even stronger.</li>
+    <li><strong>TTL:</strong> 5 minutes by default, refreshed free on every hit, and measured from the <em>start</em> of the request. A response that streams for four minutes leaves about one minute to reuse its prefix.</li>
+    <li><strong>Minimum size:</strong> prefixes shorter than a model-specific minimum (512 to 4,096 tokens depending on the model) are silently not cached. Check usage to confirm.</li>
+    <li><strong>Concurrency:</strong> an entry becomes available only after the first response begins. Fire ten parallel subagent calls at once and all ten pay for the write.</li>
+  </ul>
+  <figure>
+  <svg viewBox="0 0 720 250" role="img" aria-label="A prompt laid out left to right in order of mutation frequency: tool schemas, system prompt, project memory, then a cache breakpoint, then environment facts, conversation history, and the new turn. Below, a second prompt shows a timestamp placed at the start of the system prompt: every segment after it becomes a cache miss.">
+    <g font-size="11.5" font-weight="700" text-anchor="middle">
+      <text x="10" y="20" text-anchor="start" fill="var(--ink-2)" font-size="12">Healthy layout: ordered by how often each part changes</text>
+      <rect x="10" y="32" width="120" height="44" fill="var(--accent)" rx="4"/><text x="70" y="52" fill="var(--surface)">tool schemas</text><text x="70" y="68" fill="var(--surface)" font-weight="400" font-size="10">per release</text>
+      <rect x="132" y="32" width="120" height="44" fill="var(--accent)" rx="4"/><text x="192" y="52" fill="var(--surface)">system prompt</text><text x="192" y="68" fill="var(--surface)" font-weight="400" font-size="10">per release</text>
+      <rect x="254" y="32" width="110" height="44" fill="var(--accent)" rx="4"/><text x="309" y="52" fill="var(--surface)">project memory</text><text x="309" y="68" fill="var(--surface)" font-weight="400" font-size="10">per repo edit</text>
+      <rect x="366" y="32" width="90" height="44" fill="var(--teal)" rx="4"/><text x="411" y="52" fill="var(--surface)">env facts</text><text x="411" y="68" fill="var(--surface)" font-weight="400" font-size="10">per session</text>
+      <rect x="458" y="32" width="170" height="44" fill="var(--teal)" rx="4"/><text x="543" y="52" fill="var(--surface)">conversation so far</text><text x="543" y="68" fill="var(--surface)" font-weight="400" font-size="10">append-only</text>
+      <rect x="630" y="32" width="80" height="44" fill="var(--warn)" rx="4"/><text x="670" y="52" fill="var(--surface)">new turn</text><text x="670" y="68" fill="var(--surface)" font-weight="400" font-size="10">every call</text>
+    </g>
+    <g stroke="var(--violet)" stroke-width="2.5"><line x1="365" y1="26" x2="365" y2="84"/><line x1="629" y1="26" x2="629" y2="84"/></g>
+    <g font-size="10.5" fill="var(--violet)" font-weight="700" text-anchor="middle"><text x="365" y="98">breakpoint 1</text><text x="629" y="98">breakpoint 2 (moves forward)</text></g>
+    <text x="10" y="138" fill="var(--ink-2)" font-size="12" font-weight="700">Broken layout: one volatile value near the front</text>
+    <g font-size="11.5" font-weight="700" text-anchor="middle">
+      <rect x="10" y="150" width="120" height="44" fill="var(--accent)" rx="4"/><text x="70" y="176" fill="var(--surface)">tool schemas</text>
+      <rect x="132" y="150" width="48" height="44" fill="var(--fail)" rx="4"/><text x="156" y="170" fill="var(--surface)" font-size="10">"Now:</text><text x="156" y="184" fill="var(--surface)" font-size="10">14:03"</text>
+      <g fill="var(--fail-soft)" stroke="var(--fail)" stroke-dasharray="4 3">
+        <rect x="182" y="150" width="182" height="44" rx="4"/><rect x="366" y="150" width="90" height="44" rx="4"/><rect x="458" y="150" width="170" height="44" rx="4"/><rect x="630" y="150" width="80" height="44" rx="4"/>
+      </g>
+      <text x="273" y="176" fill="var(--fail)">system + memory</text><text x="411" y="176" fill="var(--fail)">env</text><text x="543" y="176" fill="var(--fail)">conversation</text><text x="670" y="176" fill="var(--fail)">new turn</text>
+    </g>
+    <text x="10" y="228" font-size="11.5" fill="var(--ink-2)">Everything after the timestamp is re-written to cache on <tspan font-weight="700" fill="var(--fail)">every</tspan> call at 1.25× and never read: worse than no caching at all.</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Order context by mutation frequency, put breakpoints at the end of each stable region, and keep anything volatile (timestamps, random IDs, per-request data) after the last stable breakpoint. One volatile value near the front destroys the reuse of everything behind it.</figcaption>
+  </figure>
+  <h3>The architectural constraint</h3>
+  <p>The curriculum states it as a hard rule, and it is one: <strong>any edit near the front invalidates everything behind it.</strong> Consequences you will meet in later chapters:</p>
+  <ul>
+    <li>Never inject a timestamp, a random request ID, a process ID, or a "current time" into the system prompt. If the model needs the date, put it in a late segment or in the user turn (Chapter 1.3).</li>
+    <li>Tool descriptions are the <em>first</em> thing in the prefix. A mid-session tool-description tweak, or MCP servers whose tool lists reorder between connections, invalidates the entire cache. Keep JSON key order stable: some languages randomize dictionary order.</li>
+    <li>Compaction (Chapter 1.4) rewrites history, so it necessarily invalidates the message cache. Budget for one full re-write after each compaction.</li>
+    <li>Switching models invalidates everything, because caches are per model.</li>
+  </ul>
+</section>
+
+<section id="worked" class="measure">
+  <h2><span class="hn">06</span>Worked numbers: what caching is worth <span class="lvl l3">Production depth</span></h2>
+  <p>Consider a 20-call coding session with a 30,000-token stable prefix (tools, system prompt, memory) and a conversation that grows by 2,000 tokens per call. Count costs in "input-token equivalents" at base price:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Scenario</th><th>Read price</th><th>Input cost</th><th>vs. healthy cache</th></tr></thead>
+    <tbody>
+      <tr><td>No caching at all</td><td>—</td><td class="num">980,000</td><td class="num">5.6× more</td></tr>
+      <tr><td><b>Healthy prefix caching</b> (each call reads the previous prompt, writes the 2k tail)</td><td>0.1×</td><td class="num"><b>176,200</b></td><td class="num">baseline</td></tr>
+      <tr><td><b>Healthy prefix caching</b>, newest models</td><td>0.05×</td><td class="num"><b>130,600</b></td><td class="num">0.74×</td></tr>
+      <tr><td><b>Broken prefix</b> (a timestamp at the front: every call writes all, reads nothing)</td><td>0.1×</td><td class="num">1,225,000</td><td class="num"><b>7.0× more</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>Two results deserve emphasis. First, a healthy cache cuts input cost by 5.6×, or 7.5× at the newer read price, with a 93% cache-hit rate. That is close to what the real 380-call session in Chapter 0.2 achieved: a 97.0% hit rate and about 7.5× lower input cost. Second, and less intuitive: <strong>a broken cache is worse than no cache.</strong> You pay the 1.25× write premium on every call and never collect a read. One misplaced timestamp turns a 5.6× saving into a 1.25× surcharge, a 7× swing. This is the "cost multiple" the curriculum asks you to measure in the lab and cite for the rest of the course.</p>
+  <h3>TTL, pacing, and the 1-hour option</h3>
+  <p>The cache expires after 5 minutes without a hit. Interactive sessions rarely idle that long, but autonomous loops (Chapter 3.4) and human approval prompts (Chapter 1.7) often do. If every wakeup comes after expiry, every wakeup re-writes the full prefix at 1.25×. The 1-hour TTL costs 2× to write but survives the gaps. For <em>n</em> wakeups per hour that each reuse a prefix of size P, the 5-minute option costs 1.25·n·P, while the 1-hour option costs 2P + 0.1·(n−1)·P. The 1-hour TTL wins from the second wakeup onward (2.5P vs 2.1P), and by a growing margin after that. So the pacing rule from Chapter 3.4 has a cost formula behind it: <em>either iterate inside the TTL, or pay for the longer TTL deliberately.</em></p>
+</section>
+
+<section id="routing" class="measure">
+  <h2><span class="hn">07</span>Model routing: tier by task shape <span class="lvl l3">Production depth</span></h2>
+  <p>Model families come in tiers: a frontier tier (most capable, slowest, most expensive), a balanced mid tier, and a small fast tier. A harness makes many model calls that are not "the agent thinking," so it should not send all of them to the same model. The curriculum's guidance is to <strong>route by task shape, not by importance</strong>:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Task shape</th><th>Examples</th><th>Tier</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Bounded transformation</td><td>Summarize a file, classify a tool output as error or success, label a trace step</td><td>Small</td><td>Short context, clear criteria, high volume</td></tr>
+      <tr><td>Bounded judgment</td><td>Hook decisions ("is this command destructive?"), relevance filtering for retrieval</td><td>Small or mid, with structured output</td><td>Must be fast; on the critical path of every tool call</td></tr>
+      <tr><td>The main agent loop</td><td>Coding, debugging, tool orchestration</td><td>Mid or frontier</td><td>Long horizons compound errors; capability pays for itself</td></tr>
+      <tr><td>Open-ended reasoning</td><td>Planning and decomposition, ambiguous debugging, self-modification proposals (Part IV)</td><td>Frontier</td><td>Rare, high-leverage, mistakes are expensive</td></tr>
+    </tbody>
+  </table></div>
+  <p>Route at the <strong>sub-task</strong> level. The mechanism is the subagent (Chapter 2.4): a fan-out search runs on a small model in its own context and returns a paragraph to the frontier-model parent. Two traps:</p>
+  <ul>
+    <li><strong>Do not route with the full context.</strong> If a "cheap" classification call receives the main conversation's 150k-token history, it pays full price for all of it, since caches are per model, and the cheap model is not cheap anymore. Routed calls should carry small, purpose-built contexts.</li>
+    <li><strong>Mid-session model switches break the cache.</strong> Escalating the main loop from the mid tier to the frontier for one hard step re-writes the whole prefix on the new model. Sometimes that is worth it; decide deliberately.</li>
+  </ul>
+  <p>Harness-Bench (Chapters 3.6 and 4.7) is a useful reality check here. Its best configurable harness used <em>fewer</em> tokens than several weaker ones. Spending more does not by itself buy performance; spending in the right place does.</p>
+</section>
+
+<section id="production" class="measure">
+  <h2><span class="hn">08</span>Production concerns <span class="lvl l3">Production depth</span></h2>
+  <h3>Count tokens before you send</h3>
+  <p>Chapter 1.1's compaction trigger needs the <em>projected</em> size of the next request. Providers offer token-counting endpoints (Anthropic's is free, separately rate-limited, and accepts the same request shape as a real call). Locally, you can estimate from the previous call's usage plus the size of new content. The "characters ÷ 4" rule of thumb is badly wrong for code, JSON, and non-English text, so calibrate it per model against real usage.</p>
+  <h3>Structured output for internal calls</h3>
+  <p>When the harness calls a model to classify something, such as "is this tool output an error?", parse the answer, don't read it. Use the provider's structured-output or strict tool-schema features so the response is guaranteed to be valid JSON matching your schema. On the newest Anthropic models, forcing a specific tool (<code>tool_choice</code> of type <code>tool</code> or <code>any</code>) is not supported, and the documented alternatives are strict tool use or structured outputs.</p>
+  <h3>Hedged requests for tail latency</h3>
+  <p>From Dean and Barroso's "The Tail at Scale": when a request has not answered by roughly the 95th-percentile latency, send a duplicate and take whichever finishes first. This trims the slow tail at a small cost. For LLM calls there is a caching twist. A hedge sent before the first request has started responding cannot read the cache entry the first request is writing, so it pays the full write price too. Hedge only on prefixes that were already cached, and cancel the loser promptly.</p>
+  <h3>Cost attribution per tool call</h3>
+  <p>Chapter 1.8's telemetry must answer "which tool is expensive?" The naive answer, the tokens of the model call that requested the tool, is wrong. A tool's real cost is its <strong>result</strong>, because the result stays in context and is paid for on every later call: written once, then read on each subsequent step until compaction removes it. A 10,000-token result written at 1.25× and read 30 more times at 0.1× costs 10k × (1.25 + 3.0) = 42,500 token-equivalents, 3.4 times its first-call cost. Call this the <strong>context tax</strong>. It is the quantitative argument for truncation (1.5), compaction (1.4), and subagents (2.4). Record which tool results entered context at which step, and attribute each later call's cache-read cost back to them proportionally.</p>
+  <h3>Graceful degradation</h3>
+  <p>When the frontier tier is saturated (sustained 529s), a good client falls back after a bounded number of attempts: to another region or provider with the same model, or to a lower tier with a flag in the trace. That flag matters, because a task that "passed on fallback" is a different data point from one that passed on the primary model. Some providers now offer server-side fallback that switches models inside a single response. Read its effect on caching and on your traces before turning it on.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier topics <span class="lvl l4">Research frontier</span></h2>
+  <h3>The API now enforces append-only history</h3>
+  <p>Models that reason before acting return <code>thinking</code> blocks carrying a cryptographic <code>signature</code>, and those blocks must be passed back <em>unchanged</em> in subsequent requests. On the newest Anthropic models, a replayed thinking block is accepted only while everything before it (system prompt, tools, earlier messages) is unchanged. Edit earlier history and the request fails, unless you opt into a mode that drops the stale blocks. In other words, the provider now <strong>enforces at the protocol level the append-only discipline that caching only rewarded</strong>. Harness features that rewrite history in place (compaction, redaction, context editing) must either start a fresh prefix deliberately or drop thinking blocks, and both have costs. Design compaction (1.4) with this in mind.</p>
+  <h3>Effort and thinking as routing knobs</h3>
+  <p>Routing used to mean picking a model. Current APIs add per-request controls over how much the model reasons ("adaptive thinking" with an effort level). Effort is a cheaper routing dimension than switching models, because it stays on the same model and keeps the cache, as long as you keep it consistent: on some models, changing thinking parameters also invalidates parts of the cache. A learned controller that sets effort per step (Chapter 4.6) is an active research direction.</p>
+  <h3>Caching changes what "long context" costs</h3>
+  <p>A naive model of cost says that doubling context doubles price. With caching, a long <em>stable</em> context is cheap to re-read (0.05–0.1×), while a long <em>churning</em> context is expensive. That shifts the design question from "how much context?" to "how much context <em>changes</em> per step?", and it is one reason just-in-time retrieval (Chapter 1.3) and append-only memory artifacts (Part III) beat repeatedly rebuilt context.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Sources, read closely <span class="lvl l3">Production depth</span></h2>
+  <p class="sub">This chapter's curriculum sources are mostly provider documentation, not papers. Documentation is a primary source too, and it changes, so read the current version and note the date.</p>
+
+  <article class="paper" id="p-caching">
+    <div class="ph">
+      <div class="kind">Provider documentation <span class="verified">read 2026-10-15</span></div>
+      <h3>Anthropic — Prompt caching (and the Messages API reference)</h3>
+      <div class="by"><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">platform.claude.com/docs/en/build-with-claude/prompt-caching</a> (the curriculum's docs.claude.com link redirects here)</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>What to extract:</b> the prefix order, the invalidation table, the breakpoint and lookback rules, the TTL semantics, the price multipliers, and the usage fields. Together these are your caching contract.</div>
+      <h4>The parts most people miss</h4>
+      <ul>
+        <li><strong>The invalidation table.</strong> It lists, for each kind of change (tool definitions, <code>tool_choice</code>, images, thinking settings, effort), which cache levels are invalidated. Print it and put it next to your context assembler.</li>
+        <li><strong>The lookback limit.</strong> On a miss, the system checks at most 20 positions back from each breakpoint, where a run of consecutive tool_use blocks or tool_result blocks counts as one position. A single very long agentic turn can outrun this, so place an extra breakpoint.</li>
+        <li><strong>Lifetime measured from the request start</strong>, not the response end. Long streaming responses eat into their own TTL.</li>
+        <li><strong>Pre-warming:</strong> a request with <code>max_tokens: 0</code> writes the cache without generating output. That is useful before a burst of parallel subagent calls, given the concurrency rule.</li>
+        <li><strong>Diagnosis:</strong> if both <code>cache_creation_input_tokens</code> and <code>cache_read_input_tokens</code> are zero, the prompt was probably below the minimum cacheable length.</li>
+      </ul>
+      <h4>How it connects</h4>
+      <p>The doc gives you the rules; Chapter 1.3 turns them into an architecture (a pure assembler with ordered, stable segments), and Chapter 1.8 turns them into a metric (cache hit rate, with every miss explained). Other providers implement prefix caching differently. Some cache automatically with no explicit breakpoints and some price it differently, so keep the cache layer behind an interface.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-stream">
+    <div class="ph">
+      <div class="kind">Provider specifications <span class="verified">read 2026-10-15</span></div>
+      <h3>Streaming and tool-use specifications (read the raw event grammar)</h3>
+      <div class="by">Anthropic: <a href="https://platform.claude.com/docs/en/build-with-claude/streaming">Streaming messages</a>, <a href="https://platform.claude.com/docs/en/api/errors">API errors</a> · OpenAI: Chat Completions and Responses API streaming references</div>
+    </div>
+    <div class="pb">
+      <p>The curriculum's instruction is specific: read the <em>raw event grammar, not the SDK wrapper</em>. SDKs hide exactly the states your harness must handle: partial JSON, mid-stream errors, cumulative usage, unknown events. Read the streaming page's "full HTTP stream response" examples, especially the tool-use and thinking ones, and the errors page's list of codes. Note three facts from the current Anthropic docs that change harness design: SDKs retry transient errors twice by default; a spend-cap 429 has no <code>retry-after</code> and does not recover by waiting; and newer models reject assistant prefill, which changes how you resume interrupted streams.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-hb">
+    <div class="ph">
+      <div class="kind">Benchmark · configuration effects <span class="verified">verified on arXiv</span></div>
+      <h3>Harness-Bench: Measuring Harness Effects across Models in Realistic Agent Workflows</h3>
+      <div class="by">Yilun Yao et al. · May 2026 · <a href="https://arxiv.org/abs/2605.27922">arXiv:2605.27922</a> · full treatment in Chapter 3.6</div>
+    </div>
+    <div class="pb">
+      <p>Why it appears in a model-interface chapter: Harness-Bench varies <em>configurations</em> (six harnesses × eight model backends) under a fixed task suite, budget, and timeout, and records tokens and turns for every run. Two findings bear on this chapter. First, performance and spend are only loosely coupled. The top configurable harness averaged about 69k tokens and 7 turns per task, while others used about 130–175k tokens and scored lower. Second, weaker backends are more sensitive to harness configuration, which supports routing cheap models only to well-structured sub-tasks. Note a limitation the curriculum glosses over: Harness-Bench compares whole harness configurations, so it does not isolate routing as a variable. You will isolate it yourself in the Chapter 3.6 study.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tail">
+    <div class="ph">
+      <div class="kind">Additional source · systems classic</div>
+      <h3>The Tail at Scale</h3>
+      <div class="by">Jeffrey Dean and Luiz André Barroso · Communications of the ACM, 2013</div>
+    </div>
+    <div class="pb">
+      <p>Not in the curriculum, but it is the origin of the hedged-request technique the curriculum mentions. Its insight is that in systems with fan-out, rare slow responses dominate end-to-end latency, and that tolerating variability (hedging, tied requests, micro-partitioning) beats trying to eliminate it. Agent harnesses with parallel subagents are fan-out systems: the parent waits for the slowest child. Read sections on hedged and tied requests, then apply the caching caveat from Section 08.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 1.2 — <code>core/model.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build the client in five pieces: a streaming assembler, a typed error taxonomy with a retry policy table, an explicit cache-breakpoint API with a lint, a routing policy object, and a per-call record emitted to the trace. Then measure.</p>
+
+  <h3>1 · The stream assembler</h3>
+<pre class="solo"><code><span class="t-k">class</span> StreamError(Exception):
+    <span class="t-k">def</span> __init__(self, kind: str, message: str): super().__init__(message); self.kind = kind
+
+<span class="t-k">class</span> StreamAssembler:
+    <span class="t-s">"""Feeds raw SSE events; returns blocks as they complete so the loop can act early."""</span>
+    <span class="t-k">def</span> __init__(self):
+        self.blocks: dict[int, dict] = {}
+        self._json: dict[int, list[str]] = {}
+        self.stop_reason: str | <span class="t-k">None</span> = <span class="t-k">None</span>
+        self.usage: dict = {}
+
+    <span class="t-k">def</span> feed(self, ev: dict) -&gt; list[dict]:
+        t = ev.get(<span class="t-s">"type"</span>)
+        <span class="t-k">if</span> t == <span class="t-s">"message_start"</span>:
+            self.usage = dict(ev[<span class="t-s">"message"</span>].get(<span class="t-s">"usage"</span>, {}))
+        <span class="t-k">elif</span> t == <span class="t-s">"content_block_start"</span>:
+            self.blocks[ev[<span class="t-s">"index"</span>]] = dict(ev[<span class="t-s">"content_block"</span>])
+            <span class="t-k">if</span> ev[<span class="t-s">"content_block"</span>][<span class="t-s">"type"</span>] == <span class="t-s">"tool_use"</span>:
+                self._json[ev[<span class="t-s">"index"</span>]] = []
+        <span class="t-k">elif</span> t == <span class="t-s">"content_block_delta"</span>:
+            d, b = ev[<span class="t-s">"delta"</span>], self.blocks[ev[<span class="t-s">"index"</span>]]
+            kind = d[<span class="t-s">"type"</span>]
+            <span class="t-k">if</span> kind == <span class="t-s">"text_delta"</span>:        b[<span class="t-s">"text"</span>] = b.get(<span class="t-s">"text"</span>, <span class="t-s">""</span>) + d[<span class="t-s">"text"</span>]
+            <span class="t-k">elif</span> kind == <span class="t-s">"thinking_delta"</span>:  b[<span class="t-s">"thinking"</span>] = b.get(<span class="t-s">"thinking"</span>, <span class="t-s">""</span>) + d[<span class="t-s">"thinking"</span>]
+            <span class="t-k">elif</span> kind == <span class="t-s">"signature_delta"</span>: b[<span class="t-s">"signature"</span>] = d[<span class="t-s">"signature"</span>]
+            <span class="t-k">elif</span> kind == <span class="t-s">"input_json_delta"</span>: self._json[ev[<span class="t-s">"index"</span>]].append(d[<span class="t-s">"partial_json"</span>])
+        <span class="t-k">elif</span> t == <span class="t-s">"content_block_stop"</span>:
+            b = self.blocks[ev[<span class="t-s">"index"</span>]]
+            <span class="t-k">if</span> b[<span class="t-s">"type"</span>] == <span class="t-s">"tool_use"</span>:
+                raw = <span class="t-s">""</span>.join(self._json.pop(ev[<span class="t-s">"index"</span>]))
+                <span class="t-k">try</span>:
+                    b[<span class="t-s">"input"</span>] = json.loads(raw) <span class="t-k">if</span> raw <span class="t-k">else</span> {}
+                <span class="t-k">except</span> json.JSONDecodeError:
+                    b[<span class="t-s">"malformed"</span>] = raw                 <span class="t-c"># class (f): never execute; repair</span>
+            <span class="t-k">return</span> [b]
+        <span class="t-k">elif</span> t == <span class="t-s">"message_delta"</span>:
+            self.stop_reason = ev[<span class="t-s">"delta"</span>].get(<span class="t-s">"stop_reason"</span>) <span class="t-k">or</span> self.stop_reason
+            self.usage.update(ev.get(<span class="t-s">"usage"</span>, {}))          <span class="t-c"># cumulative: overwrite, never add</span>
+        <span class="t-k">elif</span> t == <span class="t-s">"error"</span>:
+            <span class="t-k">raise</span> StreamError(ev[<span class="t-s">"error"</span>][<span class="t-s">"type"</span>], ev[<span class="t-s">"error"</span>].get(<span class="t-s">"message"</span>, <span class="t-s">""</span>))
+        <span class="t-c"># "ping" and unknown future event types fall through: ignore them</span>
+        <span class="t-k">return</span> []</code></pre>
+
+  <h3>2 · The error taxonomy and retry table</h3>
+<pre class="solo"><code><span class="t-k">class</span> Kind(Enum):
+    TRANSPORT = auto(); RATE_LIMIT = auto(); OVERLOADED = auto()
+    CONTEXT_LENGTH = auto(); CONTENT_FILTER = auto(); MALFORMED_TOOL_CALL = auto(); FATAL = auto()
+
+<span class="t-k">def</span> classify(status: int | <span class="t-k">None</span>, err_type: str | <span class="t-k">None</span>, message: str = <span class="t-s">""</span>, headers: dict = {}) -&gt; Kind:
+    <span class="t-k">if</span> status <span class="t-k">is</span> <span class="t-k">None</span>:                                          <span class="t-c"># no HTTP response at all</span>
+        <span class="t-k">return</span> Kind.TRANSPORT
+    <span class="t-k">if</span> status == <span class="t-n">429</span>:
+        <span class="t-k">return</span> Kind.RATE_LIMIT <span class="t-k">if</span> <span class="t-s">"retry-after"</span> <span class="t-k">in</span> headers <span class="t-k">else</span> Kind.FATAL   <span class="t-c"># spend cap: waiting won't help</span>
+    <span class="t-k">if</span> status == <span class="t-n">529</span> <span class="t-k">or</span> err_type == <span class="t-s">"overloaded_error"</span>:
+        <span class="t-k">return</span> Kind.OVERLOADED
+    <span class="t-k">if</span> status <span class="t-k">in</span> (<span class="t-n">500</span>, <span class="t-n">502</span>, <span class="t-n">503</span>, <span class="t-n">504</span>):
+        <span class="t-k">return</span> Kind.TRANSPORT
+    <span class="t-k">if</span> status == <span class="t-n">413</span> <span class="t-k">or</span> (status == <span class="t-n">400</span> <span class="t-k">and</span> <span class="t-s">"too long"</span> <span class="t-k">in</span> message.lower()):
+        <span class="t-k">return</span> Kind.CONTEXT_LENGTH
+    <span class="t-k">return</span> Kind.FATAL                                          <span class="t-c"># 400/401/402/403/404: do not retry</span>
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Policy:
+    retry: bool
+    max_attempts: int = <span class="t-n">0</span>
+    harness_action: str | <span class="t-k">None</span> = <span class="t-k">None</span>                        <span class="t-c"># what the loop must do instead</span>
+
+POLICY = {
+    Kind.TRANSPORT:           Policy(retry=<span class="t-k">True</span>, max_attempts=<span class="t-n">6</span>),
+    Kind.RATE_LIMIT:          Policy(retry=<span class="t-k">True</span>, max_attempts=<span class="t-n">6</span>),
+    Kind.OVERLOADED:          Policy(retry=<span class="t-k">True</span>, max_attempts=<span class="t-n">5</span>, harness_action=<span class="t-s">"fallback_tier"</span>),
+    Kind.CONTEXT_LENGTH:      Policy(retry=<span class="t-k">False</span>, harness_action=<span class="t-s">"compact_then_retry_once"</span>),
+    Kind.CONTENT_FILTER:      Policy(retry=<span class="t-k">False</span>, harness_action=<span class="t-s">"stop_and_surface"</span>),
+    Kind.MALFORMED_TOOL_CALL: Policy(retry=<span class="t-k">False</span>, harness_action=<span class="t-s">"repair_prompt"</span>),
+    Kind.FATAL:               Policy(retry=<span class="t-k">False</span>, harness_action=<span class="t-s">"abort"</span>),
+}
+
+<span class="t-k">def</span> backoff(attempt: int, base: float = <span class="t-n">0.5</span>, cap: float = <span class="t-n">40.0</span>, retry_after: float | <span class="t-k">None</span> = <span class="t-k">None</span>) -&gt; float:
+    delay = random.uniform(<span class="t-n">0</span>, min(cap, base * <span class="t-n">2</span> ** attempt))      <span class="t-c"># "full jitter"</span>
+    <span class="t-k">return</span> max(delay, retry_after <span class="t-k">or</span> <span class="t-n">0</span>)</code></pre>
+  <p>Note the design: the policy table says <em>what the client does</em> and <em>what the loop must do</em>. The client never compacts or repairs. It raises a typed exception carrying <code>harness_action</code>, and the loop from Chapter 1.1 handles it. That keeps <code>model.py</code> free of loop logic, and makes every policy decision a single-line diff you can review.</p>
+
+  <h3>3 · Explicit cache breakpoints and a lint that fails the build</h3>
+<pre class="solo"><code><span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Segment:
+    name: str
+    text: str
+    stable: bool                 <span class="t-c"># True: must be byte-identical across turns and sessions</span>
+    breakpoint: bool = <span class="t-k">False</span>     <span class="t-c"># place cache_control at the end of this segment</span>
+
+VOLATILE = [
+    (<span class="t-s">"timestamp"</span>, re.compile(<span class="t-s">r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"</span>)),
+    (<span class="t-s">"uuid"</span>,      re.compile(<span class="t-s">r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"</span>, re.I)),
+    (<span class="t-s">"clock"</span>,     re.compile(<span class="t-s">r"\b\d{1,2}:\d{2}(:\d{2})?\s?(AM|PM)?\b"</span>)),
+]
+
+<span class="t-k">def</span> lint_prefix(segments: list[Segment]) -&gt; <span class="t-k">None</span>:
+    seen_volatile = <span class="t-k">False</span>
+    <span class="t-k">for</span> s <span class="t-k">in</span> segments:
+        <span class="t-k">if</span> <span class="t-k">not</span> s.stable:
+            seen_volatile = <span class="t-k">True</span>; <span class="t-k">continue</span>
+        <span class="t-k">if</span> seen_volatile:
+            <span class="t-k">raise</span> CacheLintError(<span class="t-s">f"stable segment '{s.name}' placed after a volatile one"</span>)
+        <span class="t-k">for</span> label, rx <span class="t-k">in</span> VOLATILE:
+            <span class="t-k">if</span> m := rx.search(s.text):
+                <span class="t-k">raise</span> CacheLintError(<span class="t-s">f"{label} {m.group()!r} inside stable segment '{s.name}'"</span>)</code></pre>
+  <p>A regex lint catches the obvious cases. The stronger check is the determinism test you build in Chapter 1.3: render the stable prefix twice under different clocks, environments, and session IDs and assert the bytes are identical. Wire both into CI so a prefix regression fails the build, not the invoice.</p>
+
+  <h3>4 · Routing and 5 · the per-call record</h3>
+<pre class="solo"><code><span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Route:
+    model: str
+    max_tokens: int
+    effort: str | <span class="t-k">None</span> = <span class="t-k">None</span>
+
+ROUTES = {                                     <span class="t-c"># a file you can diff, not logic scattered in code</span>
+    <span class="t-s">"main_loop"</span>:            Route(<span class="t-s">"claude-sonnet-5-5"</span>, <span class="t-n">16_000</span>),
+    <span class="t-s">"plan"</span>:                 Route(<span class="t-s">"claude-opus-5-5"</span>, <span class="t-n">16_000</span>, <span class="t-s">"high"</span>),
+    <span class="t-s">"summarize_file"</span>:       Route(<span class="t-s">"claude-haiku-5-5"</span>, <span class="t-n">1_500</span>, <span class="t-s">"low"</span>),
+    <span class="t-s">"classify_tool_output"</span>: Route(<span class="t-s">"claude-haiku-5-5"</span>, <span class="t-n">300</span>, <span class="t-s">"low"</span>),
+    <span class="t-s">"hook_decision"</span>:        Route(<span class="t-s">"claude-haiku-5-5"</span>, <span class="t-n">300</span>, <span class="t-s">"low"</span>),
+    <span class="t-s">"evolve_proposal"</span>:      Route(<span class="t-s">"claude-opus-5-5"</span>, <span class="t-n">16_000</span>, <span class="t-s">"high"</span>),
+}
+
+<span class="t-k">def</span> route(task_kind: str) -&gt; Route:
+    <span class="t-k">return</span> ROUTES[task_kind]                  <span class="t-c"># KeyError is a feature: unknown task kinds must be declared</span>
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> CallRecord:                            <span class="t-c"># one per API call → the trace (Chapter 1.8)</span>
+    request_id: str; route: str; model: str; attempts: int
+    ttft_ms: float; total_ms: float; stop_reason: str
+    input_uncached: int; cache_write: int; cache_read: int; output: int
+    cost_usd: float
+    new_tool_results: list[str]              <span class="t-c"># tool_use ids whose results entered context in this call</span></code></pre>
+  <p>Prices belong in configuration that you update from the provider's pricing page, not in code. Compute <code>cost_usd</code> from the four token counts and the per-model price table. Record <code>new_tool_results</code> so that Chapter 1.8 can attribute the context tax back to the tools that caused it.</p>
+
+  <h3>The experiment</h3>
+  <ol class="steps">
+    <li><b>Instrument a 20-turn coding session</b> on a real task with your model client. Plot cache hit rate per call: cache_read divided by total input.</li>
+    <li><b>Break the prefix on purpose.</b> Inject the current time into the system prompt and re-run the same task.</li>
+    <li><b>Compute the cost multiple</b> between the two runs using real usage numbers. Expect something in the region of the 7× from Section 06. <strong>Write it down; you will cite it for the rest of the course.</strong></li>
+    <li><b>Try one more break:</b> reorder two tool definitions between turns, and observe the whole-cache invalidation.</li>
+  </ol>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 1.2 — cache discipline</span>
+    <p>Achieve a <strong>&gt;80% cache hit rate</strong> on a 20-turn coding session, and <strong>explain every miss</strong>.</p>
+  </div>
+  <p>"Explain every miss" means each call whose <code>cache_read</code> is lower than the previous call's total input gets a one-line cause. The legitimate causes form a short list, and your explanations should come from it:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Cause</th><th>Signature in usage</th><th>Avoidable?</th></tr></thead>
+    <tbody>
+      <tr><td>Cold start (first call; the stable prefix may still hit from earlier sessions)</td><td>Large write on call 1</td><td>Partly: pre-warm</td></tr>
+      <tr><td>TTL expiry after an idle gap</td><td>Full re-write after a gap &gt; 5 min</td><td>Yes: pace or use the 1h TTL</td></tr>
+      <tr><td>Compaction rewrote history</td><td>Re-write right after a CompactionEvent</td><td>No, but budget it</td></tr>
+      <tr><td>Tool or system change mid-session</td><td>Write ≈ whole prompt</td><td>Yes</td></tr>
+      <tr><td>Model switch</td><td>Write ≈ whole prompt on the new model</td><td>Sometimes</td></tr>
+      <tr><td>Parallel calls before the first response</td><td>Several simultaneous full writes</td><td>Yes: pre-warm, then fan out</td></tr>
+      <tr><td>Lookback exceeded (&gt;20 positions since the last write)</td><td>Partial miss in a long turn</td><td>Yes: an intermediate breakpoint</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why is retrying a "malformed tool call" verbatim a wasted-spend bug?</summary><div class="a"><p>The model saw exactly the same context and is likely to produce the same mistake. Even when a retry happens to succeed, you paid for a full call and learned nothing. Returning an error result that names the precise problem lets the model fix it in one cheap step, and the trace records the failure for later analysis.</p></div></details>
+  <details class="q"><summary>Your session's cache hit rate drops from 95% to 0% on call 14 and stays there. Name three likely causes.</summary><div class="a"><p>(1) A volatile value started appearing in the stable prefix, such as a timestamp or a regenerated ID. (2) The tool list changed, for example because an MCP server reconnected with tools in a different order, or a tool description was edited. (3) The loop switched models. Compaction would cause a one-time re-write followed by recovery, not a permanent zero.</p></div></details>
+  <details class="q"><summary>Show why a broken cache can be worse than no cache.</summary><div class="a"><p>With caching enabled but a volatile prefix, every call writes its whole prompt at 1.25× base price and reads nothing (0 × 0.1×). Without caching, each call costs 1×. So a broken cache costs 25% more than none. In the 20-call example: 1,225,000 vs 980,000 token-equivalents, versus 176,200 for a healthy cache.</p></div></details>
+  <details class="q"><summary>A hook asks a small model "is this command destructive?" on every tool call, sending the full conversation. What is wrong?</summary><div class="a"><p>The small model has its own cache, so it pays for the whole conversation, likely uncached, on every tool call. It is also slow, and it sits on the critical path. Give it a small, purpose-built context (the command, the cwd, the policy summary) and a structured output schema. Then it is genuinely cheap and fast.</p></div></details>
+  <details class="q"><summary>Why must mid-stream errors be handled separately from HTTP status errors?</summary><div class="a"><p>The HTTP response was already 200 when the stream began, so status-based retry logic never fires. The error arrives as an SSE <code>error</code> event, possibly after some blocks completed. You must classify it, decide whether completed blocks are usable (text yes, partial tool_use no), and retry or continue accordingly.</p></div></details>
+  <details class="q"><summary>Your autonomous loop wakes every 12 minutes and reuses a 60k-token prefix. Which TTL, and why?</summary><div class="a"><p>The 1-hour TTL. With the 5-minute TTL, every wakeup finds the cache expired and re-writes 60k tokens at 1.25×. With 1 hour, you write once at 2× and then read at 0.1× (or less) on each of the ~5 wakeups per hour. That is cheaper from the second wakeup on.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>SSE</dt><dd>Server-sent events: the HTTP streaming format model APIs use for incremental responses.</dd>
+    <dt>Prefix caching</dt><dd>Reusing the provider's computation for an exact, unchanged leading portion of the prompt.</dd>
+    <dt>Cache breakpoint</dt><dd>A marker (<code>cache_control</code>) declaring where a cacheable prefix ends.</dd>
+    <dt>TTL</dt><dd>How long a cache entry lives without a hit (5 minutes default; 1 hour optional).</dd>
+    <dt>Cache hit rate</dt><dd>cache_read_input_tokens ÷ total input tokens.</dd>
+    <dt>Full jitter</dt><dd>Backoff where each wait is drawn uniformly between 0 and the exponential bound.</dd>
+    <dt>Repair prompt</dt><dd>An error result that tells the model exactly what was malformed, instead of a blind retry.</dd>
+    <dt>Routing</dt><dd>Assigning each kind of model call to a model tier (and effort level) by task shape.</dd>
+    <dt>Context tax</dt><dd>The recurring cost of content kept in context: paid on every later call until removed.</dd>
+    <dt>Hedged request</dt><dd>A duplicate request sent after a latency threshold; the first response wins.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All API facts in this chapter were read from Anthropic's current documentation on 2026-10-15. The curriculum's <code>docs.claude.com</code> caching link now redirects to <code>platform.claude.com</code>. Provider behavior changes frequently; re-check the invalidation table and prices when you do the lab. The real-session numbers (hit rate, retry backoff) come from aggregate usage fields in a Claude Code transcript in this repository's history. Additional sources: Dean &amp; Barroso, "The Tail at Scale" (CACM 2013); Marc Brooker, "Exponential Backoff and Jitter" (AWS Architecture Blog, 2015).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="1-1-the-agentic-loop.html"><span>← Previous</span>1.1 The agentic loop</a>
+  <a class="next" href="1-3-context-assembly-and-memory.html"><span>Next →</span>1.3 Context assembly &amp; memory</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 1.2 · Part I · The Core Runtime.</p></footer>
+</main>
+</div>
+</body>
+</html>

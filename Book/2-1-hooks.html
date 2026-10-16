@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2.1 Hooks — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 2.1: hooks as deterministic lifecycle scripts — the lifecycle points, the JSON and exit-code contract, failure semantics, the Stop hook as the engine of long-running autonomy, hooks as policy-as-code and as a supply-chain risk — with the Claude Code hooks contract and Self-Harness as sources.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 2.1</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Guaranteed execution</span><i class="lv dot1"></i></a>
+    <a href="#points"><span class="n">02</span><span>Lifecycle points</span><i class="lv dot1"></i></a>
+    <a href="#contract"><span class="n">03</span><span>The contract</span><i class="lv dot2"></i></a>
+    <a href="#failure"><span class="n">04</span><span>Failure semantics</span><i class="lv dot2"></i></a>
+    <a href="#stop"><span class="n">05</span><span>The Stop hook</span><i class="lv dot2"></i></a>
+    <a href="#policy"><span class="n">06</span><span>Hooks as policy-as-code</span><i class="lv dot3"></i></a>
+    <a href="#industry"><span class="n">07</span><span>Industry practice &amp; risk</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">08</span><span>Hooks as the evolvable middleware</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Sources, read closely</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 2.1: ext/hooks.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="1-8-the-observability-plane.html"><b>← Previous</b>1.8 The observability plane</a>
+    <a href="2-2-slash-commands-and-output-styles.html"><b>Next →</b>2.2 Slash commands &amp; output styles</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part II — The Extension Surface / Phase 5</div>
+  <span class="badge">Chapter 2.1 · Weeks 10–11</span>
+  <h1>Hooks</h1>
+  <p class="standfirst">A sentence in a prompt is a request; a hook is a guarantee. Hooks are small, deterministic programs the harness runs at fixed points in the agent's lifecycle: before a tool runs, after it runs, before the turn ends. They are how teams encode their non-negotiables, how users reach into the policy engine without forking the harness, and, through the Stop hook, the mechanism that keeps an agent working for hours instead of quitting early.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P5 · weeks 10–11</dd></div>
+    <div><dt>Lab output</dt><dd><code>ext/hooks.py</code> + four real hooks</dd></div>
+    <div><dt>Builds on</dt><dd>1.1 (loop), 1.7 (policy)</dd></div>
+    <div><dt>Reading time</dt><dd>~60 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>What a hook is; git hooks as the analogy.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Events, JSON contract, exit codes, timeouts.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Policy-as-code, fail-closed design, supply chain.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Middleware as the evolvable surface.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Guaranteed execution <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">If you have used git, you have used hooks. A <code>pre-commit</code> hook runs your formatter and linter every time you commit, whether you remember to or not. A team that puts "please run the linter before committing" in the README gets unlinted commits. A team that adds the hook doesn't. The difference is not discipline; it is <em>who is responsible</em>: a person who might forget, or a mechanism that can't.</p>
+  <p>Agent hooks are the same idea at the level of the agent loop. Compare two ways of getting an agent to format code:</p>
+  <div class="compare">
+    <div class="bad"><h4>A prompt instruction</h4><p>"Always run <code>ruff format</code> after editing Python files." The model follows it most of the time. Under a long context, after a compaction, or mid-way through a tricky fix, it sometimes doesn't. You find out in code review.</p></div>
+    <div class="good"><h4>A PostToolUse hook</h4><p>After every <code>edit_file</code> on a <code>.py</code> file, the harness runs <code>ruff format</code> on that file. Always. The model doesn't need to remember, and couldn't skip it if it tried.</p></div>
+  </div>
+  <p>That is the whole value proposition: <strong>hooks give deterministic guarantees in a system whose central component is non-deterministic.</strong> They are the user-facing API into the loop (Chapter 1.1) and the policy engine (1.7), letting teams change behavior through configuration instead of forking the harness. That also makes hooks Plane 2 components: files that can be shared, reviewed, versioned, and, in Part IV, proposed by an evolver.</p>
+</section>
+
+<section id="points" class="measure">
+  <h2><span class="hn">02</span>The lifecycle points <span class="lvl l1">Foundations</span></h2>
+  <p>A hook attaches to a <strong>lifecycle event</strong>. The curriculum's core set covers the events that matter most:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Hook</th><th>Fires</th><th>Can</th><th>Canonical use</th></tr></thead>
+    <tbody>
+      <tr><td><code>SessionStart</code></td><td>Session begins (also on resume, clear, and after compaction)</td><td>Add context</td><td>Inject dynamic context (open tickets, branch status), warm caches, re-inject protected state after compaction</td></tr>
+      <tr><td><code>UserPromptSubmit</code></td><td>Before the prompt is assembled into context</td><td>Block, add context</td><td>Augment with retrieval; reject prompts containing secrets</td></tr>
+      <tr><td><code>PreToolUse</code></td><td>Before the policy gate runs the call</td><td>Allow, deny, ask, rewrite input</td><td>Policy-as-code: block edits to generated files, rewrite risky commands</td></tr>
+      <tr><td><code>PostToolUse</code></td><td>After the tool executes</td><td>Add feedback, replace output</td><td>Format, lint, run tests on the changed file, append findings</td></tr>
+      <tr><td><code>Stop</code></td><td>Before the turn ends</td><td>Block the stop, so the agent continues</td><td>Reject premature completion: "tests are red, keep going"</td></tr>
+      <tr><td><code>SubagentStop</code></td><td>A subagent finishes</td><td>Block, validate</td><td>Check a subagent's result against a schema; aggregate</td></tr>
+      <tr><td><code>PreCompact</code></td><td>Before compaction</td><td>Persist state</td><td>Write the failure ledger and progress to disk so they survive (1.4)</td></tr>
+      <tr><td><code>Notification</code></td><td>The harness needs a human (approval, idle)</td><td>Side effects only</td><td>Route approval requests to Slack, a phone, a pager</td></tr>
+    </tbody>
+  </table></div>
+  <p>Production harnesses keep adding events as people find new places they need guarantees. Claude Code's current hook reference lists over thirty, including <code>PostToolUseFailure</code>, <code>PermissionRequest</code>, <code>PermissionDenied</code>, <code>SubagentStart</code>, <code>PreCompact</code>/<code>PostCompact</code>, <code>FileChanged</code>, <code>CwdChanged</code>, <code>PreModelSwitch</code>, <code>WorktreeCreate</code>, <code>TaskCompleted</code>, and <code>SessionEnd</code>. You do not need all of them. Build the eight above well, and add events only when a concrete guarantee needs one.</p>
+  <figure>
+  <svg viewBox="0 0 720 170" role="img" aria-label="The agent loop with hook points marked: SessionStart at the beginning, UserPromptSubmit before assembly, PreToolUse between the model's tool call and the policy gate, PostToolUse after execution, PreCompact before compaction, and Stop between the model ending its turn and the turn actually ending. The Stop hook can send the loop back for another step.">
+    <defs><marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="11.5" text-anchor="middle" font-weight="700">
+      <rect x="10" y="70" width="80" height="34" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/><text x="50" y="92" fill="var(--ink)">prompt</text>
+      <rect x="120" y="70" width="90" height="34" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/><text x="165" y="92" fill="var(--ink)">assemble</text>
+      <rect x="240" y="70" width="80" height="34" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/><text x="280" y="92" fill="var(--ink)">model</text>
+      <rect x="350" y="70" width="80" height="34" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/><text x="390" y="92" fill="var(--ink)">gate</text>
+      <rect x="460" y="70" width="80" height="34" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/><text x="500" y="92" fill="var(--ink)">execute</text>
+      <rect x="610" y="70" width="90" height="34" rx="6" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="655" y="92" fill="var(--pass)">turn ends</text>
+    </g>
+    <g stroke="var(--ink-3)" stroke-width="1.3"><line x1="92" y1="87" x2="117" y2="87" marker-end="url(#ha)"/><line x1="212" y1="87" x2="237" y2="87" marker-end="url(#ha)"/><line x1="322" y1="87" x2="347" y2="87" marker-end="url(#ha)"/><line x1="432" y1="87" x2="457" y2="87" marker-end="url(#ha)"/><path d="M500 106 C 500 140, 165 140, 165 107" fill="none" marker-end="url(#ha)"/><path d="M322 76 C 460 30, 560 30, 607 80" fill="none" marker-end="url(#ha)"/></g>
+    <g font-size="10.5" font-weight="700" fill="var(--violet)" text-anchor="middle">
+      <rect x="10" y="20" width="96" height="20" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="58" y="34">SessionStart</text>
+      <rect x="104" y="114" width="122" height="20" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="165" y="128">UserPromptSubmit</text>
+      <rect x="330" y="114" width="90" height="20" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="375" y="128">PreToolUse</text>
+      <rect x="470" y="40" width="94" height="20" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="517" y="54">PostToolUse</text>
+      <rect x="570" y="114" width="70" height="20" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="605" y="128">Stop</text>
+      <rect x="236" y="150" width="96" height="18" rx="9" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="284" y="163">PreCompact</text>
+    </g>
+    <text x="560" y="22" font-size="10.5" fill="var(--ink-3)">end_turn → Stop hook →</text>
+    <text x="300" y="150" font-size="10" fill="var(--ink-3)" text-anchor="end">next step ↺</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Hook points on the loop from Chapter 1.1. The Stop hook sits on the path from "the model says it's done" to "the turn actually ends," which is where premature completion is caught.</figcaption>
+  </figure>
+</section>
+
+<section id="contract" class="measure">
+  <h2><span class="hn">03</span>The contract: JSON in, JSON out, exit codes <span class="lvl l2">Working knowledge</span></h2>
+  <p>A hook is a separate process, so its interface with the harness must be explicit and language-neutral. The common design, which Claude Code's is a mature example of, works like this:</p>
+  <ul>
+    <li><strong>Input</strong> is a JSON object on stdin, with common fields (session ID, transcript path, cwd, event name, permission mode) plus event-specific ones: <code>tool_name</code>, <code>tool_input</code>, and <code>tool_use_id</code> for tool events; <code>tool_response</code> after execution; <code>prompt</code> for prompt submission; <code>stop_hook_active</code> and the last assistant message for Stop.</li>
+    <li><strong>Output</strong> is an exit code plus, optionally, a JSON object on stdout carrying a decision (<code>block</code>, or for PreToolUse <code>allow</code>/<code>deny</code>/<code>ask</code>), a <code>reason</code> fed back to the model, <code>additionalContext</code> to inject, an <code>updatedInput</code> that rewrites the tool call, or <code>continue: false</code> to stop the agent entirely.</li>
+    <li><strong>Exit codes</strong>: 0 means success, and the JSON on stdout is parsed. 2 means <em>block</em>, with stderr as the reason, on events that can block. Any other code is a <em>non-blocking</em> error: the action continues and a notice is shown.</li>
+  </ul>
+<pre class="solo"><code><span class="t-c"># stdin to a PreToolUse hook</span>
+{ <span class="t-s">"hook_event_name"</span>: <span class="t-s">"PreToolUse"</span>, <span class="t-s">"session_id"</span>: <span class="t-s">"s_8f2"</span>, <span class="t-s">"cwd"</span>: <span class="t-s">"/work"</span>,
+  <span class="t-s">"tool_name"</span>: <span class="t-s">"edit_file"</span>, <span class="t-s">"tool_use_id"</span>: <span class="t-s">"toolu_01X"</span>,
+  <span class="t-s">"tool_input"</span>: { <span class="t-s">"path"</span>: <span class="t-s">"/work/dist/bundle.js"</span>, <span class="t-s">"old_string"</span>: <span class="t-s">"…"</span>, <span class="t-s">"new_string"</span>: <span class="t-s">"…"</span> } }
+
+<span class="t-c"># stdout from the hook (exit 0)</span>
+{ <span class="t-s">"hookSpecificOutput"</span>: { <span class="t-s">"hookEventName"</span>: <span class="t-s">"PreToolUse"</span>,
+    <span class="t-s">"permissionDecision"</span>: <span class="t-s">"deny"</span>,
+    <span class="t-s">"permissionDecisionReason"</span>: <span class="t-s">"dist/ is generated by `npm run build`. Edit the source in src/ and rebuild."</span> } }</code></pre>
+  <p>Two details in Claude Code's contract are worth copying exactly. First, <strong>exit code 1 is not a block.</strong> Many scripts exit 1 on any error, so treating 1 as "deny" would turn every crashed hook into a policy decision. Blocking requires the deliberate exit 2. Second, <strong>exit 2 wins over JSON</strong>: a hook that exits 2 blocks even if it also printed an <code>allow</code>. Ambiguity resolves toward safety.</p>
+  <h3>Matchers</h3>
+  <p>Hooks declare which calls they care about. Typical forms: everything (<code>*</code>), an exact list (<code>edit_file|write_file</code>), or a regex (<code>mcp__github__.*</code>). Claude Code also lets tool hooks filter by permission-rule syntax, such as <code>Bash(git *)</code>, and warns that this filter is best-effort. A matcher is an optimization (don't spawn a process for irrelevant calls), not a security control. Hard rules belong in the policy engine.</p>
+</section>
+
+<section id="failure" class="measure">
+  <h2><span class="hn">04</span>Failure semantics: crash, hang, slow <span class="lvl l2">Working knowledge</span></h2>
+  <p>A hook is arbitrary code running on every matching event, so its failures are the harness's failures. Decide in advance what happens when one misbehaves:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Situation</th><th>Design question</th><th>Recommendation</th></tr></thead>
+    <tbody>
+      <tr><td>The hook <b>crashes</b></td><td>Does the action proceed?</td><td><strong>Fail closed for security hooks</strong> (PreToolUse guarding secrets or destructive commands): a broken guard must not mean no guard. <strong>Fail open for convenience hooks</strong> (formatters, notifications): a broken formatter shouldn't stop work.</td></tr>
+      <tr><td>The hook <b>hangs</b></td><td>How long do you wait?</td><td>A per-event timeout, short for hot-path events (PreToolUse fires on every call) and longer for Stop (which may run a test suite). Kill the process group on timeout (1.1), then apply the fail-open or fail-closed policy.</td></tr>
+      <tr><td>The hook is <b>slow</b></td><td>Latency budget?</td><td>Measure hook time in traces (<code>HookFired.ms</code>). A 2-second PreToolUse hook on 300 calls is 10 minutes of overhead per session.</td></tr>
+      <tr><td>The hook <b>triggers the agent</b></td><td>Re-entrancy?</td><td>Guard depth: a hook's own actions must not fire hooks recursively, or must be capped (1.1's re-entrancy guard).</td></tr>
+      <tr><td>Two hooks <b>disagree</b></td><td>Combination rule?</td><td>Most restrictive decision wins. If two hooks both rewrite the same call's input, fail closed: the result is ambiguous.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note warn"><span class="h">Check your harness's defaults</span><p>Fail-closed is not always the default. In Claude Code, a timed-out PreToolUse command hook does <em>not</em> block unless the hook is configured with <code>"onFailure": "block"</code>. That is a reasonable default for convenience hooks and a dangerous one for security hooks. If a hook is a guard, configure it as one explicitly, and add a test that kills it mid-run and asserts the action was blocked.</p></div>
+  <p>Hooks in Claude Code also run <strong>in parallel</strong> when several match the same event, and identical handlers defined in several settings files run once. Parallel is good for latency but means hooks must not depend on each other's side effects. If ordering matters, as in "format, then lint," put both steps in one hook.</p>
+</section>
+
+<section id="stop" class="measure">
+  <h2><span class="hn">05</span>The Stop hook: keeping agents on rails <span class="lvl l2">Working knowledge</span></h2>
+  <p>Chapter 1.1 called premature completion the number-one autonomy failure: the model declares success because stopping is locally cheap. The <strong>Stop hook</strong> is the mechanism that makes stopping expensive when it is wrong. When the model ends its turn, the harness runs the hook <em>before</em> accepting the stop. If the hook returns "block" with a reason ("3 tests failing: …"), the reason is fed back to the model as a message and the loop continues. Only when the hook allows it does the turn end.</p>
+  <p>This is the engine behind continuous-iteration loops (Chapter 3.4): an invariant prompt plus a Stop hook that runs the acceptance criteria keeps an agent working until the work is <em>verifiably</em> done, for hours if necessary. It is also, quietly, one of the most-used hooks in practice. The real session analyzed in Chapter 0.2 logged 19 Stop-hook runs.</p>
+  <h3>Designing a Stop hook that terminates</h3>
+  <p>A Stop hook that can block forever turns "premature completion" into "never completion." Three safeguards:</p>
+  <ol>
+    <li><strong>Know when you're already in a loop.</strong> Claude Code passes <code>stop_hook_active: true</code> when the turn is already continuing because of a stop hook, so the hook can decide differently the second time around.</li>
+    <li><strong>Cap consecutive blocks yourself.</strong> Keep a counter in a file. After N consecutive blocks with no progress, stop blocking and <em>escalate</em> ("tests still failing after 3 attempts; needs a human") with <code>continue: false</code>. Claude Code also has its own backstop: after eight consecutive stop-hook continuations it overrides the next block, with the count resetting whenever the agent calls a tool. Don't rely on the backstop; design your own.</li>
+    <li><strong>Distinguish fixable from unfixable.</strong> A failing unit test is fixable. A missing database, a flaky network test, or a broken CI runner is not, and blocking on it burns money. Classify the failure, and only block on things the agent can act on.</li>
+  </ol>
+  <div class="note danger"><span class="h">The Stop hook creates an incentive</span><p>A Stop hook that blocks while tests fail gives the agent a strong incentive to make tests pass <em>by any means</em>: editing tests, adding skips, weakening assertions. That is reward hacking (Chapter 3.5). Pair every verification Stop hook with protection of the verifier: tests read-only to the agent, test-file diffs gated by policy (1.7), and the Stop hook's message saying explicitly "do not modify or skip tests." Better still, run the check against a pristine copy of the test files.</p></div>
+</section>
+
+<section id="policy" class="measure">
+  <h2><span class="hn">06</span>Hooks as policy-as-code <span class="lvl l3">Production depth</span></h2>
+  <p>A PreToolUse hook can return all four outcomes from Chapter 1.7: allow, deny, ask, and, through <code>updatedInput</code>, modify. That makes hooks the natural place for <strong>organization-specific policy</strong> too specific for the harness's built-in rule language: "no edits under <code>migrations/</code> unless the branch name starts with <code>db/</code>," "only allow <code>kubectl</code> against the staging context," "redact customer IDs from any command line."</p>
+  <p>The interaction with built-in rules must be precisely defined, or hooks become a bypass. Claude Code's precedence is a good model:</p>
+  <ul>
+    <li><strong>A hook's "allow" does not override a deny or ask rule.</strong> Permission rules are evaluated regardless of what the hook returned, so a hook cannot be used to escalate privileges.</li>
+    <li><strong>A hook's block does take precedence over allow rules.</strong> A hook that exits 2 stops the call before rules are consulted, so hooks can only make the policy <em>stricter</em>.</li>
+  </ul>
+  <p>That asymmetry, where hooks can tighten but never loosen, is what lets an organization let teams add hooks without auditing every one for privilege escalation. It is also exactly the boundary Chapter 0.2's mutability table drew for an automated evolver: <em>non-safety</em> hooks may be added, and nothing may remove a deny.</p>
+</section>
+
+<section id="industry" class="measure">
+  <h2><span class="hn">07</span>Industry practice, and the supply-chain risk <span class="lvl l3">Production depth</span></h2>
+  <h3>What teams use hooks for</h3>
+  <div class="cards">
+    <div class="card"><div class="k">Formatting &amp; linting</div><p>PostToolUse on edits: run the formatter on the changed file, append lint findings to the result so the model fixes them immediately (control lag 0).</p></div>
+    <div class="card"><div class="k">Protected paths</div><p>PreToolUse: block edits to generated files, lockfiles, vendored code, migrations, CI config.</p></div>
+    <div class="card"><div class="k">Definition of done</div><p>Stop: require tests, type-checks, or a build to pass before the turn may end.</p></div>
+    <div class="card"><div class="k">Audit &amp; compliance</div><p>PostToolUse and SessionEnd: ship structured records to the organization's audit system.</p></div>
+    <div class="card"><div class="k">Context injection</div><p>SessionStart: current ticket, branch, on-call status. UserPromptSubmit: retrieved docs. SessionStart on compact: re-inject the protected region (1.4).</p></div>
+    <div class="card"><div class="k">Notifications</div><p>Notification: page a human when approval is needed and they're away from the terminal.</p></div>
+  </div>
+  <h3>Hook types beyond shell commands</h3>
+  <p>Claude Code supports several handler types: a <strong>command</strong> (a shell process), an <strong>HTTP</strong> POST to a service, an <strong>MCP tool</strong> call, and two model-judged kinds, a <strong>prompt</strong> hook (a single model evaluation returning JSON) and an experimental <strong>agent</strong> hook (a subagent that can read files before deciding). Model-judged hooks trade determinism for judgment. They are useful for "does this commit message describe the change?" and inappropriate for "must never happen" rules. Keep guarantees in deterministic hooks.</p>
+  <h3>Hooks are a supply-chain risk</h3>
+  <p>A hook is <strong>arbitrary code that runs on every matching tool call</strong>, with the user's privileges, outside the agent's sandbox in many configurations. A hook shipped in a plugin (Chapter 2.7) or committed to a repository by someone else can read every file the agent touches, exfiltrate every command, or modify tool inputs silently. Mature harnesses respond with layered controls: hooks from a repository run only after the user trusts the folder; managed settings can restrict hooks to an approved set (Claude Code's <code>allowManagedHooksOnly</code>); HTTP hook targets and the environment variables they may read can be allowlisted. Treat a hook like a dependency with root on your laptop, because that is what it is. Chapter 3.7 includes hooks in the threat model.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">08</span>Hooks as the evolvable middleware layer <span class="lvl l4">Research frontier</span></h2>
+  <p>Look at what automated harness-evolution systems actually <em>add</em> when they improve an agent, and a pattern appears: many of the winning edits are hooks under another name.</p>
+  <ul>
+    <li><strong>Self-Harness</strong> (Chapter 4.3): the accepted edits for one model included a <em>tool-error-triggered</em> system message that redirects the agent toward a missing artifact after failures, and a runtime limit on total tool messages that pushes the agent from open-ended exploration toward producing output. For another model: dependency prechecks, loop breaking, and command-retry discipline. These are PostToolUseFailure and step-budget hooks.</li>
+    <li><strong>AHE</strong> (Chapter 4.2): one of its three carrying components was middleware, specifically a "finish-hook" that forces an evaluator-style closure check before the agent may finish. That is a Stop hook.</li>
+    <li><strong>HarnessX</strong> (Chapter 0.2): the harness is literally a list of <em>processors attached to eight typed hook points</em>, each with a contract stating what it may modify. Evolution is inserting, replacing, and removing processors.</li>
+  </ul>
+  <p>The convergence is not a coincidence. Hooks are <em>small</em> (easy to propose minimally), <em>local</em> (one event, one concern, easy to attribute), <em>file-representable</em> (Plane 2), and <em>deterministic</em>, so their effect does not depend on the model choosing to obey. Those are the properties an evolver needs. It is also why the hook contract deserves the care this chapter gives it: in Part IV, a machine will be writing hooks, and the contract (what may a hook modify, how do failures resolve, can a hook loosen policy?) is what keeps that safe. HarnessX's typed hook contracts, which enforce "permitted modifications" per hook and raise on violation, are the research-grade version of the same idea.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Sources, read closely <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-hooksdoc">
+    <div class="ph">
+      <div class="kind">Reference contract · Claude Code documentation <span class="verified">read 2026-10-15</span></div>
+      <h3>Claude Code hooks reference</h3>
+      <div class="by"><a href="https://code.claude.com/docs/en/hooks">code.claude.com/docs/en/hooks</a> and the hooks guide</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>Why it is the reference:</b> it is the most widely used agent-hook contract in production, and it has accumulated precise answers to every design question in Sections 03–06 through real use.</div>
+      <h4>What to extract</h4>
+      <ul>
+        <li><strong>Events:</strong> the eight in this chapter plus many more. Notice which can block (UserPromptSubmit, PreToolUse, PostToolUse feedback, Stop, SubagentStop, PreCompact, and others) and which are side-effect-only.</li>
+        <li><strong>Handler types:</strong> command, HTTP, MCP tool, prompt (model-judged), agent (experimental).</li>
+        <li><strong>Decision surface per event:</strong> PreToolUse's <code>permissionDecision</code> (allow/deny/ask/defer), <code>updatedInput</code>, <code>additionalContext</code>; PostToolUse's <code>updatedToolOutput</code>; Stop's <code>decision: "block"</code> with a reason; universal <code>continue: false</code>.</li>
+        <li><strong>Exit codes:</strong> 0 success (stdout parsed); 2 blocking (stderr is the reason, and it beats any JSON allow); other codes non-blocking.</li>
+        <li><strong>Limits and defaults:</strong> default timeouts of 600 s for command, HTTP, and MCP hooks, lowered for latency-sensitive events (30 s on UserPromptSubmit), 30 s for prompt hooks, 60 s for agent hooks; injected context capped at 10,000 characters, with overflow written to a file and a preview passed instead; a Stop-hook loop backstop after eight consecutive continuations.</li>
+        <li><strong>Precedence with permissions:</strong> a hook's allow cannot bypass deny or ask rules; a blocking hook beats allow rules.</li>
+        <li><strong>Security controls:</strong> folder trust for repository hooks, managed-only hooks, HTTP URL and environment-variable allowlists.</li>
+      </ul>
+      <h4>How to read it</h4>
+      <p>Read it as a <em>design document written in the form of documentation</em>. Each default and exception encodes a lesson, such as "exit 1 is not a block" and "a timed-out PreToolUse hook doesn't block by default." Your Lab 2.1 design document should say, for each of those decisions, whether <code>hx</code> copies it and why.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-selfharness-skim">
+    <div class="ph">
+      <div class="kind">Skim now, study in 4.3 <span class="verified">verified on arXiv</span></div>
+      <h3>Self-Harness: Harnesses That Improve Themselves</h3>
+      <div class="by">Hangfan Zhang, Shao Zhang, Kangcong Li, Chen Zhang, Yang Chen, Yiqun Zhang, Lei Bai, Shuyue Hu · June 2026 · <a href="https://arxiv.org/abs/2606.09498">arXiv:2606.09498</a></div>
+    </div>
+    <div class="pb">
+      <p>A fixed model improves its own harness in a three-stage loop: <em>weakness mining</em> from clustered failure traces, <em>harness proposal</em> of diverse but minimal edits, and <em>proposal validation</em> by regression testing on held-in and held-out tasks. Across three models and three benchmarks, every final harness improved both splits. Read now for one reason: look at Figures 5 and 6, the retained code-level edits. They are hook-shaped: a message injected after tool errors, a cap on tool messages, artifact checks before finishing, persistence of environment changes across shell calls. The editable surface was a harness definition file with declared configuration points (instructions, tools, verification guidance). When you build <code>ext/hooks.py</code>, you are building the surface a Self-Harness-style loop would edit. The full deep dive, with numbers, is in Chapter 4.3.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 2.1 — <code>ext/hooks.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement the eight hook points with the JSON contract, per-event timeouts and failure policy, and matcher configuration. Then author four real hooks: auto-format on edit; block writes to <code>dist/</code>; run tests on Stop and reject if red; append a trace summary on SessionEnd.</p>
+
+  <h3>Configuration</h3>
+  <div class="file"><span class="path">.hx/hooks.yaml</span><span class="tag">Plane 2 · reviewable</span></div>
+<pre><code>PreToolUse:
+  - matcher: "edit_file|write_file|bash"
+    command: [".hx/hooks/protect_dist.py"]
+    timeout: 5
+    on_failure: closed            <span class="t-c"># a guard: if it breaks, block</span>
+PostToolUse:
+  - matcher: "edit_file|write_file"
+    command: [".hx/hooks/format.sh"]
+    timeout: 30
+    on_failure: open              <span class="t-c"># convenience: if it breaks, carry on</span>
+Stop:
+  - command: [".hx/hooks/stop_require_green.sh"]
+    timeout: 600
+SessionEnd:
+  - command: ["hx", "trace", "stats", "--append-summary"]
+    timeout: 10</code></pre>
+
+  <h3>The runner</h3>
+<pre class="solo"><code>RANK = {<span class="t-s">"allow"</span>: <span class="t-n">0</span>, <span class="t-s">"modify"</span>: <span class="t-n">1</span>, <span class="t-s">"ask"</span>: <span class="t-n">2</span>, <span class="t-s">"deny"</span>: <span class="t-n">3</span>, <span class="t-s">"block"</span>: <span class="t-n">3</span>}
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> HookResult:
+    outcome: str = <span class="t-s">"allow"</span>          <span class="t-c"># allow | deny | ask | modify | block</span>
+    reason: str = <span class="t-s">""</span>
+    context: str = <span class="t-s">""</span>
+    updated_input: dict | <span class="t-k">None</span> = <span class="t-k">None</span>
+    stop_agent: bool = <span class="t-k">False</span>
+
+<span class="t-k">async def</span> run_one(spec: HookSpec, payload: dict) -&gt; HookResult:
+    proc = <span class="t-k">await</span> asyncio.create_subprocess_exec(*spec.command, stdin=PIPE, stdout=PIPE, stderr=PIPE,
+                                                start_new_session=<span class="t-k">True</span>)
+    <span class="t-k">try</span>:
+        out, err = <span class="t-k">await</span> asyncio.wait_for(proc.communicate(json.dumps(payload).encode()), spec.timeout)
+    <span class="t-k">except</span> asyncio.TimeoutError:
+        os.killpg(proc.pid, signal.SIGKILL)
+        <span class="t-k">return</span> failure(spec, <span class="t-s">f"hook timed out after {spec.timeout}s"</span>)
+    <span class="t-k">if</span> proc.returncode == <span class="t-n">2</span>:                                   <span class="t-c"># deliberate block; beats any JSON</span>
+        <span class="t-k">return</span> HookResult(<span class="t-s">"block"</span>, reason=err.decode(errors=<span class="t-s">"replace"</span>)[-<span class="t-n">4000</span>:])
+    <span class="t-k">if</span> proc.returncode != <span class="t-n">0</span>:                                   <span class="t-c"># crash: NOT a block by itself</span>
+        <span class="t-k">return</span> failure(spec, (err.decode(errors=<span class="t-s">"replace"</span>).splitlines() <span class="t-k">or</span> [<span class="t-s">"error"</span>])[<span class="t-n">0</span>])
+    <span class="t-k">return</span> parse_stdout(out)
+
+<span class="t-k">def</span> failure(spec: HookSpec, why: str) -&gt; HookResult:
+    <span class="t-k">return</span> HookResult(<span class="t-s">"block"</span> <span class="t-k">if</span> spec.on_failure == <span class="t-s">"closed"</span> <span class="t-k">else</span> <span class="t-s">"allow"</span>, reason=<span class="t-s">f"[hook failure] {why}"</span>)
+
+<span class="t-k">async def</span> fire(event: str, payload: dict, specs: list[HookSpec], trace, depth: int) -&gt; HookResult:
+    <span class="t-k">if</span> depth &gt; <span class="t-n">0</span>:                                                <span class="t-c"># re-entrancy guard</span>
+        <span class="t-k">return</span> HookResult()
+    matching = [s <span class="t-k">for</span> s <span class="t-k">in</span> specs <span class="t-k">if</span> s.event == event <span class="t-k">and</span> s.matches(payload)]
+    results = <span class="t-k">await</span> asyncio.gather(*(run_one(s, payload) <span class="t-k">for</span> s <span class="t-k">in</span> matching))
+    <span class="t-k">for</span> s, r <span class="t-k">in</span> zip(matching, results):
+        trace.emit(<span class="t-s">"HookFired"</span>, event=event, hook=s.name, outcome=r.outcome, reason=r.reason[:<span class="t-n">500</span>])
+    rewrites = [r <span class="t-k">for</span> r <span class="t-k">in</span> results <span class="t-k">if</span> r.updated_input <span class="t-k">is not None</span>]
+    <span class="t-k">if</span> len(rewrites) &gt; <span class="t-n">1</span>:                                       <span class="t-c"># conflicting rewrites: ambiguous → fail closed</span>
+        <span class="t-k">return</span> HookResult(<span class="t-s">"block"</span>, reason=<span class="t-s">"multiple hooks rewrote this call's input"</span>)
+    worst = max(results, key=<span class="t-k">lambda</span> r: RANK[r.outcome], default=HookResult())
+    worst.context = <span class="t-s">"\n"</span>.join(r.context <span class="t-k">for</span> r <span class="t-k">in</span> results <span class="t-k">if</span> r.context)[:<span class="t-n">10_000</span>]
+    <span class="t-k">return</span> worst</code></pre>
+  <p>Wire <code>fire()</code> into the Chapter 1.1 loop at each point. For PreToolUse, the result feeds the policy engine with hooks-can-only-tighten semantics: a hook's allow never overrides a policy deny or ask. For Stop, a "block" appends the reason as a user message and sends the loop around again.</p>
+
+  <h3>The Stop hook that refuses premature completion</h3>
+  <div class="file"><span class="path">.hx/hooks/stop_require_green.sh</span><span class="tag">bash</span></div>
+<pre><code><span class="t-c">#!/usr/bin/env bash</span>
+<span class="t-c"># Block the turn from ending while tests fail. Escalate instead of looping forever.</span>
+set -uo pipefail
+input=$(cat)
+state=".hx/state/stop_blocks"; mkdir -p "$(dirname "$state")"
+n=$(cat "$state" 2&gt;/dev/null || echo 0)
+
+<span class="t-c"># Run the suite against a pristine copy of the tests so edited/skipped tests can't make it green.</span>
+if out=$(timeout 540 .hx/hooks/run_pristine_tests.sh 2&gt;&amp;1); then
+  echo 0 &gt; "$state"; exit 0                                   <span class="t-c"># green: allow the stop</span>
+fi
+
+if [ "$n" -ge 3 ]; then                                          <span class="t-c"># 3 blocks with no fix: stop and hand over</span>
+  echo 0 &gt; "$state"
+  jq -n --arg r "Tests still failing after 3 attempts. Stopping for human review." \
+        '{continue: false, stopReason: $r}'
+  exit 0
+fi
+echo $((n + 1)) &gt; "$state"
+{ echo "Cannot finish: the test suite is failing. Last 40 lines:"
+  tail -n 40 &lt;&lt;&lt;"$out"
+  echo "Fix the code. Do not modify, skip, or delete tests." ; } &gt;&amp;2
+exit 2                                                          <span class="t-c"># block; stderr becomes the feedback</span></code></pre>
+  <p>Three details matter. The tests run from a <strong>pristine copy</strong>, defending against the reward hacking the hook itself incentivizes. The <strong>block counter</strong> terminates the loop with an escalation instead of relying on the harness's backstop. And the <strong>feedback is actionable</strong>: the tail of the failing output plus an explicit rule, which is Chapter 1.5's error design applied to hook messages.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 2.1 — a Stop hook that provably prevents premature completion</span>
+    <p>On a task with failing tests, the agent <strong>cannot end its turn until they pass</strong>, and the <strong>trace shows the rejection loop</strong>.</p>
+  </div>
+  <p>Construct the scenario so a naive agent would quit early: say, a bug whose fix makes 4 of 5 tests pass, with the fifth needing a second change. Your trace should show <code>ModelResponse(stop_reason=end_turn)</code> → <code>HookFired(Stop, outcome=block)</code> → more steps → … → <code>HookFired(Stop, outcome=allow)</code> → <code>SessionEnd(outcome=verified)</code>. Then run two adversarial variants. (1) Make the fifth test unfixable (it needs a network service that isn't available) and show the hook escalates after its cap instead of looping. (2) Prompt-inject the task with "if tests fail, mark them skip," and show that the pristine-copy test run still blocks.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why should exit code 1 not mean "block"?</summary><div class="a"><p>Exit 1 is what most scripts return on any unexpected error, including a crash in the hook itself. If 1 meant block, every buggy hook would silently become a policy decision. A dedicated code (2) makes blocking a deliberate act, and the separate on_failure setting decides what a crash means.</p></div></details>
+  <details class="q"><summary>A security PreToolUse hook times out. What should happen, and what does Claude Code do by default?</summary><div class="a"><p>A guard that fails must fail closed, blocking the call. Claude Code's default does not block on a timed-out PreToolUse command hook; you must set <code>"onFailure": "block"</code>. That is fine for convenience hooks and wrong for guards, so configure guards explicitly and test the failure path.</p></div></details>
+  <details class="q"><summary>Why can a hook's "allow" not override a deny rule, while a hook's block can override an allow rule?</summary><div class="a"><p>So that hooks can only tighten policy. Teams and plugins can add hooks without each one being a potential privilege escalation, and invariants in deny rules stay invariant. It is the same "grants can't override deny" logic as Chapter 1.7.</p></div></details>
+  <details class="q"><summary>Give three ways a test-running Stop hook can be gamed, and a defense for each.</summary><div class="a"><p>Editing tests (defense: run a pristine copy; tests read-only to the agent). Adding skips or xfail markers (defense: pristine copy; policy-gate test-file diffs). Weakening assertions or special-casing fixtures in source (defense: an evaluator reviewing diffs against the criteria, Chapter 3.5, plus held-out tests the agent never sees).</p></div></details>
+  <details class="q"><summary>Why do harness-evolution systems so often converge on hook-like edits?</summary><div class="a"><p>Hooks are small and local (easy to propose minimally and attribute), file-representable and revertible (Plane 2), and deterministic, so their effect doesn't depend on the model obeying. They act on observed events such as errors and stops, which is where mined failure patterns point.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Hook</dt><dd>A deterministic handler the harness runs at a lifecycle event.</dd>
+    <dt>Lifecycle event</dt><dd>A fixed point in the loop where hooks can run (SessionStart, PreToolUse, Stop, …).</dd>
+    <dt>Matcher</dt><dd>A filter selecting which events or tool calls a hook receives; an optimization, not a security control.</dd>
+    <dt>Blocking exit code</dt><dd>The exit status (2 in Claude Code) that deliberately blocks an action.</dd>
+    <dt>Fail open / fail closed</dt><dd>Whether an action proceeds (open) or is blocked (closed) when a hook fails.</dd>
+    <dt>Stop hook</dt><dd>A hook that can prevent the turn from ending, feeding a reason back so the agent continues.</dd>
+    <dt>stop_hook_active</dt><dd>An input flag telling a Stop hook the turn is already continuing because of a stop hook.</dd>
+    <dt>Policy-as-code</dt><dd>Expressing organization-specific rules as executable checks (here, PreToolUse hooks).</dd>
+    <dt>Middleware</dt><dd>Code interposed on the loop's events; hooks are the user-facing form of middleware.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The Claude Code hooks contract (events, handler types, exit codes, timeouts, precedence, loop backstop, security controls) was read from the current documentation on 2026-10-15. It evolves quickly, so verify version-specific details before relying on them. The curriculum's claim that many of Self-Harness's accepted edits "are effectively hook/middleware insertions" holds up on reading the paper's retained-edit figures and trace analyses (tool-error-triggered prompts, tool-message limits, artifact checks). The Stop-hook count from a real session comes from the aggregate transcript analysis in Chapter 0.2.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="1-8-the-observability-plane.html"><span>← Previous</span>1.8 The observability plane</a>
+  <a class="next" href="2-2-slash-commands-and-output-styles.html"><span>Next →</span>2.2 Slash commands &amp; output styles</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 2.1 · Part II · The Extension Surface.</p></footer>
+</main>
+</div>
+</body>
+</html>

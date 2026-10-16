@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.5 The Tool Layer — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 1.5: the agent-computer interface — schema design as prompt engineering, tool granularity, edit formats, output truncation, error messages that enable self-correction, and stateful tools — with deep dives on SWE-agent, Toolformer, Anthropic's tool-writing guide and τ-bench.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 1.5</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>A new kind of user</span><i class="lv dot1"></i></a>
+    <a href="#anatomy"><span class="n">02</span><span>What a tool is</span><i class="lv dot1"></i></a>
+    <a href="#schema"><span class="n">03</span><span>Schema design is prompting</span><i class="lv dot2"></i></a>
+    <a href="#granularity"><span class="n">04</span><span>Granularity</span><i class="lv dot2"></i></a>
+    <a href="#edit"><span class="n">05</span><span>Edit formats</span><i class="lv dot2"></i></a>
+    <a href="#truncation"><span class="n">06</span><span>Output truncation</span><i class="lv dot2"></i></a>
+    <a href="#errors"><span class="n">07</span><span>Errors that teach</span><i class="lv dot2"></i></a>
+    <a href="#stateful"><span class="n">08</span><span>Stateful tools</span><i class="lv dot3"></i></a>
+    <a href="#industry"><span class="n">09</span><span>Industry practice</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">10</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">11</span><span>Paper deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">12</span><span>Lab 1.5: core/tools/</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="1-4-context-engineering-under-pressure.html"><b>← Previous</b>1.4 Context under pressure</a>
+    <a href="1-6-the-execution-environment.html"><b>Next →</b>1.6 The execution environment</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part I — The Core Runtime / Phase 3</div>
+  <span class="badge">Chapter 1.5 · Weeks 6–7</span>
+  <h1>The tool layer (ACI)</h1>
+  <p class="standfirst">Tools are how the model touches the world, and they are also text the model reads on every single call. This chapter argues that the agent-computer interface is the highest-leverage surface in the entire harness. It covers how to design tool schemas, how big each tool should be, why the edit format alone can swing scores tenfold, how to truncate without lying, and how to write error messages that turn dead ends into recoveries.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P3 · weeks 6–7</dd></div>
+    <div><dt>Lab output</dt><dd><code>core/tools/</code> + error-quality harness</dd></div>
+    <div><dt>Builds on</dt><dd>1.1 (loop), 1.2 (costs)</dd></div>
+    <div><dt>Reading time</dt><dd>~80 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>What a tool definition is and who reads it.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Schemas, granularity, truncation, error design.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Stateful edits, invariants, eval-driven tool design.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Learned tool use, code as action, action-space synthesis.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Models are a new kind of user <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Give an expert carpenter a dull saw and a bent tape measure and they will produce worse work than an apprentice with good tools. The same is true of models, and the effect is larger than most people expect. The SWE-agent paper put the idea in one sentence: language-model agents are "a new category of end users with their own needs and abilities," and they benefit from interfaces built for them, just as programmers benefit from IDEs.</p>
+  <p>Humans and models differ in ways that matter for interface design:</p>
+  <div class="tw"><table>
+    <thead><tr><th>A human at a terminal…</th><th>A model at a terminal…</th><th>So the ACI should…</th></tr></thead>
+    <tbody>
+      <tr><td>skims 5,000 lines of log output and ignores most of it</td><td>pays for, and attends to, every token</td><td>return concise, relevant output</td></tr>
+      <tr><td>remembers what the file looked like a minute ago</td><td>sees only what is in context now</td><td>show the result of an action right after it</td></tr>
+      <tr><td>notices a red squiggle under a syntax error</td><td>notices nothing unless told</td><td>check for errors and say so explicitly</td></tr>
+      <tr><td>reads <code>man grep</code> once and remembers it</td><td>re-reads the tool description every call</td><td>keep descriptions short, precise, and policy-bearing</td></tr>
+      <tr><td>asks a colleague when an error is cryptic</td><td>guesses</td><td>make errors self-explanatory and actionable</td></tr>
+    </tbody>
+  </table></div>
+  <p>SWE-agent's central empirical finding is that a purpose-built interface beat raw human tooling, a plain shell, by 64% relative with the same model and the same simple loop. Two years of practice since have reinforced the point. In 2026, a change to <em>only the edit tool's input format</em> moved one model from 6.7% to 68.3% on an editing benchmark (Section 05). No model upgrade of the period did that.</p>
+</section>
+
+<section id="anatomy" class="measure">
+  <h2><span class="hn">02</span>What a tool is, mechanically <span class="lvl l1">Foundations</span></h2>
+  <p>To the model, a tool is three things: a <strong>name</strong>, a <strong>description</strong>, and an <strong>input schema</strong> in JSON Schema. The harness sends all three with every request (Chapter 1.2: they are the first thing in the cached prefix), and the model emits a <code>tool_use</code> block with a name and arguments when it decides to act. To the harness, a tool is also an <strong>implementation</strong> plus an <strong>output contract</strong>: what it returns, how big, and in what format when it fails.</p>
+<pre class="solo"><code>{
+  <span class="t-s">"name"</span>: <span class="t-s">"edit_file"</span>,
+  <span class="t-s">"description"</span>: <span class="t-s">"Replace an exact string in a file you have already read in this session. old_string must match the file exactly, including whitespace, and must appear exactly once; include surrounding lines to make it unique, or set replace_all. Fails without changing anything if there is no match, more than one match, or the file changed since you read it. Use write_file only for new files."</span>,
+  <span class="t-s">"input_schema"</span>: {
+    <span class="t-s">"type"</span>: <span class="t-s">"object"</span>,
+    <span class="t-s">"properties"</span>: {
+      <span class="t-s">"path"</span>:        { <span class="t-s">"type"</span>: <span class="t-s">"string"</span>, <span class="t-s">"description"</span>: <span class="t-s">"Absolute path to the file."</span> },
+      <span class="t-s">"old_string"</span>:  { <span class="t-s">"type"</span>: <span class="t-s">"string"</span>, <span class="t-s">"description"</span>: <span class="t-s">"Exact text to replace (copy from read_file output, without line-number prefixes)."</span> },
+      <span class="t-s">"new_string"</span>:  { <span class="t-s">"type"</span>: <span class="t-s">"string"</span>, <span class="t-s">"description"</span>: <span class="t-s">"Replacement text."</span> },
+      <span class="t-s">"replace_all"</span>: { <span class="t-s">"type"</span>: <span class="t-s">"boolean"</span>, <span class="t-s">"default"</span>: <span class="t-k">false</span>, <span class="t-s">"description"</span>: <span class="t-s">"Replace every occurrence instead of requiring exactly one."</span> }
+    },
+    <span class="t-s">"required"</span>: [<span class="t-s">"path"</span>, <span class="t-s">"old_string"</span>, <span class="t-s">"new_string"</span>],
+    <span class="t-s">"additionalProperties"</span>: <span class="t-k">false</span>
+  }
+}</code></pre>
+  <p>Read that description again and notice what it carries besides semantics: a <em>precondition</em> (you must have read the file), a <em>usage rule</em> (include surrounding lines for uniqueness), the <em>failure behavior</em> (fails without changing anything), and a <em>pointer to the alternative</em> (use <code>write_file</code> for new files). Every sentence is there because a model once got it wrong.</p>
+</section>
+
+<section id="schema" class="measure">
+  <h2><span class="hn">03</span>Schema design is prompt engineering <span class="lvl l2">Working knowledge</span></h2>
+  <p>Because the model reads the name, description, parameter names, and enum values on every call, they <em>are</em> prompt. Four rules, each with a reason:</p>
+  <div class="cards">
+    <div class="card"><div class="k">1 · Name the intent</div><p><code>edit_file</code>, not <code>apply_patch_v2</code>. <code>search_contacts</code>, not <code>list_contacts</code>. Names are the model's first and strongest cue for tool selection. Use namespacing across services (<code>jira_search</code>, <code>asana_search</code>); Anthropic found prefix-versus-suffix naming affects results differently per model, so measure it.</p></div>
+    <div class="card"><div class="k">2 · Descriptions carry policy</div><p>Say when to prefer this tool, when not to, and what the common mistake is. Write as you would to a new hire, and make niche terms explicit. Anthropic reports that refinements to tool descriptions contributed to state-of-the-art SWE-bench results.</p></div>
+    <div class="card"><div class="k">3 · Constrain in the schema, not prose</div><p>Use <code>enum</code> for closed sets, <code>required</code> for must-haves, typed fields, and <code>additionalProperties: false</code>. A schema violation is <em>catchable</em> before execution; a prose rule violation is not. Prefer unambiguous parameter names: <code>user_id</code>, not <code>user</code>.</p></div>
+    <div class="card"><div class="k">4 · Fewer, better tools</div><p>Overlapping tools cause <em>selection thrash</em>: the model alternates between near-duplicates and misuses both. Anthropic's test: if a human engineer can't say which tool to use in a given situation, the agent can't either.</p></div>
+  </div>
+  <h3>Before and after</h3>
+  <div class="compare">
+    <div class="bad"><h4>Wrapped API endpoint</h4>
+<pre class="solo" style="margin-top:6px"><code>name: "get_items"
+description: "Gets items."
+params:
+  q: string
+  mode: string        <span class="t-c"># "a", "b", or "c"</span>
+  fmt: string</code></pre>
+    <p class="small">Vague name, no usage guidance, magic strings the schema doesn't constrain, cryptic parameter names.</p></div>
+    <div class="good"><h4>Designed for an agent</h4>
+<pre class="solo" style="margin-top:6px"><code>name: "search_orders"
+description: "Find a customer's orders by
+  status or date. Use this before any order
+  change; never guess order IDs."
+params:
+  customer_id: string (required)
+  status: enum [pending, shipped, delivered]
+  response_format: enum [concise, detailed]</code></pre>
+    <p class="small">Intent-named, policy-bearing, enums catch bad values, and the agent can choose output size.</p></div>
+  </div>
+  <p>That last parameter is worth adopting widely. Anthropic's tool-writing guide recommends a <code>response_format</code> enum so the agent can request <code>concise</code> output (human-readable names, no IDs) or <code>detailed</code> output (with the IDs needed for follow-up calls). In their Slack example, concise responses used about a third of the tokens: 72 versus 206.</p>
+</section>
+
+<section id="granularity" class="measure">
+  <h2><span class="hn">04</span>Granularity: one shell or a hundred tools? <span class="lvl l2">Working knowledge</span></h2>
+  <p>Granularity is the key design axis of a tool layer. At one extreme, a single <code>bash</code> tool can do anything. At the other, a specific tool exists for every operation.</p>
+  <figure>
+  <svg viewBox="0 0 720 230" role="img" aria-label="A spectrum from one general bash tool on the left to many specific tools on the right. Moving right increases observability, policy-gateability, cacheability of behavior and safety, but increases selection errors and schema bloat. The production sweet spot is a small core of specific high-frequency tools plus one heavily policed bash escape hatch.">
+    <defs><linearGradient id="gr" x1="0" x2="1"><stop offset="0" stop-color="var(--warn)"/><stop offset="1" stop-color="var(--accent)"/></linearGradient></defs>
+    <rect x="40" y="70" width="640" height="14" rx="7" fill="url(#gr)"/>
+    <g font-size="12" font-weight="700" text-anchor="middle">
+      <text x="40" y="58" fill="var(--warn)" text-anchor="start">one bash tool</text>
+      <text x="680" y="58" fill="var(--accent)" text-anchor="end">hundreds of specific tools</text>
+    </g>
+    <rect x="300" y="62" width="150" height="30" rx="8" fill="none" stroke="var(--pass)" stroke-width="3"/>
+    <text x="375" y="112" text-anchor="middle" font-size="12" font-weight="700" fill="var(--pass)">production sweet spot</text>
+    <text x="375" y="128" text-anchor="middle" font-size="11" fill="var(--ink-2)">read · edit · write · search · list + policed bash</text>
+    <g font-size="11.5" fill="var(--ink-2)">
+      <text x="40" y="160" font-weight="700" fill="var(--warn)">+ maximal flexibility</text>
+      <text x="40" y="178">− hard to observe ("what did that command do?")</text>
+      <text x="40" y="196">− hard to gate (needs shell parsing, Ch. 1.7)</text>
+      <text x="40" y="214">− output shape unpredictable</text>
+      <text x="400" y="160" font-weight="700" fill="var(--accent)">+ structured args: easy to gate and log</text>
+      <text x="400" y="178">+ predictable, truncation-aware output</text>
+      <text x="400" y="196">− selection errors, overlapping tools</text>
+      <text x="400" y="214">− schema bloat: standing context tax</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 1.</b> The granularity trade-off. Specific tools are safer, more observable, and easier to policy-gate; a general shell is maximally capable. Production harnesses converge on a small set of specific tools for the high-frequency operations plus one general escape hatch that the policy engine polices heavily.</figcaption>
+  </figure>
+  <p>Why do specific tools win for frequent operations? Consider gating. A policy rule for <code>edit_file(path=…)</code> is one line: deny paths outside the workspace. The same rule for <code>bash("sed -i … $(find …)")</code> requires parsing shell syntax, which Chapter 1.7 shows is a minefield. Consider truncation: <code>read_file</code> knows it is returning lines of a file and can number them and paginate, while <code>bash("cat …")</code> returns an undifferentiated blob. Consider attribution: a trace that says "read_file ×40" tells you something about agent behavior; "bash ×40" tells you nothing.</p>
+  <p>Why keep the escape hatch? Because the long tail of operations (running tests, installing a dependency, invoking a project-specific script) is unbounded, and building a tool for each would explode the schema. Minimal harnesses like mini-SWE-agent show that bash alone can go a long way. The production answer is the hybrid: specific tools where frequency and risk justify them, bash for the rest, and the policy engine watching bash closely.</p>
+</section>
+
+<section id="edit" class="measure">
+  <h2><span class="hn">05</span>Edit formats: the hidden lever <span class="lvl l2">Working knowledge</span></h2>
+  <p>The single most consequential tool in a coding harness is the one that changes files, and there are several fundamentally different ways to design it. Each format asks the model to do something different, and models are not equally good at each.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Format</th><th>The model must…</th><th>Typical failure</th><th>Used by</th></tr></thead>
+    <tbody>
+      <tr><td><b>Whole-file rewrite</b></td><td>Reproduce the entire file with changes</td><td>Token-expensive; silently drops or alters unrelated lines in long files</td><td>Small files; Aider's "whole" format</td></tr>
+      <tr><td><b>Unified diff / patch</b></td><td>Write hunks with correct headers and context lines</td><td>Malformed hunks; line counts wrong; models not trained on the format fail often</td><td>Codex's <code>apply_patch</code>; Aider's udiff</td></tr>
+      <tr><td><b>Exact string replace</b></td><td>Reproduce the old text character for character, uniquely</td><td>"String not found" from whitespace or indentation differences; ambiguous matches</td><td>Claude Code (<code>str_replace</code>-style Edit); most harnesses</td></tr>
+      <tr><td><b>Line-range replace</b></td><td>Cite line numbers from the last view</td><td>Stale line numbers after earlier edits</td><td>SWE-agent's <code>edit start:end</code> (with a linter guard)</td></tr>
+      <tr><td><b>Hash-anchored lines</b></td><td>Cite short per-line content hashes from the last read</td><td>Stale hashes, detected and rejected rather than corrupting</td><td>"Hashline" (2026, experimental)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Anthropic's 2024 advice still applies: prefer formats close to text the model has seen naturally, and avoid formats that require counting lines (diff headers) or heavy escaping (code inside JSON strings). The 2026 "hashline" experiment by Can Bölük made the stakes concrete. Sixteen models were run three times each on 180 mechanical bug-fix tasks with three different edit tools, everything else held fixed. Replacing patch-style editing with hash-anchored lines improved 14 of 16 models, by about 15 points on average; Grok Code Fast 1 went from <strong>6.7% to 68.3%</strong>, and some models used far fewer output tokens because they stopped burning turns on failed edits. Patch formats failed often on models not trained on them, with reported patch failure rates near 50% for two models.</p>
+  <div class="note warn"><span class="h">Read the edit-format results carefully</span><p>The benchmark was run by the vendor of the winning format, on synthetic mutations of React files, so treat the specific numbers as one data point. The author notes the robust part of the finding: <strong>no single edit format dominates across models.</strong> Cursor has reported that full-file rewrites beat diffs for files under about 400 lines. This is the course's third law in miniature: the best interface is model-specific. Design your edit tool behind an interface and measure the format per model you deploy.</p></div>
+</section>
+
+<section id="truncation" class="measure">
+  <h2><span class="hn">06</span>Output truncation: useful, honest, recoverable <span class="lvl l2">Working knowledge</span></h2>
+  <p>Tool outputs must be capped. A test log can be megabytes, and Chapter 1.2's context tax means every token returned is paid for on every later call. But truncation is where many harnesses quietly lie to their models. The rules:</p>
+  <ol>
+    <li><strong>Head + tail beats head.</strong> For logs and test output, the start (the command, the setup) and the end (the summary, the final error) are usually the valuable parts. Keep both and drop the middle.</li>
+    <li><strong>Line numbers must survive truncation.</strong> If the model will cite lines in an edit, the numbers it sees must be the file's real numbers, not positions within the truncated view.</li>
+    <li><strong>Always say that truncation happened, and how to get more.</strong> Name the omitted range and the parameter that fetches it (offset/limit, a narrower query).</li>
+    <li><strong>Never truncate silently.</strong> A model shown half a file without a marker reasons about it as the whole file. It will "fix" a function by duplicating one that exists below the cut.</li>
+  </ol>
+<pre class="solo"><code>    1	import json
+    2	from pathlib import Path
+  …
+  118	def load(path):
+  119	    data = json.loads(Path(path).read_text())
+<span class="t-k">[… lines 120–1,840 omitted (1,721 lines, ~19,400 tokens). Use read_file(path, offset=120, limit=400) to view more, or grep to locate a symbol. …]</span>
+ 1841	if __name__ == "__main__":
+ 1842	    main()</code></pre>
+  <p>Production harnesses do exactly this. In the Claude Code session used to prepare this book, reading a long curriculum file returned an explicit partial-view notice, giving the line range shown, the file's total length and token size, the cap, and the exact offset to continue from. A command whose output was too large was saved to a file, with a pointer returned instead: Chapter 1.4's externalize-and-pointer, applied at the tool layer. Anthropic's tool guide notes that Claude Code limits tool responses to 25,000 tokens by default.</p>
+  <p>Search tools need their own discipline. SWE-agent's search commands returned at most 50 results; above that they returned <em>nothing</em> but a request to narrow the query. That is a deliberate choice, because an agent shown 3,000 grep hits will scroll through them exhaustively. SWE-agent's "iterative search" ablation, which showed results one at a time, did exactly that and scored <em>below</em> having no search tool at all.</p>
+</section>
+
+<section id="errors" class="measure">
+  <h2><span class="hn">07</span>Error feedback that enables self-correction <span class="lvl l2">Working knowledge</span></h2>
+  <p>This is, in the curriculum's words, the single most under-appreciated topic in the course. A tool error is not a dead end. It is an <em>observation</em>, and the model's next step depends entirely on what the observation contains. Compare:</p>
+  <div class="compare">
+    <div class="bad"><h4>Naive</h4><pre class="solo" style="margin-top:6px"><code>Error: file not found</code></pre></div>
+    <div class="good"><h4>Enriched</h4><pre class="solo" style="margin-top:6px"><code>Error: '/src/utils.py' not found.
+Nearest matches in /src: 'util.py',
+'utils/__init__.py'.
+Use list_dir('/src') to inspect.</code></pre></div>
+  </div>
+  <p>The first leaves the model guessing, and models guess by retrying variations, which wastes turns. The second turns a dead turn into a recovery. A good error has four parts:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Part</th><th>Question it answers</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><b>What failed</b></td><td>Which operation, on what?</td><td>"edit_file on <code>src/app.py</code> made no change."</td></tr>
+      <tr><td><b>Why</b></td><td>What rule or condition was violated?</td><td>"old_string matched 3 locations (lines 40, 112, 207)."</td></tr>
+      <tr><td><b>The exact state</b></td><td>What does the world look like now?</td><td>"The file is unchanged. Line 40: <code>    return None</code>"</td></tr>
+      <tr><td><b>The next action</b></td><td>What should the model do instead?</td><td>"Include 2–3 surrounding lines to make the match unique, or set replace_all=true."</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Measure recovery, not errors</h3>
+  <p>The curriculum's metric is <strong>error-recovery rate</strong>: the fraction of tool errors followed by success within two turns. Error <em>rate</em> is the wrong target. A harness with strict, informative tools may produce more errors (it rejects ambiguous edits instead of guessing) and far more recoveries. SWE-agent's data shows why recovery decays: across all edit attempts, 90.5% eventually succeeded, but after one failed edit the chance dropped to 57.2%. Each failure makes the next more likely, so the first error message is your best chance.</p>
+  <p>Two other results from Chapter 0.1 point the same way. Harness-Bench found that "tool errors not followed by effective recovery" were present in 24.6% of failed trajectories, the second most common failure symptom. The Effective Feedback Compute paper showed that improving feedback <em>quality</em> alone, at equal raw cost and equal tool calls, raised success from 0.27 to 0.90 in a controlled setting. Better error messages are the cheapest feedback-quality improvement there is.</p>
+</section>
+
+<section id="stateful" class="measure">
+  <h2><span class="hn">08</span>Stateful tools need a consistency model <span class="lvl l3">Production depth</span></h2>
+  <p>Some tools are pure functions of their arguments. Many useful ones are not: an edit depends on what the file contains now, a paginated search depends on a cursor, an interactive process holds a session. Stateful tools need explicit invariants:</p>
+  <ul>
+    <li><strong>Read-before-edit.</strong> <code>edit_file</code> refuses to modify a file the agent has not read in this session. That prevents blind overwrites based on a hallucinated idea of the file's contents.</li>
+    <li><strong>Stale-read detection.</strong> Record a content hash (or mtime) when the file is read; refuse the edit if the file has changed since, whether a formatter hook rewrote it, the user edited it, or a parallel agent touched it. Tell the model to re-read. Hash-anchored edit formats build this check into every line.</li>
+    <li><strong>Exact match with uniqueness.</strong> Zero matches is an error that names the nearest candidate, flagging a likely whitespace difference. More than one match is an error listing the locations. Never pick one.</li>
+    <li><strong>Atomicity.</strong> An edit either applies fully or not at all: write to a temporary file and rename it into place. A half-applied multi-part edit is the worst state, because the model cannot see which half landed.</li>
+    <li><strong>A "did anything change?" signal.</strong> Return whether the operation changed state, such as the diff size or a new content hash. The loop's no-progress detector (Chapter 1.1) uses it to spot oscillating edits that keep returning the file to an earlier state.</li>
+    <li><strong>Show the result.</strong> After an edit, return the edited region with line numbers. SWE-agent's file viewer did this automatically, and it spares the model a follow-up read to check its own work.</li>
+  </ul>
+  <p>Interactive processes (a REPL, a debugger, a dev server) are a stateful tool too: give them session IDs, idle timeouts, and an explicit <code>close</code>. Otherwise they leak like the orphaned processes in Chapter 1.1.</p>
+</section>
+
+<section id="industry" class="measure">
+  <h2><span class="hn">09</span>Industry practice <span class="lvl l3">Production depth</span></h2>
+  <h3>The invariants real tool layers enforce</h3>
+  <p>Production coding harnesses converge on a recognizable set: a read-before-edit invariant; exact-match edits with a uniqueness requirement (ambiguous match → error, not a guess); edits that fail loudly rather than partially applying; output caps tuned per tool (larger for reads, smaller for search hits); line-numbered reads with offset and limit; and a "changed or not" signal for the loop. Claude Code's Read and Edit tools are a widely used instance: reads come back with line-number prefixes, edits require a prior read, and an edit whose target text appears more than once must either include more context or explicitly replace all occurrences.</p>
+  <h3>Tool design as an eval-driven loop</h3>
+  <p>Anthropic's guide describes tool development as an empirical process, not a writing exercise. (1) <strong>Prototype</strong> the tools quickly, for example as a local MCP server. (2) <strong>Evaluate</strong> on realistic multi-step tasks with verifiable outcomes, tracking accuracy, tool calls, tokens, runtime, and tool errors. (3) <strong>Analyze transcripts</strong>, including with an agent's help: redundant calls suggest missing pagination or filtering; frequent invalid-parameter errors suggest unclear descriptions. Iterate, and keep a held-out task set so the tools are not overfitted to the training tasks. One of their examples: a search tool caused the model to needlessly append the current year to queries, which was fixed by editing the description. Your lab adopts the same loop for error messages.</p>
+  <h3>Reliability is a separate axis</h3>
+  <p>τ-bench (deep dive below) showed that tool-using agents that succeed <em>sometimes</em> are not reliable: when the same task is run eight times, the chance that all eight succeed collapses far below the single-run success rate. A good tool layer reduces variance by removing ways to go wrong, through constrained schemas, policy checks implemented in the API rather than in prose, and unambiguous errors, rather than by hoping the model is careful.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">10</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <h3>From learned tool use to trained tool use</h3>
+  <p>Toolformer (2023) showed a model could teach itself <em>when</em> to call a tool by keeping only calls that made its predictions better. Today's frontier models are post-trained with reinforcement learning to use tools in agentic loops, often inside their makers' harnesses, which is why a model can be measurably better with the tool formats it was trained on (Chapter 0.1's first-party harness effect; Part V's train–deploy mismatch). The engineering corollary: a harness's tool definitions are part of the model's training distribution or they are not, and that shows up in scores.</p>
+  <h3>Code as action</h3>
+  <p>An alternative to many JSON tools is letting the model write code that calls functions: OpenHands' CodeAct, Anthropic's "code execution with MCP" (Chapter 2.6). Code composes naturally (loops, filtering, chaining results) and keeps intermediate data out of the context window. The cost is that code is harder to gate than structured calls, which pushes more of the safety burden onto the sandbox (1.6).</p>
+  <h3>Moving constraints from judgment into code</h3>
+  <p>AutoHarness (Chapter 4.4) synthesized code that makes illegal actions impossible, and a smaller model with that harness beat a larger one without it. The general lesson for tool design: <strong>every constraint you can enforce in the tool is one the model no longer has to remember.</strong> A schema enum, a precondition check, or an API-level policy check is worth more than a paragraph of instructions. HarnessBridge (Chapter 4.6) pushes this further by <em>learning</em> an "action projection" that converts proposed actions into executable transitions or grounded rejections.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">11</span>Paper deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-swe">
+    <div class="ph">
+      <div class="kind">Required reading, twice · the ACI paper <span class="verified">verified on arXiv</span></div>
+      <h3>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</h3>
+      <div class="by">John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan, Ofir Press · NeurIPS 2024 · <a href="https://arxiv.org/abs/2405.15793">arXiv:2405.15793</a> · <a href="https://swe-agent.com">swe-agent.com</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> holding the model and the loop fixed, a carefully designed agent-computer interface (compact search, a windowed file viewer, an edit command with a linter guard, and history compression) raised GPT-4 Turbo's SWE-bench resolution far above a plain shell, and ablations show which interface choices matter.</div>
+      <h4>The four design principles</h4>
+      <ol>
+        <li><strong>Actions should be simple and easy to understand.</strong> A few options and concise documentation, not dozens of bash flags.</li>
+        <li><strong>Actions should be compact and efficient.</strong> Consolidate important operations, such as a multi-line edit, into one action instead of a chain.</li>
+        <li><strong>Environment feedback should be informative but concise.</strong> For example, show the updated file after an edit.</li>
+        <li><strong>Guardrails mitigate error propagation and hasten recovery.</strong> For example, a syntax check that rejects broken edits.</li>
+      </ol>
+      <h4>The interface</h4>
+      <ul>
+        <li><strong>Search and navigation:</strong> <code>find_file</code>, <code>search_file</code>, <code>search_dir</code>, returning summarized results capped at 50; above that, a request to refine the query.</li>
+        <li><strong>File viewer:</strong> <code>open</code> shows a window of at most 100 lines with the full path, total line count, lines omitted above and below, and line numbers; <code>scroll_up</code>, <code>scroll_down</code>, and <code>goto</code> move it.</li>
+        <li><strong>File editor:</strong> <code>edit start:end</code> plus replacement text; after an edit, the viewer automatically shows the new content. A linter runs on every edit, and invalid edits are <em>discarded</em> with the error shown and a request to try again.</li>
+        <li><strong>Context management:</strong> malformed responses get a format error and a retry, after which old error messages are removed; observations older than the last five are collapsed to one line each; a command with no output says so explicitly ("Your command ran successfully and did not produce any output").</li>
+      </ul>
+      <h4>Key results and ablations</h4>
+      <ul>
+        <li>12.47% of the full SWE-bench test set (286/2,294) and 18.0% of SWE-bench Lite with GPT-4 Turbo, at the time state of the art, with a 64% relative improvement over the same model with only a shell. 87.7% pass@1 on HumanEvalFix.</li>
+        <li><strong>No edit tool</strong> (sed or redirection only): 18.0% → 10.3% on Lite. <strong>Edit without the linter guard</strong>: 15.0%. <strong>File viewer window</strong> of 30 lines: 14.3%; the whole file: 12.7%. Too little and too much context both hurt.</li>
+        <li><strong>Iterative search</strong> (one result at a time, like an IDE): 12.0%, <em>worse than no search tool</em> (15.7%), because agents exhaustively paged through every match.</li>
+        <li><strong>Behavior:</strong> trajectories start with reproduction or localization, then settle into edit-then-run loops. 51.7% of trajectories had at least one failed edit; recovery probability fell from 90.5% overall to 57.2% after a first failure.</li>
+      </ul>
+      <h4>What to take away</h4>
+      <p>Every rule in this chapter has an ablation in this paper behind it. Note especially the counter-intuitive results: a human-style iterative search hurt, and showing the whole file hurt. Interfaces should be designed for <em>model</em> users and validated by measurement, not by analogy to human tools.</p>
+      <h4>Where to be skeptical</h4>
+      <p>It is a 2024 interface for 2024 models. Stronger models now do well with simpler interfaces, as mini-SWE-agent shows with bash only, and some of SWE-agent's specific choices (100-line windows) have been superseded by line-numbered reads with offsets. The <em>principles</em> and the ablation method are what endure.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-toolformer">
+    <div class="ph">
+      <div class="kind">Foundational · tool use as learned behavior <span class="verified">verified on arXiv</span></div>
+      <h3>Toolformer: Language Models Can Teach Themselves to Use Tools</h3>
+      <div class="by">Timo Schick, Jane Dwivedi-Yu, Roberto Dessì, Roberta Raileanu, Maria Lomeli, Luke Zettlemoyer, Nicola Cancedda, Thomas Scialom · NeurIPS 2023 · <a href="https://arxiv.org/abs/2302.04761">arXiv:2302.04761</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a model can learn when and how to call APIs (calculator, Q&amp;A, search, translation, calendar) in a self-supervised way, by inserting candidate calls into ordinary text and keeping only those whose results make the following tokens easier to predict.</div>
+      <h4>Method</h4>
+      <ol>
+        <li><strong>Sample</strong>: with a few demonstrations per API, prompt the model (GPT-J, 6.7B) to propose API calls at positions in plain text where it assigns high probability to starting a call.</li>
+        <li><strong>Execute</strong> the candidate calls and get results.</li>
+        <li><strong>Filter</strong>: keep a call only if including the call <em>and its result</em> reduces the language-modeling loss on the following tokens by at least a threshold, compared to no call or a call with no result. Usefulness is defined by the model's own predictive benefit, not by human labels.</li>
+        <li><strong>Fine-tune</strong> on the text augmented with surviving calls. The data is the pretraining distribution itself, so general ability is preserved; perplexity without API calls did not suffer.</li>
+      </ol>
+      <h4>Results</h4>
+      <p>The 6.7B Toolformer substantially beat same-size baselines on factual (LAMA subsets: +11.7, +5.2, +18.6 points), math, QA, multilingual, and temporal tasks, and was often competitive with the 175B GPT-3. Tool-use ability <strong>emerged only at around 775M parameters</strong>: smaller GPT-2 models gained nothing from tools, except the easy-to-use search API.</p>
+      <h4>Why it is in a tool-layer chapter</h4>
+      <p>It establishes that tool use is a <em>learned behavior</em> shaped by training data, which has two consequences for harness engineers. First, models will be better at tool formats and call patterns resembling their training, so interface design interacts with training (Part V). Second, its filtering criterion, keep a call only if it helps prediction, is an early, principled answer to a question every harness still faces: <em>was this tool call worth its tokens?</em></p>
+      <h4>Where to be skeptical</h4>
+      <p>The authors list the limits themselves: no chaining (one tool's output cannot feed another), no interactive tool use, and no accounting for the cost of calls. Agentic tool use is exactly those three things, so Toolformer is an intellectual ancestor, not a template. Modern agents learn tool use via RL in multi-turn environments.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tools-guide">
+    <div class="ph">
+      <div class="kind">Engineering guide · Anthropic <span class="verified">verified</span></div>
+      <h3>Writing Effective Tools for Agents — with Agents</h3>
+      <div class="by">Ken Aizawa et al. · Anthropic Engineering, September 11, 2025 · <a href="https://www.anthropic.com/engineering/writing-tools-for-agents">anthropic.com/engineering/writing-tools-for-agents</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> tools are "a contract between deterministic systems and non-deterministic agents," so design them for agents, measure them with realistic evals, and use agents themselves to analyze transcripts and improve the tools.</div>
+      <h4>The principles, condensed</h4>
+      <ul>
+        <li><strong>Choose tools deliberately:</strong> don't wrap every API endpoint. Build a few tools for high-impact workflows, and consolidate multi-step operations: <code>schedule_event</code> finds availability <em>and</em> books; <code>get_customer_context</code> compiles what you'd otherwise fetch in five calls.</li>
+        <li><strong>Namespace</strong> by service and resource to make boundaries clear, and measure prefix versus suffix naming per model.</li>
+        <li><strong>Return meaningful context:</strong> resolve UUIDs to human-readable names, which "significantly improves Claude's precision in retrieval tasks." Offer a <code>response_format</code> choice.</li>
+        <li><strong>Token efficiency:</strong> pagination, range selection, filtering, truncation with sensible defaults; Claude Code caps tool responses at 25,000 tokens by default. When truncating or rejecting, steer the agent toward a better strategy instead of returning an opaque error.</li>
+        <li><strong>Prompt-engineer descriptions:</strong> write as for a new hire; unambiguous parameter names such as <code>user_id</code>. Small refinements to descriptions produced measurable gains, including on SWE-bench Verified.</li>
+      </ul>
+      <h4>What to take away</h4>
+      <p>The process is the contribution: prototype → evaluate on verifiable tasks → read transcripts (with an agent's help) → refine → check against a held-out set. That is the scientific loop of Chapter 3.6 applied to one component, and the manual ancestor of automated harness evolution in Part IV.</p>
+      <h4>Where to be skeptical</h4>
+      <p>It reports few numbers, and its examples are mostly Anthropic's own products. The advice is excellent, but your lab should reproduce at least one claim, such as concise versus detailed responses, on your own tasks before treating it as law.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tau">
+    <div class="ph">
+      <div class="kind">Benchmark · reliability under policy <span class="verified">verified on arXiv</span></div>
+      <h3>τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains</h3>
+      <div class="by">Shunyu Yao, Noah Shinn, Pedram Razavi, Karthik Narasimhan (Sierra) · 2024 · <a href="https://arxiv.org/abs/2406.12045">arXiv:2406.12045</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a benchmark where agents use domain APIs while talking to a simulated user and following a written policy, graded by comparing the final database state to a goal state, which shows that agents fail often and, worse, inconsistently.</div>
+      <h4>Design</h4>
+      <ul>
+        <li>Two customer-service domains. <strong>τ-retail</strong>: 500 users, 50 products, 1,000 orders, 15 API tools (7 write), 115 tasks. <strong>τ-airline</strong>: 500 users, 300 flights, 2,000 reservations, 13 tools (6 write), 50 tasks, with a more complex policy.</li>
+        <li>A <strong>simulated user</strong>, an LM given a hidden instruction, reveals information gradually, as real users do.</li>
+        <li>A <strong>policy document</strong> the agent must follow. Some rules are enforced in the API (an invalid payment ID errors); others exist only as text, such as "exchanges are allowed only once per order."</li>
+        <li><strong>Grading by end state</strong>: the reward is 1 only if the final database exactly matches the annotated goal state <em>and</em> required information was conveyed. Conversations can vary freely as long as the outcome is right.</li>
+      </ul>
+      <h4>The metric: pass^k</h4>
+      <p>pass@k asks whether <em>at least one</em> of k tries succeeded, which is right when you can verify and pick. <strong>pass^k</strong> asks whether <em>all k</em> tries succeeded, which is right when every run is a real customer. With c successes in n trials per task, pass^k = E<sub>task</sub>[C(c,k) / C(n,k)]. At the time, GPT-4o with function calling scored about 61% pass^1 on retail and 35% on airline, and pass^8 on retail fell to about 25%.</p>
+      <h4>Failure analysis</h4>
+      <p>Agents struggled with complex reasoning over database contents, with following ad-hoc policies (one trajectory performs an exchange while ignoring the one-exchange-per-order rule), and with compound requests, often resolving only part of what the user asked.</p>
+      <h4>What to take away for the tool layer</h4>
+      <ul>
+        <li><strong>Rules in the API beat rules in the prompt.</strong> τ-bench's design shows both kinds side by side, and the textual ones are where agents fail. Chapter 1.7 generalizes this into the policy engine.</li>
+        <li><strong>Report pass^k for production-facing agents.</strong> A tool change that raises pass@1 but lowers pass^4 makes the agent less dependable. Chapter 3.6 adopts the metric.</li>
+        <li><strong>Grade on state, not on transcripts.</strong> Verifying the final database is objective and robust to conversational variation, the same principle as Terminal-Bench's container-state tests (1.6, 3.5).</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>A simulated user is not a real one: it can be inconsistent in unrealistic ways, and some failures are the simulator's fault. The domains are simplified. Later versions (τ²-bench and others) address some of this. Absolute scores have since risen a lot, while the reliability gap the paper exposed remains the important lesson.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">12</span>Lab 1.5 — <code>core/tools/</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement six tools: <code>read_file</code> (offset/limit, line numbers), <code>edit_file</code> (exact match, uniqueness, read precondition), <code>write_file</code>, <code>list_dir</code>, <code>grep</code>, and <code>bash</code>. Then build two instruments: a <strong>schema linter</strong> that enforces your description conventions, and an <strong>error-message quality harness</strong> that measures recovery. The deliverable is the recovery-rate delta between naive and enriched errors. Expect it to be large; that number is your best argument for ACI investment.</p>
+
+  <h3>File state and reads</h3>
+<pre class="solo"><code><span class="t-k">@dataclass</span>
+<span class="t-k">class</span> FileState:                                  <span class="t-c"># per-session registry: what the agent has seen</span>
+    seen: dict[Path, str] = field(default_factory=dict)       <span class="t-c"># path → sha256 at last read</span>
+
+MAX_LINES, MAX_CHARS = <span class="t-n">2000</span>, <span class="t-n">60_000</span>
+
+<span class="t-k">def</span> read_file(st: FileState, path: str, offset: int = <span class="t-n">1</span>, limit: int = MAX_LINES) -&gt; ToolOutput:
+    p = resolve_in_workspace(path)                 <span class="t-c"># Chapter 1.6: symlink-safe scoping</span>
+    <span class="t-k">if</span> <span class="t-k">not</span> p.exists():
+        <span class="t-k">return</span> err(<span class="t-s">f"'{path}' not found."</span>, nearest_paths(p), <span class="t-s">f"Use list_dir('{p.parent}') to inspect."</span>)
+    <span class="t-k">if</span> p.is_dir():
+        <span class="t-k">return</span> err(<span class="t-s">f"'{path}' is a directory, not a file."</span>, <span class="t-k">None</span>, <span class="t-s">f"Use list_dir('{path}')."</span>)
+    text = p.read_text(errors=<span class="t-s">"replace"</span>)
+    st.seen[p] = sha256(text)
+    lines = text.splitlines()
+    window = lines[offset - <span class="t-n">1</span>: offset - <span class="t-n">1</span> + limit]
+    body = <span class="t-s">"\n"</span>.join(<span class="t-s">f"{i:&gt;6}\t{l}"</span> <span class="t-k">for</span> i, l <span class="t-k">in</span> enumerate(window, start=offset))   <span class="t-c"># real line numbers</span>
+    notes = []
+    end = offset - <span class="t-n">1</span> + len(window)
+    <span class="t-k">if</span> offset &gt; <span class="t-n">1</span> <span class="t-k">or</span> end &lt; len(lines):
+        notes.append(<span class="t-s">f"[showing lines {offset}–{end} of {len(lines)}. "</span>
+                     <span class="t-s">f"Use read_file('{path}', offset={end + 1}) for more.]"</span>)
+    <span class="t-k">return</span> ok(truncate_head_tail(body, MAX_CHARS) + (<span class="t-s">"\n"</span> + <span class="t-s">"\n"</span>.join(notes) <span class="t-k">if</span> notes <span class="t-k">else</span> <span class="t-s">""</span>))
+
+<span class="t-k">def</span> truncate_head_tail(text: str, max_chars: int, head_frac: float = <span class="t-n">0.6</span>) -&gt; str:
+    <span class="t-k">if</span> len(text) &lt;= max_chars:
+        <span class="t-k">return</span> text
+    head, tail = text[: int(max_chars * head_frac)], text[-int(max_chars * (<span class="t-n">1</span> - head_frac)):]
+    head, tail = head[: head.rfind(<span class="t-s">"\n"</span>)], tail[tail.find(<span class="t-s">"\n"</span>) + <span class="t-n">1</span>:]          <span class="t-c"># cut on line boundaries</span>
+    omitted = text.count(<span class="t-s">"\n"</span>) - head.count(<span class="t-s">"\n"</span>) - tail.count(<span class="t-s">"\n"</span>)
+    <span class="t-k">return</span> <span class="t-s">f"{head}\n[… {omitted} lines omitted from the middle; narrow your request to see them …]\n{tail}"</span></code></pre>
+
+  <h3>Edits that fail loudly and helpfully</h3>
+<pre class="solo"><code><span class="t-k">def</span> edit_file(st: FileState, path: str, old_string: str, new_string: str, replace_all: bool = <span class="t-k">False</span>) -&gt; ToolOutput:
+    p = resolve_in_workspace(path)
+    <span class="t-k">if</span> p <span class="t-k">not in</span> st.seen:
+        <span class="t-k">return</span> err(<span class="t-s">f"You have not read '{path}' in this session."</span>, <span class="t-k">None</span>, <span class="t-s">f"Call read_file('{path}') first."</span>)
+    text = p.read_text()
+    <span class="t-k">if</span> sha256(text) != st.seen[p]:
+        <span class="t-k">return</span> err(<span class="t-s">f"'{path}' changed since you last read it (another process or hook modified it)."</span>,
+                   <span class="t-k">None</span>, <span class="t-s">f"Re-read it with read_file('{path}') before editing."</span>)
+    n = text.count(old_string)
+    <span class="t-k">if</span> n == <span class="t-n">0</span>:
+        hint = whitespace_insensitive_match(text, old_string)          <span class="t-c"># the most common cause</span>
+        why = (<span class="t-s">f"A match exists at line {hint.line} if whitespace is ignored; your indentation or "</span>
+               <span class="t-s">f"line endings differ."</span> <span class="t-k">if</span> hint <span class="t-k">else</span> <span class="t-s">f"Closest line: {closest_line(text, old_string)!r}."</span>)
+        <span class="t-k">return</span> err(<span class="t-s">f"old_string not found in '{path}'. The file is unchanged."</span>, why,
+                   <span class="t-s">"Copy the exact text from read_file output (without the line-number prefix)."</span>)
+    <span class="t-k">if</span> n &gt; <span class="t-n">1</span> <span class="t-k">and not</span> replace_all:
+        lines = match_line_numbers(text, old_string)
+        <span class="t-k">return</span> err(<span class="t-s">f"old_string matches {n} locations in '{path}' (lines {lines}). The file is unchanged."</span>, <span class="t-k">None</span>,
+                   <span class="t-s">"Include 2–3 surrounding lines to make it unique, or pass replace_all=true."</span>)
+    new_text = text.replace(old_string, new_string) <span class="t-k">if</span> replace_all <span class="t-k">else</span> text.replace(old_string, new_string, <span class="t-n">1</span>)
+    atomic_write(p, new_text)                                        <span class="t-c"># temp file + os.replace: all or nothing</span>
+    st.seen[p] = sha256(new_text)
+    <span class="t-k">return</span> ok(<span class="t-s">f"Edited '{path}' ({n if replace_all else 1} replacement). Updated region:\n"</span>
+              + excerpt_with_line_numbers(new_text, new_string, context=<span class="t-n">3</span>),
+              changed=new_text != text)                              <span class="t-c"># feeds the no-progress detector</span></code></pre>
+  <p>The <code>err()</code> helper has the four-part shape from Section 07: a message stating what failed, an optional "why," and a "next action." The <code>changed</code> flag on success is for the loop. An edit that replaces a string with itself "succeeds" but changes nothing, and the loop should know.</p>
+
+  <h3>The schema linter</h3>
+<pre class="solo"><code>RULES = [
+    (<span class="t-s">"name is snake_case"</span>,                <span class="t-k">lambda</span> t: re.fullmatch(<span class="t-s">r"[a-z][a-z0-9]*(_[a-z0-9]+)*"</span>, t[<span class="t-s">"name"</span>])),
+    (<span class="t-s">"name is not versioned/impl-named"</span>,  <span class="t-k">lambda</span> t: <span class="t-k">not</span> re.search(<span class="t-s">r"(_v\d+|_impl|_helper|_util)$"</span>, t[<span class="t-s">"name"</span>])),
+    (<span class="t-s">"description 40–600 chars"</span>,          <span class="t-k">lambda</span> t: <span class="t-n">40</span> &lt;= len(t[<span class="t-s">"description"</span>]) &lt;= <span class="t-n">600</span>),
+    (<span class="t-s">"description states when to use"</span>,    <span class="t-k">lambda</span> t: re.search(<span class="t-s">r"\b(use (this )?(when|for|to|before)|prefer)\b"</span>, t[<span class="t-s">"description"</span>], re.I)),
+    (<span class="t-s">"every param documented"</span>,            <span class="t-k">lambda</span> t: all(<span class="t-s">"description"</span> <span class="t-k">in</span> p <span class="t-k">for</span> p <span class="t-k">in</span> props(t).values())),
+    (<span class="t-s">"no vague param names"</span>,              <span class="t-k">lambda</span> t: <span class="t-k">not</span> set(props(t)) &amp; {<span class="t-s">"data"</span>, <span class="t-s">"input"</span>, <span class="t-s">"value"</span>, <span class="t-s">"user"</span>, <span class="t-s">"id"</span>, <span class="t-s">"args"</span>}),
+    (<span class="t-s">"closed sets use enum"</span>,              <span class="t-k">lambda</span> t: <span class="t-k">not</span> any(<span class="t-s">"one of"</span> <span class="t-k">in</span> p.get(<span class="t-s">"description"</span>, <span class="t-s">""</span>).lower() <span class="t-k">and</span> <span class="t-s">"enum"</span> <span class="t-k">not in</span> p
+                                                     <span class="t-k">for</span> p <span class="t-k">in</span> props(t).values())),
+    (<span class="t-s">"additionalProperties is false"</span>,     <span class="t-k">lambda</span> t: t[<span class="t-s">"input_schema"</span>].get(<span class="t-s">"additionalProperties"</span>) <span class="t-k">is</span> <span class="t-k">False</span>),
+]
+
+<span class="t-k">def</span> lint_tools(tools: list[dict]) -&gt; list[str]:
+    problems = [<span class="t-s">f"{t['name']}: {label}"</span> <span class="t-k">for</span> t <span class="t-k">in</span> tools <span class="t-k">for</span> label, ok <span class="t-k">in</span> RULES <span class="t-k">if not</span> ok(t)]
+    <span class="t-k">for</span> a, b <span class="t-k">in</span> itertools.combinations(tools, <span class="t-n">2</span>):          <span class="t-c"># overlapping tools cause selection thrash</span>
+        <span class="t-k">if</span> jaccard(words(a[<span class="t-s">"description"</span>]), words(b[<span class="t-s">"description"</span>])) &gt; <span class="t-n">0.6</span>:
+            problems.append(<span class="t-s">f"{a['name']} / {b['name']}: descriptions overlap; clarify when to use each"</span>)
+    <span class="t-k">return</span> problems</code></pre>
+
+  <h3>The error-message quality harness</h3>
+  <p>Seed 20 failure scenarios. Each is a small fixture plus a task that will trigger one specific tool error on the way to the goal: a misspelled path, an edit whose <code>old_string</code> has the wrong indentation, an ambiguous match, a stale read after a formatter hook ran, reading a directory, a missing command, a failing test with a long log, an invalid grep regex, a timeout, a permission-denied path outside the workspace, and so on. Run each scenario with the real model under two tool variants: <strong>naive</strong> (minimal error strings) and <strong>enriched</strong> (the four-part errors). Repeat each run several times.</p>
+<pre class="solo"><code><span class="t-k">def</span> recovered_within(trace, k: int = <span class="t-n">2</span>) -&gt; bool:
+    <span class="t-s">"""True if the first tool error is followed by goal progress within k model turns."""</span>
+    i = first_error_step(trace)
+    <span class="t-k">return</span> i <span class="t-k">is not None and</span> any(step.goal_progress <span class="t-k">for</span> step <span class="t-k">in</span> trace.steps[i + <span class="t-n">1</span>: i + <span class="t-n">1</span> + k])
+
+<span class="t-k">for</span> variant <span class="t-k">in</span> (<span class="t-s">"naive"</span>, <span class="t-s">"enriched"</span>):
+    rate = mean(recovered_within(run(s, tools=VARIANTS[variant], seed=r))
+                <span class="t-k">for</span> s <span class="t-k">in</span> SCENARIOS <span class="t-k">for</span> r <span class="t-k">in</span> range(<span class="t-n">5</span>))
+    print(variant, <span class="t-s">f"{rate:.0%}"</span>)</code></pre>
+  <p>Define <code>goal_progress</code> concretely per scenario before you run anything: "the correct file was read," "the intended edit applied," "the test passed." Defining success after seeing results is how evaluations fool their authors.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 1.5 — errors that double recovery</span>
+    <p>Your enriched errors produce <strong>at least 2× the 2-turn recovery rate</strong> of naive errors on the seeded scenario set.</p>
+  </div>
+  <p>Report per-scenario results, not just the average. Some enriched errors will help enormously (whitespace mismatches, ambiguous matches) and some barely at all (a command that does not exist, where the model already knows what to do). The per-scenario table tells you where to invest next, and it gives you a baseline for Part IV, where an automated evolver will try to improve these messages for you.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why is "constrain the action space in the schema, not in prose" so important?</summary><div class="a"><p>A schema violation, such as an invalid enum value or a missing required field, is detected before execution and returned as a precise error. A violated prose instruction is invisible to the harness until its consequences show up. Schemas turn rules into checks.</p></div></details>
+  <details class="q"><summary>SWE-agent's iterative search scored worse than having no search tool. What general lesson does that teach?</summary><div class="a"><p>An interface that is good for humans can be bad for models. Humans skim and stop; agents dutifully page through every result, spending budget and context. Design for the model's behavior and validate by measurement, not by analogy.</p></div></details>
+  <details class="q"><summary>Your edit tool returns "Error: no match" when old_string differs from the file only in indentation. Rewrite the error.</summary><div class="a"><p>"old_string not found in 'src/app.py'; the file is unchanged. A match exists at line 42 if whitespace is ignored: the file uses 4 spaces where you used a tab. Copy the exact text from the read_file output, without the line-number prefix."</p></div></details>
+  <details class="q"><summary>Why does the read-before-edit invariant need a content hash, not just a flag that the file was read?</summary><div class="a"><p>The file can change after the read: a formatter hook, the user, or another agent. An edit based on the stale view may match the wrong place or overwrite someone else's change. Comparing the current hash with the one recorded at read time detects that and forces a re-read.</p></div></details>
+  <details class="q"><summary>Why might error rate go <em>up</em> after you improve your tools, and why is that fine?</summary><div class="a"><p>Stricter tools reject things weaker ones silently accepted: ambiguous matches, stale edits, partial applications. More rejections show up as more errors, but each comes with an actionable message, so recovery rises and silent corruption disappears. That is why the metric is recovery rate.</p></div></details>
+  <details class="q"><summary>Two models are deployed behind the same harness. One does much better with patch edits, the other with exact-replace. What do you do?</summary><div class="a"><p>Make the edit format a per-model configuration behind a common interface, and select it by measurement. The edit-format evidence shows no single format dominates across models, a direct instance of the course's third law.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>ACI</dt><dd>Agent-computer interface: the tools, formats, and feedback through which a model acts.</dd>
+    <dt>Tool schema</dt><dd>A tool's name, description, and JSON Schema for its input; read by the model on every call.</dd>
+    <dt>Selection thrash</dt><dd>Alternating between overlapping tools because their boundaries are unclear.</dd>
+    <dt>Escape hatch</dt><dd>A general tool (usually bash) for the long tail of operations, heavily policed.</dd>
+    <dt>Edit format</dt><dd>How the model expresses a file change: whole file, patch, exact replace, line range, hash-anchored.</dd>
+    <dt>Head+tail truncation</dt><dd>Keeping the start and end of long output, with a marker for the omitted middle.</dd>
+    <dt>Error-recovery rate</dt><dd>The fraction of tool errors followed by success within two turns.</dd>
+    <dt>Read-before-edit</dt><dd>An invariant that edits are allowed only on files read this session, unchanged since.</dd>
+    <dt>pass^k</dt><dd>The probability that all k independent runs of a task succeed: a reliability metric.</dd>
+    <dt>Code as action</dt><dd>Letting the model act by writing code that calls functions, instead of individual JSON tool calls.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>SWE-agent, Toolformer, and τ-bench were read in full text from arXiv; Anthropic's guide on its website. The curriculum calls SWE-agent's finding that interfaces outperform raw tooling "by large margins." The paper's figure is a 64% relative improvement over shell-only on SWE-bench Lite with GPT-4 Turbo. The edit-format experiment is from Can Bölük, "We improved 15 LLMs at coding in one afternoon. Only the harness changed." (Stencil blog, February 2026). It is a vendor-run benchmark, cited here with that caveat. The truncation examples from Claude Code describe behavior observed while this book was being prepared.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="1-4-context-engineering-under-pressure.html"><span>← Previous</span>1.4 Context under pressure</a>
+  <a class="next" href="1-6-the-execution-environment.html"><span>Next →</span>1.6 The execution environment</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 1.5 · Part I · The Core Runtime.</p></footer>
+</main>
+</div>
+</body>
+</html>

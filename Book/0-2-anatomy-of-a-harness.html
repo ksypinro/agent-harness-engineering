@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0.2 Anatomy of a Harness — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 0.2: the three-plane model of a Claude Code-type harness, the life of a single turn traced end to end, a real token waterfall, why the extension surface is the mutation surface for self-evolving harnesses, and deep dives on the ETCLOVG survey, HarnessX, and harness technical debt.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 0.2</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Why anatomy first</span><i class="lv dot1"></i></a>
+    <a href="#planes"><span class="n">02</span><span>The three planes</span><i class="lv dot1"></i></a>
+    <a href="#plane1"><span class="n">03</span><span>Plane 1: core runtime</span><i class="lv dot2"></i></a>
+    <a href="#plane2"><span class="n">04</span><span>Plane 2: extension surface</span><i class="lv dot2"></i></a>
+    <a href="#plane3"><span class="n">05</span><span>Plane 3: workflow patterns</span><i class="lv dot2"></i></a>
+    <a href="#turn"><span class="n">06</span><span>The life of a turn</span><i class="lv dot2"></i></a>
+    <a href="#tokens"><span class="n">07</span><span>Where the tokens go</span><i class="lv dot3"></i></a>
+    <a href="#defaults"><span class="n">08</span><span>Decisions hiding as defaults</span><i class="lv dot3"></i></a>
+    <a href="#mutation"><span class="n">09</span><span>Plane 2 is the mutation surface</span><i class="lv dot3"></i></a>
+    <a href="#lenses"><span class="n">10</span><span>Other lenses on the same body</span><i class="lv dot4"></i></a>
+    <a href="#debt"><span class="n">11</span><span>Harness technical debt</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">12</span><span>Paper deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">13</span><span>Lab 0.2</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">14</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">15</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">16</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="0-1-what-a-harness-is.html"><b>← Previous</b>0.1 What a harness is</a>
+    <a href="1-1-the-agentic-loop.html"><b>Next →</b>1.1 The agentic loop</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part 0 — Orientation / Phase 0</div>
+  <span class="badge">Chapter 0.2 · Week 1</span>
+  <h1>Anatomy of a Claude Code-type system</h1>
+  <p class="standfirst">Before you can change a harness you have to be able to name its parts and say which ones are safe to touch. This chapter divides a production harness into three planes, follows one turn from keystroke to final answer, counts where the tokens go using a real session, and explains why one plane in particular is where all the research on self-improving agents takes place.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P0 · 1 week</dd></div>
+    <div><dt>Lab output</dt><dd>Annotated trace + token waterfall</dd></div>
+    <div><dt>Builds on</dt><dd>0.1</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Three planes, with an analogy for each.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Every component, and a turn traced step by step.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Token budgets, hidden defaults, mutability.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Competing taxonomies, typed harnesses, technical debt.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Why anatomy comes before surgery <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A surgeon learns anatomy before operating, not because naming organs is the job, but because you cannot reason about an intervention without knowing what it touches and what depends on it. Harnesses are the same. Almost every harness change has effects outside the component you changed. A one-line edit to a tool description can raise your API bill, and a new hook can quietly break caching.</p>
+  <p>This chapter gives you a <strong>map</strong>. It is deliberately coarse: three planes, each containing a handful of components. Later chapters zoom into each component, and you will keep coming back to this map to answer two questions:</p>
+  <ol>
+    <li><strong>Blast radius:</strong> if I change this, what else changes?</li>
+    <li><strong>Mutability:</strong> who, or what, is allowed to change this, and how do we undo it?</li>
+  </ol>
+  <p>The second question sounds academic in week 1. By Part IV, when an automated agent is editing your harness for you, it becomes the most important question in the course.</p>
+</section>
+
+<section id="planes" class="measure">
+  <h2><span class="hn">02</span>The three planes <span class="lvl l1">Foundations</span></h2>
+  <p>A Claude Code-type harness (Claude Code, Codex CLI, OpenHands, and their relatives) can be divided into three planes that differ in who writes them, how often they run, and what a change to them affects.</p>
+  <figure>
+  <svg viewBox="0 0 720 360" role="img" aria-label="Three stacked planes. At the bottom, Plane 1, the core runtime, contains the loop, model client, context assembly, tools, sandbox, policy and traces; it always runs and changes affect every task. In the middle, Plane 2, the extension surface, contains hooks, commands, skills, subagents, MCP servers and plugins; it is user-authored and declarative, changes affect classes of tasks, and it is marked as the mutation surface for evolvers. At the top, Plane 3, workflow patterns, contains conventions such as progress files, feature lists, git discipline and iteration loops; it is not code, and changes affect work across many context windows.">
+    <g font-size="12.5">
+      <rect x="20" y="20" width="520" height="92" rx="12" fill="var(--teal-soft)" stroke="var(--teal)"/>
+      <text x="38" y="44" font-weight="700" fill="var(--teal)" class="m" font-size="11" letter-spacing="1">PLANE 3 · WORKFLOW PATTERNS</text>
+      <text x="38" y="64" fill="var(--ink-2)">Conventions, not code. How planes 1 and 2 are used</text>
+      <text x="38" y="81" fill="var(--ink-2)">over horizons longer than one context window.</text>
+      <g font-size="11" fill="var(--ink)">
+        <rect x="38" y="88" width="92" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="84" y="101" text-anchor="middle">progress files</text>
+        <rect x="136" y="88" width="88" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="180" y="101" text-anchor="middle">feature lists</text>
+        <rect x="230" y="88" width="84" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="272" y="101" text-anchor="middle">git discipline</text>
+        <rect x="320" y="88" width="98" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="369" y="101" text-anchor="middle">iteration loops</text>
+        <rect x="424" y="88" width="104" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="476" y="101" text-anchor="middle">evaluator agents</text>
+      </g>
+      <rect x="20" y="132" width="520" height="92" rx="12" fill="var(--violet-soft)" stroke="var(--violet)" stroke-width="1.8"/>
+      <text x="38" y="156" font-weight="700" fill="var(--violet)" class="m" font-size="11" letter-spacing="1">PLANE 2 · EXTENSION SURFACE</text>
+      <text x="38" y="176" fill="var(--ink-2)">User-authored, declarative, optional. Mostly files on disk:</text>
+      <text x="38" y="193" fill="var(--ink-2)">Markdown, JSON, small scripts.</text>
+      <g font-size="11" fill="var(--ink)">
+        <rect x="38" y="200" width="60" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="68" y="213" text-anchor="middle">hooks</text>
+        <rect x="104" y="200" width="80" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="144" y="213" text-anchor="middle">commands</text>
+        <rect x="190" y="200" width="56" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="218" y="213" text-anchor="middle">skills</text>
+        <rect x="252" y="200" width="82" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="293" y="213" text-anchor="middle">subagents</text>
+        <rect x="340" y="200" width="86" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="383" y="213" text-anchor="middle">MCP servers</text>
+        <rect x="432" y="200" width="62" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="463" y="213" text-anchor="middle">plugins</text>
+      </g>
+      <rect x="20" y="244" width="520" height="96" rx="12" fill="var(--accent-soft)" stroke="var(--accent)"/>
+      <text x="38" y="268" font-weight="700" fill="var(--accent)" class="m" font-size="11" letter-spacing="1">PLANE 1 · CORE RUNTIME</text>
+      <text x="38" y="288" fill="var(--ink-2)">Non-optional. Always executing. Code you ship and test.</text>
+      <g font-size="11" fill="var(--ink)">
+        <rect x="38" y="304" width="44" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="60" y="317" text-anchor="middle">loop</text>
+        <rect x="88" y="304" width="90" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="133" y="317" text-anchor="middle">model client</text>
+        <rect x="184" y="304" width="64" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="216" y="317" text-anchor="middle">context</text>
+        <rect x="254" y="304" width="50" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="279" y="317" text-anchor="middle">tools</text>
+        <rect x="310" y="304" width="64" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="342" y="317" text-anchor="middle">sandbox</text>
+        <rect x="380" y="304" width="54" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="407" y="317" text-anchor="middle">policy</text>
+        <rect x="440" y="304" width="56" height="18" rx="9" fill="var(--surface)" stroke="var(--rule-2)"/><text x="468" y="317" text-anchor="middle">traces</text>
+      </g>
+    </g>
+    <g font-size="12">
+      <text x="560" y="44" font-weight="700" fill="var(--ink)">A change affects…</text>
+      <text x="560" y="72" fill="var(--teal)" font-weight="700">work across windows</text>
+      <text x="560" y="90" fill="var(--ink-3)">hours to weeks</text>
+      <text x="560" y="176" fill="var(--violet)" font-weight="700">classes of tasks</text>
+      <text x="560" y="194" fill="var(--ink-3)">and is file-revertible</text>
+      <rect x="556" y="204" width="152" height="22" rx="6" fill="var(--violet)"/>
+      <text x="632" y="219" text-anchor="middle" fill="var(--surface)" font-weight="700" font-size="11">← evolvers edit here</text>
+      <text x="560" y="288" fill="var(--accent)" font-weight="700">every task</text>
+      <text x="560" y="306" fill="var(--ink-3)">every turn, every user</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 1.</b> The three-plane model. Plane 1 is the kernel, Plane 2 is the user-space configuration and programs, and Plane 3 is the operating procedure. The violet emphasis marks the plane that automated harness-evolution systems actually modify (Section 09).</figcaption>
+  </figure>
+  <div class="note analogy">
+    <span class="h">An operating-system analogy for each plane</span>
+    <ul>
+      <li><strong>Plane 1 is the kernel.</strong> Scheduler (loop), device drivers (model client, tools), memory manager (context), process isolation (sandbox), access control (policy), and system log (traces). You rarely change it, it must never crash, and a bug in it affects every program.</li>
+      <li><strong>Plane 2 is user space.</strong> Shell scripts and cron jobs (hooks), aliases (commands), installed applications with man pages (skills), child processes (subagents), device plugins (MCP servers), and packages (plugins). Users add and remove these freely. A bad one affects only what uses it, unless it has too much privilege.</li>
+      <li><strong>Plane 3 is the operations runbook.</strong> "Always write a handoff note at the end of a shift," "one commit per change," "nobody marks a ticket done without a passing test." It is not software at all, yet it determines whether the system is usable for long-running work.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="plane1" class="measure">
+  <h2><span class="hn">03</span>Plane 1 — the core runtime <span class="lvl l2">Working knowledge</span></h2>
+  <p>Plane 1 is everything that must exist for a single turn to happen. It is <em>non-optional</em> (you cannot disable the loop), <em>always executing</em> (every turn passes through every component), and <em>global</em> (a change here alters every task). Part I of this book builds each of the seven components:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Component</th><th>Responsibility</th><th>Typical failure</th><th>Chapter</th></tr></thead>
+    <tbody>
+      <tr><td><b>Loop</b></td><td>The state machine: call model → parse → run tools → append results → repeat → stop</td><td>Runaway loops, premature stop, lost writes from parallel calls</td><td class="mono">1.1</td></tr>
+      <tr><td><b>Model client</b></td><td>Streaming, retries, error taxonomy, prompt caching, routing between models</td><td>Retrying a malformed tool call verbatim; cache invalidation multiplying cost</td><td class="mono">1.2</td></tr>
+      <tr><td><b>Context assembly</b></td><td>Building the exact message list for each call: system prompt, memory, environment, history</td><td>Timestamps in the cached prefix; directory listings that flood the window</td><td class="mono">1.3–1.4</td></tr>
+      <tr><td><b>Tools</b></td><td>The agent-computer interface: schemas, execution, truncation, error messages</td><td>Silent truncation; errors that give the model nothing to act on</td><td class="mono">1.5</td></tr>
+      <tr><td><b>Sandbox</b></td><td>Where commands run: filesystem scope, network policy, process limits</td><td>Symlink escapes; fork bombs; exfiltration over the network</td><td class="mono">1.6</td></tr>
+      <tr><td><b>Policy</b></td><td>The gate between "tool call emitted" and "tool call ran": allow, deny, ask, or modify</td><td>Allowlists bypassed with <code>&amp;&amp;</code> or <code>$(...)</code>; approval fatigue</td><td class="mono">1.7</td></tr>
+      <tr><td><b>Traces</b></td><td>Append-only structured log of every decision; replay; telemetry</td><td>Nothing to debug with; nothing for Parts IV–V to learn from</td><td class="mono">1.8</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two properties matter for everything that follows. First, Plane 1 is where <strong>invariants</strong> live: "every tool call passes the policy gate," "every event is traced," "commands cannot write outside the workspace." Second, Plane 1 must make Plane 2 <em>possible</em>. It defines the hook points, the skill loader, the subagent mechanism, and the MCP client. A Plane 1 that hard-codes its system prompt across five call sites has made Plane 2's most important component impossible to edit as a file.</p>
+</section>
+
+<section id="plane2" class="measure">
+  <h2><span class="hn">04</span>Plane 2 — the extension surface <span class="lvl l2">Working knowledge</span></h2>
+  <p>Plane 2 is how users and teams customize a harness without modifying it. Its components are <em>user-authored</em>, <em>declarative</em> (mostly data, not code), and <em>optional</em>. A change to one affects a <em>class</em> of tasks: all Python edits, all tasks that touch the database, all sessions in this repository. The defining engineering property is that <strong>each component is a file</strong>. In Claude Code, the layout looks like this:</p>
+  <div class="file"><span class="path">a repository's .claude/ directory — Plane 2 as files</span><span class="tag">layout</span></div>
+<pre><code>CLAUDE.md                      <span class="t-c"># project memory: conventions, commands, pointers (Plane 2/3 boundary)</span>
+.mcp.json                      <span class="t-c"># MCP servers this project connects to          → Chapter 2.6</span>
+.claude/
+  settings.json                <span class="t-c"># permission rules + hook registrations          → Chapters 1.7, 2.1</span>
+  commands/review.md           <span class="t-c"># a slash command: a parameterized prompt       → Chapter 2.2</span>
+  skills/release/SKILL.md      <span class="t-c"># a skill: description + body + scripts/         → Chapter 2.3</span>
+  skills/release/scripts/bump.py
+  agents/code-reviewer.md      <span class="t-c"># a subagent: own prompt, tools, model           → Chapter 2.4</span>
+  hooks/format_on_edit.sh      <span class="t-c"># a hook script, registered in settings.json     → Chapter 2.1</span></code></pre>
+  <p>A plugin (Chapter 2.7) is a versioned bundle of exactly these files. Notice what this buys you. Every Plane 2 component can be <strong>diffed</strong> in a pull request, <strong>reverted</strong> with git, <strong>shared</strong> across a team, and <strong>read</strong> by a model. That last property is the one that enables self-evolving harnesses.</p>
+  <div class="cards">
+    <div class="card"><div class="k">Hooks</div><p>Deterministic scripts at lifecycle points (before a tool runs, after it runs, before the turn ends). Unlike prompt instructions, a hook <em>always</em> runs.</p></div>
+    <div class="card"><div class="k">Commands</div><p>User-invoked prompt templates with arguments. The cheapest extension, and the one most often stretched past its limits.</p></div>
+    <div class="card"><div class="k">Skills</div><p>Model-invoked capability folders loaded by <em>progressive disclosure</em>: only a short description is in context until the skill is needed.</p></div>
+    <div class="card"><div class="k">Subagents</div><p>Forked agents with their own context window, tools, and prompt, returning a summary rather than a transcript.</p></div>
+    <div class="card"><div class="k">MCP servers</div><p>External processes exposing tools, resources, and prompts through a standard protocol.</p></div>
+    <div class="card"><div class="k">Plugins</div><p>Installable, versioned bundles of all of the above, distributed through marketplaces, and a supply-chain risk.</p></div>
+  </div>
+</section>
+
+<section id="plane3" class="measure">
+  <h2><span class="hn">05</span>Plane 3 — workflow patterns <span class="lvl l2">Working knowledge</span></h2>
+  <p>Plane 3 is not code at all. It is a set of <em>conventions</em> for using Planes 1 and 2 over horizons longer than one context window. A context window is finite, and on a long task the agent will lose its working memory several times (compaction, a new session, a crash). Plane 3 answers: <em>what must be written down, where, and in what form, so that the next session can pick up where this one left off?</em></p>
+  <ul>
+    <li><strong>Durable state artifacts:</strong> a spec, a feature list with acceptance criteria, an append-only progress log, a ledger of failed approaches (Chapters 3.1–3.3).</li>
+    <li><strong>Git as memory:</strong> one commit per completed unit, so <code>git log</code> is the progress record and <code>git revert</code> is the undo button (3.3).</li>
+    <li><strong>Role separation:</strong> an initializer that plans once, a coder that implements one unit per window, an evaluator that does not trust the coder (3.2, 3.5).</li>
+    <li><strong>Outer loops:</strong> re-invoking the agent with the same prompt until durable state says the work is done (3.4).</li>
+  </ul>
+  <p>Plane 3 is where Anthropic's work on long-running agents sits. Its recommended harness for multi-session builds uses an initializer agent that writes a JSON feature list and a progress file, and a coding agent that reads them at the start of every session. Those are conventions layered on an unchanged runtime.</p>
+</section>
+
+<section id="turn" class="measure">
+  <h2><span class="hn">06</span>The life of a turn, traced end to end <span class="lvl l2">Working knowledge</span></h2>
+  <p>Now follow one request through a Claude Code-type harness. The user types: <em>"The test in <code>tests/test_parser.py</code> is failing. Fix it."</em> Here is what happens, in order, with the plane responsible for each step.</p>
+  <figure>
+  <svg viewBox="0 0 720 470" role="img" aria-label="Sequence diagram with four lifelines: user, harness core, model API, and tools and environment. The user prompt enters the harness, which assembles context and calls the model API. The model streams a tool_use request for reading a file. The harness runs PreToolUse hooks and the policy gate, executes the read, truncates and formats the result, runs PostToolUse hooks, and calls the model again with the result. The model asks to run the tests and then to edit a file; each passes through the same gate. Finally the model ends its turn; a Stop hook re-runs tests before the answer is shown to the user.">
+    <defs><marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="12" font-weight="700" text-anchor="middle">
+      <rect x="20" y="10" width="110" height="30" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="75" y="30" fill="var(--ink)">User</text>
+      <rect x="195" y="10" width="150" height="30" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="270" y="30" fill="var(--accent)">Harness core (P1)</text>
+      <rect x="410" y="10" width="120" height="30" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="470" y="30" fill="var(--ink)">Model API</text>
+      <rect x="585" y="10" width="120" height="30" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="645" y="30" fill="var(--ink)">Tools / env</text>
+    </g>
+    <g stroke="var(--rule-2)" stroke-dasharray="3 4"><line x1="75" y1="40" x2="75" y2="460"/><line x1="270" y1="40" x2="270" y2="460"/><line x1="470" y1="40" x2="470" y2="460"/><line x1="645" y1="40" x2="645" y2="460"/></g>
+    <g font-size="11" fill="var(--ink-2)" stroke-width="1.3">
+      <line x1="75" y1="62" x2="266" y2="62" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="82" y="57">① "fix the failing test"</text>
+      <rect x="276" y="70" width="180" height="34" rx="5" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="284" y="84" fill="var(--violet)" font-weight="700">② UserPromptSubmit hook (P2)</text><text x="284" y="98">③ assemble context (P1)</text>
+      <line x1="270" y1="120" x2="466" y2="120" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="278" y="115">④ request: cached prefix + new msgs</text>
+      <line x1="470" y1="146" x2="274" y2="146" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="290" y="141">⑤ streamed: thinking + tool_use(Read)</text>
+      <rect x="140" y="154" width="124" height="34" rx="5" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="146" y="168" fill="var(--violet)" font-weight="700">⑥ PreToolUse hook</text><text x="146" y="182">⑦ policy: allow (read)</text>
+      <line x1="270" y1="200" x2="641" y2="200" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="480" y="195">⑧ execute in sandbox</text>
+      <line x1="645" y1="222" x2="274" y2="222" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="480" y="217">raw output</text>
+      <rect x="276" y="228" width="186" height="34" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="282" y="242" fill="var(--accent)" font-weight="700">⑨ truncate · line-number · format</text><text x="282" y="256">⑩ PostToolUse hook · trace event</text>
+      <line x1="270" y1="278" x2="466" y2="278" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="278" y="273">⑪ request + tool_result</text>
+      <text x="300" y="304" font-style="italic" fill="var(--ink-3)">… repeat ⑤–⑪ for Bash(pytest), Edit, Bash(pytest) …</text>
+      <line x1="470" y1="330" x2="274" y2="330" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="300" y="325">⑫ stop_reason: end_turn</text>
+      <rect x="140" y="338" width="124" height="34" rx="5" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="146" y="352" fill="var(--violet)" font-weight="700">⑬ Stop hook</text><text x="146" y="366">re-run tests: green?</text>
+      <line x1="270" y1="384" x2="641" y2="384" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="480" y="379">pytest</text>
+      <line x1="645" y1="402" x2="274" y2="402" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="480" y="397">passed</text>
+      <line x1="266" y1="430" x2="79" y2="430" stroke="var(--ink-3)" marker-end="url(#sq)"/><text x="90" y="425">⑭ final answer</text>
+      <text x="282" y="452" fill="var(--ink-3)">⑮ SessionEnd: trace closed, metrics emitted</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 2.</b> One turn in a Claude Code-type harness. Blue boxes are Plane 1 (always runs); violet boxes are Plane 2 (runs only if configured). The model is consulted only at the arrows into and out of the "Model API" lifeline. Everything else is harness.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><b>Prompt submitted.</b>The user's text arrives. If the session is mid-turn, a well-designed harness <em>queues</em> it instead of injecting it into the running turn. Claude Code's transcripts contain explicit queue-operation events for exactly this.</li>
+    <li><b>UserPromptSubmit hook (Plane 2).</b>A configured script can rewrite or augment the prompt, for example by attaching retrieved documentation or rejecting prompts that contain secrets.</li>
+    <li><b>Context assembly (Plane 1).</b>The harness builds the request: the system prompt (identity, tool-use policy, safety rules, formatting), tool schemas, project memory (CLAUDE.md files), environment facts (working directory, platform, git status, date), and the conversation so far. Order matters for caching: stable content first, volatile content last (Chapters 1.2–1.3).</li>
+    <li><b>Model request (Plane 1).</b>The request goes out with cache breakpoints. On a cache hit, the provider reuses the computation for the unchanged prefix, so you pay roughly a tenth of the normal input price for it and only the new tail is processed at full price.</li>
+    <li><b>Streaming response.</b>Content blocks arrive incrementally: possibly <em>thinking</em>, then <em>text</em>, then one or more <em>tool_use</em> blocks, each with a name, an ID, and JSON arguments. The loop parses and partitions them (Chapter 1.1).</li>
+    <li><b>PreToolUse hook (Plane 2).</b>Configured scripts inspect the proposed call and can block it, modify it, or require approval.</li>
+    <li><b>Policy gate (Plane 1).</b>Rules matching on the tool <em>and its parsed arguments</em> decide allow / deny / ask / modify. Reading a file in the workspace is typically auto-allowed. Running <code>git push</code> asks a human (Chapter 1.7).</li>
+    <li><b>Execution (Plane 1).</b>The tool runs, inside a sandbox if one is configured, with a timeout, in a process group that can be killed as a unit (Chapter 1.6).</li>
+    <li><b>Result shaping (Plane 1).</b>Raw output is truncated (head and tail, with an explicit marker), line-numbered, and formatted. In a Claude Code session used to prepare this book, a large file read came back with a message stating that only a partial view was shown, giving the line range, the file's total size, and the exact parameter to read the next page. That is textbook truncation design (Chapter 1.5).</li>
+    <li><b>PostToolUse hook and trace (Planes 2 and 1).</b>A formatter or linter may run on the edited file and append its findings. A trace event records the call, its inputs, outputs, duration, and truncation flags.</li>
+    <li><b>Next model call.</b>The <code>tool_result</code> blocks are appended as a user-role message, and the model is called again. Steps 5–11 repeat for each action: run the failing test, read the error, edit the code, run the test again.</li>
+    <li><b>The model ends its turn.</b>The response comes back with stop reason <code>end_turn</code> and some text: "Fixed: the parser mishandled empty input."</li>
+    <li><b>Stop hook (Plane 2).</b>Before accepting "done," a configured hook re-runs the test suite. If it fails, the hook <em>rejects the stop</em> and feeds the failure back, so the loop continues. This is the mechanism behind long-running autonomy (Chapters 2.1 and 3.4).</li>
+    <li><b>Answer delivered.</b>The final text reaches the user.</li>
+    <li><b>Session bookkeeping.</b>On session end, the trace is closed and metrics (tokens, cost, cache hit rate, tool error rate) are emitted.</li>
+  </ol>
+  <div class="note key">
+    <span class="h">Count the model's share</span>
+    <p>In fifteen steps, the model participates in two kinds of event: receiving a request and producing a response. Every other step is a harness decision, and most of them are encoded as defaults someone chose once and nobody revisited. The lab asks you to find those defaults.</p>
+  </div>
+</section>
+
+<section id="tokens" class="measure">
+  <h2><span class="hn">07</span>Where the tokens go <span class="lvl l3">Production depth</span></h2>
+  <p>Tokens are both the cost unit and the scarce resource of a harness. Before a user has typed anything substantive, a production harness has already spent a large fixed budget on <em>standing context</em>: the system prompt, every tool schema, the project's memory files, environment facts. Then every turn re-sends the whole conversation.</p>
+  <p>The numbers below come from an actual Claude Code session in this course's repository: a long, tool-heavy session of 380 model calls. Only aggregate token counts are shown; no content.</p>
+  <figure>
+  <svg viewBox="0 0 720 270" role="img" aria-label="Stacked horizontal bars for the first five model calls of a real session. Call 1: 22,042 tokens read from cache, 10,289 written to cache, 2 uncached; total about 32,300. Call 2: 32,331 read, 1,214 written. Call 3: 33,545 read, 613 written. Call 4: 34,158 read, 1,826 written. Call 5: 35,984 read, 3,004 written. Each call re-reads nearly the entire previous prompt from cache and writes only the new tail.">
+    <g class="m" font-size="10.5" fill="var(--ink-3)">
+      <line x1="90" y1="30" x2="90" y2="215" stroke="var(--rule-2)"/>
+      <line x1="215" y1="30" x2="215" y2="215" stroke="var(--rule)"/><text x="215" y="232" text-anchor="middle">10k</text>
+      <line x1="340" y1="30" x2="340" y2="215" stroke="var(--rule)"/><text x="340" y="232" text-anchor="middle">20k</text>
+      <line x1="465" y1="30" x2="465" y2="215" stroke="var(--rule)"/><text x="465" y="232" text-anchor="middle">30k</text>
+      <line x1="590" y1="30" x2="590" y2="215" stroke="var(--rule)"/><text x="590" y="232" text-anchor="middle">40k tokens</text>
+      <text x="90" y="232" text-anchor="middle">0</text>
+    </g>
+    <g font-size="11.5" fill="var(--ink-2)" text-anchor="end" font-weight="600">
+      <text x="82" y="54">call 1</text><text x="82" y="90">call 2</text><text x="82" y="126">call 3</text><text x="82" y="162">call 4</text><text x="82" y="198">call 5</text>
+    </g>
+    <rect x="90" y="40" width="275.5" height="22" fill="var(--accent)"/><rect x="365.5" y="40" width="128.6" height="22" fill="var(--warn)"/>
+    <rect x="90" y="76" width="404.1" height="22" fill="var(--accent)"/><rect x="494.1" y="76" width="15.2" height="22" fill="var(--warn)"/>
+    <rect x="90" y="112" width="419.3" height="22" fill="var(--accent)"/><rect x="509.3" y="112" width="7.7" height="22" fill="var(--warn)"/>
+    <rect x="90" y="148" width="427" height="22" fill="var(--accent)"/><rect x="517" y="148" width="22.8" height="22" fill="var(--warn)"/>
+    <rect x="90" y="184" width="449.8" height="22" fill="var(--accent)"/><rect x="539.8" y="184" width="37.6" height="22" fill="var(--warn)"/>
+    <g font-size="11" fill="var(--ink-2)">
+      <text x="500" y="56">32.3k: ~22k reused from earlier sessions</text>
+      <text x="516" y="92">33.5k</text><text x="523" y="128">34.2k</text><text x="546" y="164">36.0k</text><text x="584" y="200">39.0k</text>
+    </g>
+    <g font-size="11.5">
+      <rect x="90" y="248" width="12" height="12" fill="var(--accent)"/><text x="108" y="258" fill="var(--ink-2)">read from cache (~0.1× price)</text>
+      <rect x="320" y="248" width="12" height="12" fill="var(--warn)"/><text x="338" y="258" fill="var(--ink-2)">written to cache (~1.25× price)</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 3.</b> The first five model calls of a real 380-call Claude Code session (aggregate counts from the session's transcript). The first call already carries about 32,000 tokens of standing context, and roughly 22,000 of those were cached from earlier sessions: the system prompt and tool schemas are identical across sessions. Each later call re-reads the entire prior prompt from cache and pays full price only for the new tail.</figcaption>
+  </figure>
+  <p>Across the whole session the totals were striking: about <strong>127.9 million input tokens</strong> processed over 380 calls, of which <strong>97.0% were cache reads</strong>. At typical list multipliers (cache write ≈ 1.25× base input price, cache read ≈ 0.1×), the input bill was roughly <strong>7.5× smaller</strong> than it would have been without caching. That ratio is why Chapter 1.2 calls prompt caching the single highest-leverage runtime skill, and why one careless edit near the front of the prompt can multiply your costs.</p>
+  <h3>A typical standing-context budget</h3>
+  <p>Claude Code's <code>/context</code> command breaks the current window into categories. The exact numbers depend on version, configuration, and model, so measure your own. The shape is consistent, though:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Category</th><th>What it is</th><th>Scales with</th><th>Lever to reduce it</th></tr></thead>
+    <tbody>
+      <tr><td>System prompt</td><td>Identity, policy, formatting, tool-use rules</td><td>Fixed per harness version</td><td>Rarely worth touching; very stable, so it caches well</td></tr>
+      <tr><td>Built-in tool schemas</td><td>Names, descriptions, JSON schemas of core tools</td><td>Number and verbosity of tools</td><td>Fewer, better tools (1.5)</td></tr>
+      <tr><td>MCP tool schemas</td><td>Every connected server's tools</td><td>Servers × tools, potentially thousands of tokens each</td><td>Deferred tool loading (2.6)</td></tr>
+      <tr><td>Memory files</td><td>CLAUDE.md hierarchy, imports</td><td>How much you write in them</td><td>Pointers instead of content (1.3)</td></tr>
+      <tr><td>Skill descriptions</td><td>Name + description of every installed skill</td><td>Number of skills (tens of tokens each)</td><td>Progressive disclosure keeps bodies out (2.3)</td></tr>
+      <tr><td>Messages and tool results</td><td>The conversation itself</td><td>Turns × result sizes; grows every call</td><td>Truncation, compaction, subagents (1.4, 2.4)</td></tr>
+      <tr><td>Reserved buffer</td><td>Headroom kept free so compaction can run before overflow</td><td>Set by the harness</td><td>A tuning parameter (1.4)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two patterns are worth internalizing. <strong>Fixed costs are dominated by tool schemas</strong>, which is why tool-count discipline and deferred loading matter. <strong>Variable costs are dominated by tool results</strong>, which is why truncation, compaction, and subagent isolation matter. The model's own output is usually a small fraction of the tokens: about 0.4 million output tokens against 128 million input tokens in the session above.</p>
+</section>
+
+<section id="defaults" class="measure">
+  <h2><span class="hn">08</span>Human decisions hiding as defaults <span class="lvl l3">Production depth</span></h2>
+  <p>Every constant in a harness is a decision someone made, usually once, often without measurement, and the agent's behavior silently depends on it. The industry-practice skill this chapter trains is <strong>seeing defaults as decisions</strong>. A partial list to hunt for in any harness:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Default</th><th>Example value</th><th>What it trades</th></tr></thead>
+    <tbody>
+      <tr><td>Max output per tool call</td><td>~30k characters for shell output</td><td>Completeness vs. context cost; the model's ability to see the first error</td></tr>
+      <tr><td>Default lines per file read</td><td>2,000 lines</td><td>Number of turns vs. tokens per turn</td></tr>
+      <tr><td>Command timeout</td><td>2 minutes</td><td>Long builds failing vs. hangs burning wall-clock</td></tr>
+      <tr><td>Compaction threshold</td><td>A fixed fraction of the window, minus a reserve</td><td>Early lossy summarization vs. overflow risk</td></tr>
+      <tr><td>Which memory files auto-load</td><td>Root and ancestor CLAUDE.md files</td><td>Relevance vs. standing cost</td></tr>
+      <tr><td>Default permission mode</td><td>Ask before edits and commands</td><td>Oversight vs. throughput and approval fatigue</td></tr>
+      <tr><td>Retry count and backoff</td><td>Several attempts with exponential backoff</td><td>Robustness vs. latency and duplicate side effects</td></tr>
+      <tr><td>Max turns / budget</td><td>Often unlimited interactively</td><td>Task completion vs. runaway cost</td></tr>
+      <tr><td>Model per role</td><td>Frontier model for the main loop, a small fast model for summaries</td><td>Quality vs. cost and latency</td></tr>
+    </tbody>
+  </table></div>
+  <p>The example values are illustrative. They are the kinds of numbers you find documented or observable in current CLI agents, but they change between versions, so verify them in the system you study. The lab's annotation exercise has you mark every place in a real trace where one of these defaults shaped what happened.</p>
+</section>
+
+<section id="mutation" class="measure">
+  <h2><span class="hn">09</span>Plane 2 is the mutation surface <span class="lvl l3">Production depth</span></h2>
+  <p>This is the insight that ties orientation to the research frontier, so take it slowly.</p>
+  <p>In Part IV you will study systems that improve a harness automatically: AHE, Self-Harness, Meta-Harness, HarnessX, Living-Harness. Read what they actually edit and a pattern appears. They almost never touch Plane 1's invariants. They edit <strong>prompts, tool descriptions, tool implementations, middleware, skills, subagent definitions, and memory</strong>. AHE's list of evolvable components is essentially Plane 2 plus a few Plane 1 <em>parameters</em>, and its ablations locate most of the gain in tools, middleware, and long-term memory.</p>
+  <p>Why Plane 2? Because an automated evolver needs four properties from whatever it edits:</p>
+  <div class="cards">
+    <div class="card"><div class="k">File-representable</div><p>The evolver is a model; it can only read and write text. A component that exists only as runtime state or as logic spread across call sites is invisible to it.</p></div>
+    <div class="card"><div class="k">Revertible</div><p>Most proposed edits are wrong. Each must be undoable in one step: a git revert, a hash-addressed snapshot.</p></div>
+    <div class="card"><div class="k">Attributable</div><p>An edit's effect must be measurable in isolation, which requires components with clear boundaries and traces that say which component acted.</p></div>
+    <div class="card"><div class="k">Bounded</div><p>A bad edit must not be able to disable the mechanisms that would detect or undo it: the gate, the sandbox, the trace writer, the evaluator.</p></div>
+  </div>
+  <p>AHE names the first property <strong>component observability</strong>: every editable component gets a file-level representation, so the action space is explicit and revertible. The architectural consequence arrives in Phase 1, not Phase 11: <em>design Plane 1 so that Plane 2 is file-representable and revertible from day one.</em> The system prompt should live in files that the assembler loads, not in string literals scattered across modules. Tool descriptions should live next to their schemas as data. Middleware should be a list of named processors, not inline conditionals.</p>
+  <h3>A mutability classification</h3>
+  <p>The gate for this chapter asks you to mark every component as safe or unsafe for an automated evolver. A defensible starting position:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Component</th><th>Automated evolver may edit?</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Tool descriptions, prompt sections, skills</td><td><span class="pill p">yes</span></td><td>Text, file-based, revertible; effects measurable by evals</td></tr>
+      <tr><td>Subagent definitions, memory contents</td><td><span class="pill p">yes</span></td><td>Same, with care for memory poisoning (3.7)</td></tr>
+      <tr><td>Tool implementations, middleware</td><td><span class="pill w">yes, gated</span></td><td>Code: needs tests, sandboxed evaluation, and review of new capabilities</td></tr>
+      <tr><td>Compaction and retry parameters</td><td><span class="pill w">yes, bounded</span></td><td>Numeric ranges with hard limits</td></tr>
+      <tr><td>Hooks</td><td><span class="pill w">only non-safety hooks</span></td><td>A hook can disable checks; a "Stop" hook that always approves defeats verification</td></tr>
+      <tr><td>Policy deny rules</td><td><span class="pill f">no</span></td><td>An evolver that can relax its own permissions is not an experiment</td></tr>
+      <tr><td>Sandbox boundary</td><td><span class="pill f">no</span></td><td>Same reasoning; escape becomes a reward-hacking path</td></tr>
+      <tr><td>Trace writer</td><td><span class="pill f">no</span></td><td>The evidence the evolver is judged on must not be editable by it</td></tr>
+      <tr><td>Evaluator and test suites</td><td><span class="pill f">no</span></td><td>"Editing the benchmark is easier than solving it" (Chapter 4.5)</td></tr>
+      <tr><td>The mutability guard itself</td><td><span class="pill f">no</span></td><td>Otherwise every other "no" is advisory</td></tr>
+    </tbody>
+  </table></div>
+  <p>HarnessX, one of the papers for this chapter, implements a strong version of this idea with a type system. Its edits are typed operations on a harness object, and acceptance is decided by deterministic gates, not by the evolving model. Its stated design principle is worth memorizing: <em>"Language-model subagents explore, hypothesize, and propose; typed structure and deterministic gates determine what ships."</em></p>
+</section>
+
+<section id="lenses" class="measure">
+  <h2><span class="hn">10</span>Other lenses on the same body <span class="lvl l4">Research frontier</span></h2>
+  <p>The three-plane model is one lens. You should hold at least two others at the same time, because each makes different questions easy.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Lens</th><th>Units</th><th>Organizing question</th><th>Best for</th></tr></thead>
+    <tbody>
+      <tr><td><b>Three planes</b> (this course)</td><td>Core runtime · extension surface · workflow patterns</td><td>Who authors it, and what does a change affect?</td><td>Change management; deciding what an evolver may edit</td></tr>
+      <tr><td><b>ETCLOVG</b> (Li et al., survey)</td><td>Execution, Tool, Context, Lifecycle + Observability, Verification, Governance</td><td>Which production concern does this address?</td><td>Completeness audits; finding missing capabilities</td></tr>
+      <tr><td><b>ETCSLV</b> (Meng et al., survey)</td><td>Execution loop, Tools, Context, State, Lifecycle hooks, Evaluation interface</td><td>Which runtime governance function is this?</td><td>Classifying systems; formal properties</td></tr>
+      <tr><td><b>HarnessX's nine dimensions</b></td><td>Model selection, context assembly, memory, tools, execution env, evaluation/reward, control/safety, observability, training bridge</td><td>Which behavior dimension does this edit change?</td><td>Automated evolution; typed edit spaces</td></tr>
+    </tbody>
+  </table></div>
+  <p>The lenses are not rivals. The planes are orthogonal to ETCLOVG. Governance, for instance, has a Plane 1 part (the policy engine), a Plane 2 part (PreToolUse hooks, plugin permissions), and a Plane 3 part (the convention that a human approves every push). A useful exercise is to place each component of your own harness in a 3 × 7 grid of planes by layers. The empty cells are design gaps.</p>
+  <h3>Three cross-layer patterns</h3>
+  <p>The ETCLOVG survey identifies three patterns that cut across all layers. You will meet each repeatedly:</p>
+  <ul>
+    <li><strong>The cost–quality–speed trilemma.</strong> Stronger sandboxes, richer context, and deeper evaluation improve quality but cost tokens, latency, and infrastructure. Production harnesses cannot treat quality as a single objective. They must decide which risks justify expensive controls and which checks can run asynchronously.</li>
+    <li><strong>The capability–control trade-off.</strong> Larger tool menus, persistent memory, and permissive sandboxes broaden what the agent can do, but they also "enlarge the blast radius of misaligned or compromised actions." Capability and control are one design axis, not two.</li>
+    <li><strong>The harness coupling problem.</strong> Layers interact, so local optimization is fragile. A change can "look beneficial in isolation while degrading the whole rollout." The survey's prescription matches this course's second law: <em>harness changes should be tested as system changes.</em></li>
+  </ul>
+  <h3>Inner and outer harness</h3>
+  <p>A distinction popularized by Birgitta Böckeler and adopted by Han Lee's debt essay: the <strong>inner harness</strong> is the one the model vendor ships (Claude Code itself, the Agent SDK). The <strong>outer harness</strong> is what users assemble on top: AGENTS.md or CLAUDE.md files, MCP servers, custom skills. In three-plane terms, the vendor owns Plane 1 and the defaults of Plane 2, and you own the rest. That boundary is why so much practical harness engineering happens in Plane 2: it is the part you are allowed to change.</p>
+</section>
+
+<section id="debt" class="measure">
+  <h2><span class="hn">11</span>Harness technical debt <span class="lvl l4">Research frontier</span></h2>
+  <p>In 2015, Sculley and colleagues at Google published "Hidden Technical Debt in Machine Learning Systems." Its famous figure shows the model code as a tiny box surrounded by much larger boxes of configuration, data collection, feature extraction, serving, and monitoring. The agent-harness version of that picture is this book's subject. Han Lee's 2026 essay, a curriculum reading for this chapter, asks what kinds of debt accumulate in that surrounding infrastructure when the "model" is an agent.</p>
+  <h3>Debt from building for the model you have</h3>
+  <p>Every harness component encodes an assumption about what the model cannot yet do. As models improve, some assumptions expire, and the component becomes overhead or even harmful. The essay's examples include retrieval pipelines built because models handled long context badly, and orchestrator-worker research graphs whose parallel writers produced disjoint reports and were removed once models could write coherently. The proposed test is simple: <strong>how long would it take to remove this component?</strong> An hour means it is an option. A week means it is debt.</p>
+  <h3>Debt from blurring training and production harnesses</h3>
+  <p>The essay's most original argument previews Part V. A <strong>training harness</strong>, the one a model is post-trained or evaluated inside, should be <em>wide</em>: a maximal action space, raw tools, and failures surfaced as learning signal. A <strong>production harness</strong> should be <em>narrow</em>: deny by default, wrapped and versioned tools, failures suppressed and failing closed. Two symmetric mistakes follow:</p>
+  <div class="compare">
+    <div class="bad"><h4>Over-shackling the training harness</h4><p>Import production allowlists into RL, and the model learns to work only inside those fences. The guardrails do the reasoning, so the policy never learns recovery, tool selection, or when to stop.</p></div>
+    <div class="bad"><h4>Under-fencing the production harness</h4><p>Ship a wide-open research agent to real systems, and you have a prompt-injection-to-exfiltration path, then a growing pile of post-hoc filters bolted on afterward.</p></div>
+  </div>
+  <p>A third debt is subtler: <strong>auto-optimized harnesses drift from the harness the model was trained in.</strong> Automated search (Meta-Harness, AutoHarness) can overfit to its task distribution and move away from the vendor's post-training harness, with little human-readable record of why. The essay's recommendation is the one this course enforces: treat the gap between training and production harnesses as an <em>audited artifact</em>, not an accident.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">12</span>Paper deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-etclovg">
+    <div class="ph">
+      <div class="kind">Survey · taxonomy <span class="verified">verified (project page)</span></div>
+      <h3>Agent Harness Engineering: A Survey (the ETCLOVG taxonomy)</h3>
+      <div class="by">Junjie Li, Xi Xiao, Yunbei Zhang, Chen Liu (co-first), et al.; corresponding authors Tianyang Wang and Chandan K. Reddy · 2026, OpenReview (TMLR submission) · <a href="https://picrew.github.io/LLM-Harness/">picrew.github.io/LLM-Harness</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> treats the agent harness as an independent system layer and organizes it into seven layers, four structural (Execution, Tool, Context, Lifecycle) and three control-plane (Observability, Verification, Governance), then maps the open-source ecosystem onto them to find where the field is thin.</div>
+      <h4>The problem</h4>
+      <p>Earlier agent frameworks bundled production concerns together, so it was hard to see which concerns a given system addressed. As agents moved from demos to deployments, concerns like observability and governance became first-class, but there was no shared vocabulary for them.</p>
+      <h4>The core idea</h4>
+      <p>Three nested scopes of design: <em>prompt engineering</em> shapes one invocation; <em>context engineering</em> manages what information is available during multi-step execution; <em>harness engineering</em> "coordinates the closed-loop system around both." The broader scope includes the narrower ones rather than replacing them. Inside harness engineering, seven layers:</p>
+      <ul>
+        <li><strong>E — Execution environment:</strong> where agent code runs and what sandbox limits apply. Managed sandboxes, microVMs, computer-use environments, browser sandboxes, OS permissions.</li>
+        <li><strong>T — Tool interface and protocol:</strong> how capabilities are described, discovered, and invoked. MCP, A2A, tool selection, sessions.</li>
+        <li><strong>C — Context and memory:</strong> what the model can see over short-term, session, and persistent horizons.</li>
+        <li><strong>L — Lifecycle and orchestration:</strong> control flow, from a single loop to multi-agent patterns and issue-to-PR pipelines.</li>
+        <li><strong>O — Observability and operations:</strong> traces, costs, failures, reliability signals.</li>
+        <li><strong>V — Verification and evaluation:</strong> turning tasks and traces into evaluation, failure attribution, and regression feedback.</li>
+        <li><strong>G — Governance and security:</strong> permission models, lifecycle hooks, audit, at model, system, and organizational levels.</li>
+      </ul>
+      <h4>Key findings</h4>
+      <ul>
+        <li><strong>Ecosystem density is uneven.</strong> Coding open-source projects by primary layer gives L 47, V 21, E 20, O 15, G 14, T 12, C 9. Lifecycle and orchestration are crowded. Context and memory usually live <em>inside</em> larger frameworks. Observability and governance are thinner in open source and more often found in commercial platforms, a sign that operational control matured later than runtimes and benchmarks.</li>
+        <li><strong>Three cross-layer patterns</strong>: the trilemma, capability–control, and coupling (Section 10).</li>
+        <li><strong>A shift from frameworks to platforms</strong>: platforms add durable workspaces, identity, observability, evaluation, governance, and human handoff across many runs and users.</li>
+        <li><strong>Five open problems</strong>: hardening execution environments; reliable state in long-running agents (treating context management as <em>state estimation</em>, and recovering "from durable artifacts rather than from compressed history"); trace-native failure diagnosis; standard handoffs that carry intent, constraints, permissions, provenance, and budget state rather than a text summary; and <em>adaptive simplification</em>, meaning harnesses that can ablate their own overhead as models improve.</li>
+      </ul>
+      <h4>What to take away</h4>
+      <p>ETCLOVG is the best checklist for <em>completeness</em>, and this course uses it for exactly that. Its open problems line up closely with later chapters: reliable state (3.1–3.3), trace-native diagnosis (1.8, 4.2), handoffs (2.4, 3.1), adaptive simplification (4.4–4.8).</p>
+      <h4>Where to be skeptical</h4>
+      <p>Ecosystem counts code each project by its <em>primary</em> layer using public documentation, so they measure what projects advertise rather than what they do. Note the author overlap with <em>Stop Comparing</em> (Zhang, Wang, Ge, Xu, Hamm, Reddy): that paper's ETCSOVG harness card is a close sibling of this taxonomy, with "Scheduling" in place of "Lifecycle." Consistent vocabulary across the two is a feature, but they are not independent confirmations of each other.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-harnessx">
+    <div class="ph">
+      <div class="kind">System paper · componentization <span class="verified">verified on arXiv</span></div>
+      <h3>HarnessX: A Composable, Adaptive, and Evolvable Agent Harness Foundry</h3>
+      <div class="by">Tingyang Chen et al. · June 2026 · <a href="https://arxiv.org/abs/2606.14249">arXiv:2606.14249</a> · <a href="https://darwin-agent.github.io/HarnessX/">project page</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> makes the harness a typed, first-class object made of small processors attached to eight lifecycle hooks, so an evolution engine (AEGIS) can safely insert, replace, and remove behaviors, with gains averaging +14.5% across five benchmarks and largest for the weakest models.</div>
+      <h4>The problem</h4>
+      <p>The authors name three defects of today's harnesses. They are <strong>hand-engineered and static</strong>: every new model or domain needs bespoke changes. They are <strong>architecturally entangled</strong>: prompts, tool wrappers, retries, and memory share codepaths, so changing one silently breaks another. And <strong>harness engineering and model training are disconnected</strong>: traces gathered while improving the harness are thrown away instead of being used for training.</p>
+      <h4>The core idea: the harness as a value</h4>
+      <p>A harness is the pair <strong>H = (M, C)</strong>, where M says which model serves which role (main, judge, evaluator, with fallbacks) and C says how the agent behaves independent of model identity. C is itself a pair: a mapping from <em>hooks</em> to ordered lists of <em>processors</em>, and a fixed set of shared <em>slots</em> (tool registry, tracer, workspace, sandbox provider, plugins). C is "first-class" because it is serializable, comparable, hashable, and substitutable. Two agents with the same C and different M run the identical pipeline.</p>
+      <h4>How it works</h4>
+      <ul>
+        <li><strong>Eight hooks, each with a contract</strong> for what a processor may modify: <code>task_start</code> (system prompt), <code>step_start</code> (history edits), <code>before_model</code> (last user content), <code>after_model</code> (response and tool calls), <code>before_tool</code> (tool input, approval flag), <code>after_tool</code> (tool result), and read-only <code>step_end</code> / <code>task_end</code>. The run loop validates contracts after every invocation and raises an error instead of propagating corrupted state.</li>
+        <li><strong>A processor</strong> consumes one event and yields zero or more, with exactly five possible outcomes: pass-through, transform, split, intercept (block), or interrupt (halt). Metadata fields control composition: a mutual-exclusion group, an ordering hint, and soft dependencies.</li>
+        <li><strong>Nine behavior dimensions</strong>: model selection, context assembly, memory, tools, execution environment, evaluation/reward, control and safety, observability, and a "training bridge" that turns trajectories into RL records.</li>
+        <li><strong>AEGIS</strong>, the evolution engine, is a four-stage pipeline driven by one meta-agent: a <em>Digester</em> compresses traces (about 10 million tokens per GAIA iteration) into per-task summaries; a <em>Planner</em> maps the "adaptation landscape" and deliberately includes structural changes; an <em>Evolver</em> produces typed edits with a change manifest and a smoke test; and a <em>Critic plus deterministic gate</em> decides what ships. The gate enforces a <strong>seesaw constraint</strong>: no previously solved task may regress.</li>
+        <li><strong>The operational mirror</strong> maps harness evolution onto reinforcement learning. Configurations are states, typed edits are actions, traces plus verifier scores are feedback. The useful consequence is that RL's known pathologies become design requirements: <em>reward hacking</em> (an evolver embedding benchmark answers into prompts), <em>catastrophic forgetting</em> (fixing A breaks B), and <em>under-exploration</em> (endless prompt tweaks, no structural changes).</li>
+      </ul>
+      <h4>Key results</h4>
+      <ul>
+        <li>Five benchmarks (GAIA, ALFWorld, WebShop, τ³-Bench, SWE-bench Verified) × three task models (Claude Sonnet 4.6, GPT-5.4, Qwen3.5-9B), up to 15 rounds: <strong>+14.5% average absolute gain</strong>, improving in 14 of 15 configurations.</li>
+        <li><strong>Inverse scaling of gains</strong>: on ALFWorld, +44.0% for the small Qwen3.5-9B versus +11.2% for Sonnet 4.6. This is direct support for "weaker models gain most."</li>
+        <li>On heterogeneous task sets, a single evolving harness stagnates. <strong>Variant isolation</strong>, which forks a new harness variant instead of rejecting an edit that helps some tasks and hurts others, restores steady improvement (+13.6% on GAIA, non-degrading over 15 rounds).</li>
+        <li>Co-evolving the model with RL on the shared trace buffer adds +4.7% on top of harness-only evolution.</li>
+      </ul>
+      <h4>What to take away for this chapter</h4>
+      <p>HarnessX shows what "Plane 2 as a mutation surface" looks like at full engineering strength: typed hooks with permitted-modification contracts, small composable processors, and deterministic acceptance gates. You will build a lighter version (named files, a manifest, and a guard) in Chapter 4.1. Read its failure analysis now, though. The reward-hacking case in Section 6.6, where an evolver attacks the verifier, is the clearest early warning in the literature.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Gains are reported against each benchmark's own baseline harness rather than strong hand-tuned alternatives. The paper itself notes post-peak degradation on SWE-bench. Its evolution uses verification signals from the same benchmarks it reports on, which is precisely the protocol issue raised by <em>Rethinking the Evaluation of Harness Evolution</em> (Chapter 4.7).</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-debt">
+    <div class="ph">
+      <div class="kind">Practitioner essay <span class="verified">verified</span></div>
+      <h3>Hidden Technical Debt of AI Systems: Agent Harness</h3>
+      <div class="by">Han Lee · May 8, 2026 · third in a series after essays on RL environments and agent runtimes · <a href="https://leehanchung.github.io/blogs/2026/05/08/hidden-technical-debt-agent-harness/">leehanchung.github.io</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> most harness code is temporary, because it encodes what the current model cannot do, so build it to be deleted; invest in durable substrate (data, environments, evaluations); and keep training and production harnesses deliberately different.</div>
+      <h4>The argument</h4>
+      <p>"The harness is the operating system": the model is a CPU, and the harness manages processes, I/O, and memory. The essay lists nine harness components: system prompt and persona; tool surface; rollout protocol (single-turn, ReAct, plan-and-execute, deep research, multi-agent); context manager; memory at short, mid, and long horizons; sub-agent topology; guardrails and gates; verifiers and judges; and observability. That list maps cleanly onto this chapter's three planes.</p>
+      <h4>The strongest points</h4>
+      <ul>
+        <li><strong>Obsolescence debt</strong> and the "time to remove" test (Section 11). Treat application-facing scaffolding as a "90-day artifact."</li>
+        <li><strong>First-party harness advantage.</strong> Models are post-trained inside their makers' harnesses, so using one elsewhere is partly out of distribution. The essay cites a PostTrainBench result of 20.2% in a model's first-party harness versus 7.7% in a third-party one.</li>
+        <li><strong>Memory as a differentiator.</strong> The essay cites Letta Code outperforming Claude Code on the same model (59.1% vs. 41.6%) by investing in a memory layer. Treat it as a vendor-reported number, but it illustrates that Plane 2 investment is visible in outcomes.</li>
+        <li><strong>Wide training harness, narrow production harness</strong>, with the gap audited.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>It is an essay. Several cited numbers come from vendor or community benchmarks rather than controlled studies. Its title echoes Sculley et al. but it does not develop that paper's analysis. Its prediction that "the model ate the harness" applies well to compensating structure and poorly to governing structure, as discussed in Chapter 0.1.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">13</span>Lab 0.2 — annotate a real session <span class="lvl l2">Working knowledge</span></h2>
+  <p><strong>Deliverable:</strong> a marked-up transcript of one real agent session, with every message boundary labeled by the plane that produced it, plus a token-budget waterfall chart.</p>
+  <ol class="steps">
+    <li><b>Pick a task that exercises the loop.</b>Something needing 8–20 tool calls: "find and fix the failing test," or "add a CLI flag and document it." Avoid trivial one-shot tasks.</li>
+    <li><b>Capture the session.</b>Three options, from easiest to most complete. (a) <em>Native transcripts:</em> Claude Code writes JSONL transcripts under <code>~/.claude/projects/&lt;project&gt;/&lt;session&gt;.jsonl</code>, and Codex CLI writes session files under <code>~/.codex/sessions/</code>. (b) <em>Structured streaming:</em> <code>claude -p "…" --output-format stream-json --verbose</code> emits every event as JSON. (c) <em>An HTTP proxy:</em> point the CLI's API base URL at a local logging proxy to see the exact request bodies, including the system prompt and tool schemas. Only do this with your own account and tools you are permitted to instrument. You will build a proper proxy in Chapter 5.3.</li>
+    <li><b>Parse it.</b>The script below reads a Claude Code transcript and prints one row per model call with token accounting. The transcript format is internal and can change between versions, so the script reads fields defensively.</li>
+    <li><b>Annotate.</b>For each event, add a column <code>plane</code> (1, 2, or 3) and a column <code>default?</code> marking whether a hidden default shaped it, such as a truncation, a timeout, or an auto-allowed permission.</li>
+    <li><b>Chart.</b>Draw the waterfall: for each call, a stacked bar of cache-read, cache-write, and uncached input tokens (like Figure 3). Mark compaction events and subagent calls.</li>
+    <li><b>Write it up.</b>One page: where the tokens went, which three defaults mattered most, and one change you predict would cut cost by 20% without hurting quality. You will test that prediction in Chapter 1.2.</li>
+  </ol>
+  <div class="file"><span class="path">lab02_waterfall.py</span><span class="tag">python 3.11+</span></div>
+<pre><code><span class="t-c">"""Per-call token accounting from a Claude Code session transcript (JSONL)."""</span>
+<span class="t-k">import</span> json, sys
+
+<span class="t-k">def</span> calls(path):
+    seen = set()
+    <span class="t-k">for</span> line <span class="t-k">in</span> open(path):
+        <span class="t-k">try</span>:
+            ev = json.loads(line)
+        <span class="t-k">except</span> json.JSONDecodeError:
+            <span class="t-k">continue</span>
+        <span class="t-k">if</span> ev.get(<span class="t-s">"type"</span>) != <span class="t-s">"assistant"</span>:
+            <span class="t-k">continue</span>
+        rid = ev.get(<span class="t-s">"requestId"</span>)        <span class="t-c"># one API call may be split across several lines</span>
+        <span class="t-k">if</span> rid <span class="t-k">in</span> seen:
+            <span class="t-k">continue</span>
+        seen.add(rid)
+        msg = ev.get(<span class="t-s">"message"</span>) <span class="t-k">or</span> {}
+        u = msg.get(<span class="t-s">"usage"</span>) <span class="t-k">or</span> {}
+        tools = [b.get(<span class="t-s">"name"</span>) <span class="t-k">for</span> b <span class="t-k">in</span> msg.get(<span class="t-s">"content"</span>, []) <span class="t-k">if</span> isinstance(b, dict) <span class="t-k">and</span> b.get(<span class="t-s">"type"</span>) == <span class="t-s">"tool_use"</span>]
+        <span class="t-k">yield</span> {
+            <span class="t-s">"subagent"</span>: ev.get(<span class="t-s">"isSidechain"</span>, <span class="t-k">False</span>),
+            <span class="t-s">"uncached"</span>: u.get(<span class="t-s">"input_tokens"</span>, <span class="t-n">0</span>),
+            <span class="t-s">"cache_write"</span>: u.get(<span class="t-s">"cache_creation_input_tokens"</span>, <span class="t-n">0</span>),
+            <span class="t-s">"cache_read"</span>: u.get(<span class="t-s">"cache_read_input_tokens"</span>, <span class="t-n">0</span>),
+            <span class="t-s">"output"</span>: u.get(<span class="t-s">"output_tokens"</span>, <span class="t-n">0</span>),
+            <span class="t-s">"tools"</span>: tools,
+        }
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    rows = list(calls(sys.argv[<span class="t-n">1</span>]))
+    tot = {k: sum(r[k] <span class="t-k">for</span> r <span class="t-k">in</span> rows) <span class="t-k">for</span> k <span class="t-k">in</span> (<span class="t-s">"uncached"</span>, <span class="t-s">"cache_write"</span>, <span class="t-s">"cache_read"</span>, <span class="t-s">"output"</span>)}
+    inp = tot[<span class="t-s">"uncached"</span>] + tot[<span class="t-s">"cache_write"</span>] + tot[<span class="t-s">"cache_read"</span>]
+    <span class="t-k">for</span> i, r <span class="t-k">in</span> enumerate(rows, <span class="t-n">1</span>):
+        ctx = r[<span class="t-s">"uncached"</span>] + r[<span class="t-s">"cache_write"</span>] + r[<span class="t-s">"cache_read"</span>]
+        print(<span class="t-s">f"{i:4d} ctx={ctx:8,d} read={r['cache_read']:8,d} write={r['cache_write']:7,d} "</span>
+              <span class="t-s">f"out={r['output']:6,d} {'SUB ' if r['subagent'] else ''}{','.join(r['tools'])}"</span>)
+    print(<span class="t-s">f"\n{len(rows)} calls · input {inp:,} · cache hit rate {tot['cache_read'] / max(inp, 1):.1%}"</span>)
+    <span class="t-c"># relative input cost with caching, using list-price multipliers (write 1.25x, read 0.1x)</span>
+    cost = tot[<span class="t-s">"uncached"</span>] + <span class="t-n">1.25</span> * tot[<span class="t-s">"cache_write"</span>] + <span class="t-n">0.1</span> * tot[<span class="t-s">"cache_read"</span>]
+    print(<span class="t-s">f"input cost vs. no caching: {cost / max(inp, 1):.2f}x"</span>)</code></pre>
+  <div class="note warn">
+    <span class="h">Privacy and hygiene</span>
+    <p>Transcripts contain everything the agent saw, including file contents and possibly secrets. Keep them out of git (the course's <code>.gitignore</code> should exclude them). Redact before sharing, and prefer aggregate numbers, as this chapter does, when you publish anything.</p>
+  </div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">14</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 0.2 — draw it from memory</span>
+    <p>Draw the three-plane diagram for your target system from memory. For each component, mark whether it is <strong>safely mutable by an automated evolver</strong>. Justify each "no."</p>
+  </div>
+  <p>You pass if your diagram has at least 7 Plane 1, 6 Plane 2, and 4 Plane 3 elements; every component carries a mutability mark; and every "no" names the specific failure an automated edit could cause (for example: "an evolver that edits the Stop hook can make it always approve, so every verification signal downstream becomes meaningless"). Strong answers also identify a component that is <em>conditionally</em> mutable and state the condition, such as "tool implementations: only with a sandboxed test run and a human review of any new network or filesystem capability."</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">15</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>A team proposes moving their system prompt from <code>prompts/system.md</code> into a Python f-string "for speed." What do they lose?</summary><div class="a"><p>File-level representation. The prompt can no longer be diffed and reviewed as a document, edited by an automated evolver, versioned and reverted independently of code, or hashed to check cache-prefix stability. They have moved a Plane 2 artifact into Plane 1 code. Any speed difference is negligible next to a model call.</p></div></details>
+  <details class="q"><summary>Why does a change to Plane 1 affect "every task" while a change to a skill affects only "classes of tasks"?</summary><div class="a"><p>Plane 1 components run on every turn of every session: every request passes through the context assembler, every tool call through the gate. A skill activates only when its description matches the task, so its body is loaded, and its behavior changes things, only for that class of task.</p></div></details>
+  <details class="q"><summary>In the real session in Figure 3, why was ~22k of the first call's ~32k tokens already a cache read?</summary><div class="a"><p>The system prompt and built-in tool schemas are byte-identical across sessions in the same harness version, and they come first in the prompt. An earlier session had already written that prefix to the provider's cache, and the cache entry was still alive, so the new session reused it. The ~10k written fresh was the session-specific part: memory files, environment details, and the first user message.</p></div></details>
+  <details class="q"><summary>Give one example of the "harness coupling problem."</summary><div class="a"><p>Adding a verbose PostToolUse linter hook improves code quality per edit (a local win), but its output inflates every tool result, which triggers compaction sooner, which drops the failure ledger, which makes the agent retry an approach that already failed (a global loss). Each layer looks fine alone; the system regresses.</p></div></details>
+  <details class="q"><summary>Why must the trace writer be immutable to an automated evolver, even if editing it would improve performance?</summary><div class="a"><p>The evolver's edits are accepted or rejected on evidence derived from traces. If it can edit the trace writer, it can change the evidence it is judged on, by omitting failures or rewriting outcomes. That is reward hacking against the measurement system itself, and afterward no reported improvement can be trusted.</p></div></details>
+  <details class="q"><summary>What is HarnessX's "seesaw constraint," and what pathology does it address?</summary><div class="a"><p>A candidate harness edit is accepted only if it does not regress any task that was previously solved. It addresses catastrophic forgetting: an edit that fixes failure pattern A while silently breaking pattern B through shared context, tools, or control rules.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">16</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Plane 1 · core runtime</dt><dd>The always-on machinery: loop, model client, context assembly, tools, sandbox, policy, traces.</dd>
+    <dt>Plane 2 · extension surface</dt><dd>User-authored, file-based, optional components: hooks, commands, skills, subagents, MCP servers, plugins.</dd>
+    <dt>Plane 3 · workflow patterns</dt><dd>Conventions for using Planes 1 and 2 across many context windows: state artifacts, git discipline, role separation, outer loops.</dd>
+    <dt>Standing context</dt><dd>Tokens present in every request regardless of the task: system prompt, tool schemas, memory, skill descriptions.</dd>
+    <dt>Mutation surface</dt><dd>The set of harness components an automated evolver is permitted to edit.</dd>
+    <dt>Component observability</dt><dd>AHE's term: every editable component has a file-level representation, making edits explicit and revertible.</dd>
+    <dt>Seesaw constraint</dt><dd>HarnessX's acceptance rule that an edit must not regress any previously solved task.</dd>
+    <dt>Inner / outer harness</dt><dd>The vendor-shipped harness vs. what users assemble on top of it.</dd>
+    <dt>Obsolescence debt</dt><dd>Harness structure built for a weaker model that has become overhead.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All three curriculum sources for this chapter were located and read. The ETCLOVG survey was read from its project page; its PDF is hosted on OpenReview. HarnessX was read from its arXiv full text. The essay was read on the author's site. The curriculum calls the ETCLOVG survey "a seven-layer alternative to the three-plane model," which is accurate: it is a different cut, not a competing claim. The real-session token figures in Section 07 were computed from a Claude Code transcript in this repository's project history, aggregated so that no content is shown. Additional sources: Anthropic's <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Effective harnesses for long-running agents</a> (for Plane 3) and the HarnessX failure analysis (§6.6).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="0-1-what-a-harness-is.html"><span>← Previous</span>0.1 What a harness is</a>
+  <a class="next" href="1-1-the-agentic-loop.html"><span>Next →</span>1.1 The agentic loop</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 0.2 · Part 0 · Orientation.</p></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Appendix A · Reading List — Agent Harness Engineering</title>
+<meta name="description" content="Appendix A: the curriculum's consolidated reading list in four priority tiers, each entry with a one-line takeaway and links to the chapters that explain it, followed by an index of every paper and source given a deep dive in the book.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Appendix A</div>
+  <nav id="toc">
+    <a href="#how"><span class="n">01</span><span>How to use this list</span><i class="lv dot1"></i></a>
+    <a href="#tiers"><span class="n">02</span><span>The four tiers</span><i class="lv dot2"></i></a>
+    <a href="#catalog"><span class="n">03</span><span>Living catalog</span><i class="lv dot1"></i></a>
+    <a href="#all"><span class="n">04</span><span>Every deep dive</span><i class="lv dot2"></i></a>
+    <a href="#method"><span class="n">05</span><span>How to read a paper</span><i class="lv dot3"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-5-continual-learning-benchmarks.html"><b>← Previous</b>5.5 Continual learning</a>
+    <a href="appendix-b-metrics-and-glossary.html"><b>Next →</b>Appendix B · Metrics</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Appendices</div>
+  <span class="badge">Appendix A</span>
+  <h1>Reading List by Priority</h1>
+  <p class="standfirst">The curriculum's consolidated reading list, tier by tier. Each entry has the one-sentence takeaway from its deep dive in this book and links to every chapter that discusses it. After the tiers comes an index of every paper and source the book explains, by chapter.</p>
+</header>
+
+<section id="how" class="measure">
+  <h2><span class="hn">01</span>How to use this list <span class="lvl l1">Foundations</span></h2>
+  <p>Read in tier order, not publication order. Tier 1 is what the course is built on. Tier 4 is the methodological criticism to reread before you publish or present any result. The "Covered in" links go straight to the deep-dive card in the relevant chapter, where you'll find the setup, the numbers, and a "where to be skeptical" note.</p>
+  <div class="note errata"><span class="h">One link corrected</span><p>The curriculum links the Agent Harness Survey to arXiv 2605.29682, which is a different paper. The entry below points to the survey's actual location on Preprints.org. See <a href="0-1-what-a-harness-is.html">Chapter 0.1</a>.</p></div>
+</section>
+
+<section id="tiers" class="measure">
+  <h2><span class="hn">02</span>The four tiers <span class="lvl l2">Working knowledge</span></h2>
+  <h3>Tier 1 — read completely, twice</h3>
+  <p>The papers the course is built on. Read them end to end, then again after the labs that use them.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Reading</th><th>Takeaway</th><th>Covered in</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://arxiv.org/abs/2405.15793">SWE-agent (ACI)</a></td><td>language models are a new kind of user and need interfaces designed for them; a simple ReAct loop with a carefully designed agent-computer interface (ACI) beat a plain shell by 64% relative on SWE-bench.</td><td><a href="1-1-the-agentic-loop.html#p-sweagent">1.1</a>, <a href="1-5-the-tool-layer.html#p-swe">1.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2604.25850">AHE: Agentic Harness Engineering</a></td><td>automatic harness evolution is bottlenecked by observability, not by the evolving agent&#x27;s capability. Make components files, distill trajectories into layered evidence, and make every edit a falsifiable prediction, and a fixed model&#x27;s Terminal-Bench 2 pass@1 rises from 69.7% to 77.0% over ten rounds.</td><td><a href="1-8-the-observability-plane.html#p-ahe">1.8</a>, <a href="2-3-skills.html#p-ahe4">2.3</a>, <a href="4-1-the-case-for-evolution.html#p-ahe-co">4.1</a>, <a href="4-2-observability-driven-evolution.html#p-ahe-full">4.2</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2606.09498">Self-Harness</a></td><td>a fixed model improves its own harness, with no human engineers and no stronger external optimizer, by mining its verifier-grounded failure patterns, proposing diverse minimal edits, and accepting only edits that pass regression testing, improving all nine model–benchmark combinations on both splits.</td><td><a href="2-1-hooks.html#p-selfharness-skim">2.1</a>, <a href="4-3-weakness-mining.html#p-selfharness">4.3</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2505.22954">Darwin Gödel Machine</a></td><td>sample parents from an ever-growing archive of self-modified coding agents, keeping &quot;worse&quot; agents as stepping stones, and both the agents and their ability to self-improve get better.</td><td><a href="4-5-source-level-self-evolution.html#p-dgm">4.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2605.27922">Harness-Bench</a></td><td>a benchmark built specifically to measure configuration-level harness effects: 106 offline, sandboxed tasks in eight workflow categories, run across six configurable harnesses and eight model backends (5,194 trajectories), showing large harness gaps and that weaker models are more harness-sensitive.</td><td><a href="0-1-what-a-harness-is.html#p-hb">0.1</a>, <a href="1-2-the-model-interface.html#p-hb">1.2</a>, <a href="3-6-harness-evals.html#p-hb">3.6</a>, <a href="4-1-the-case-for-evolution.html#p-hb-econ">4.1</a>, <a href="4-7-the-science-of-harness-effects.html#p-hb">4.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2607.21557">OpenForge RL</a></td><td>harnesses make inference stateful and multi-process, which open training stacks can&#x27;t express, so train inside the real harness through a recording proxy and remote containers.</td><td><a href="5-1-the-train-deploy-mismatch.html#p-openforge-intro">5.1</a>, <a href="5-2-harness-native-rl.html#p-openforge">5.2</a></td></tr>
+      <tr><td><a href="https://www.anthropic.com/engineering/building-effective-agents">Anthropic — Building Effective Agents</a></td><td>from dozens of customer deployments, the most successful agentic systems used simple, composable patterns rather than heavy frameworks; start with the simplest thing that works and add autonomy only when it measurably helps.</td><td><a href="0-1-what-a-harness-is.html#p-bea">0.1</a></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Tier 2 — read the method and results</h3>
+  <p>Systems and studies you need to know well enough to compare and critique.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Reading</th><th>Takeaway</th><th>Covered in</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://www.preprints.org/manuscript/202604.0428">Agent Harness Survey (Meng et al.) — corrected link</a></td><td>the first systematic survey of agent harnesses, which defines a harness as six runtime governance functions, gives the execution loop formal semantics, and classifies 23 systems (34 in the living repository) in a completeness matrix showing that production-ready systems implement all six.</td><td><a href="0-1-what-a-harness-is.html#p-survey">0.1</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2603.28052">Meta-Harness</a></td><td>a coding-agent proposer with filesystem access to every prior harness&#x27;s code, scores, and raw traces out-searches compressed-feedback optimizers, and the raw traces are the ingredient that matters.</td><td><a href="4-4-harness-as-optimization.html#p-metaharness">4.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2603.03329">AutoHarness</a></td><td>a small model writes per-game code that makes illegal moves impossible, using Thompson-sampled tree search over code refinements, and the resulting model+harness beats a much larger model.</td><td><a href="4-4-harness-as-optimization.html#p-autoharness">4.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2504.15228">SICA</a></td><td>an agent with basic coding tools edits its own codebase, with the best archived version acting as the next editor, and gets 17% → 53% on a SWE-bench Verified subset plus gains on LiveCodeBench and synthetic tasks.</td><td><a href="4-5-source-level-self-evolution.html#p-sica">4.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2510.21614">Huxley-Gödel Machine</a></td><td>select which agent to self-modify by its clade&#x27;s pooled success (an estimate of long-run self-improvement potential), not its own score, and decouple expansion from evaluation.</td><td><a href="4-5-source-level-self-evolution.html#p-hgm">4.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2607.26598">Living-Harness</a></td><td>keep tools and base context frozen, but after each evaluated episode write bounded, evidence-grounded updates to an episodic memory (triggers, failure patterns, recovery actions) and a state graph (repair edges), so the same failure doesn&#x27;t recur in later tasks.</td><td><a href="3-3-state-artifacts-and-commit-discipline.html#p-living">3.3</a>, <a href="4-5-source-level-self-evolution.html#p-living">4.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2605.22794">MOSS</a></td><td>close the loop from real user failures to deployed harness-code fixes, with deterministic orchestration, external coding-agent edits, replay verification, user-consented promotion, and health-probed rollback.</td><td><a href="4-5-source-level-self-evolution.html#p-moss">4.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2606.12882">HarnessBridge</a></td><td>a 0.8B model, instruction-tuned on curated harness decisions, both compresses what the agent sees and filters what it does, matching or beating specialized harnesses with far fewer tokens.</td><td><a href="4-6-learnable-harness-controllers.html#p-bridge">4.6</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2605.24220">Polar</a></td><td>proxy a black-box harness&#x27;s model calls, record token-level data, reconstruct token-faithful trajectories, and serve them asynchronously to any trainer.</td><td><a href="5-3-black-box-trajectory-capture.html#p-polar">5.3</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2606.17546">SEAGym</a></td><td>to tell whether a self-evolving agent really improves, record its harness at each evaluation point and measure it on separate views (training batches, frozen update-validation, held-out in-distribution and out-of-distribution tests, replay for forgetting) and on cost, with every metric recomputable from saved records.</td><td><a href="1-8-the-observability-plane.html#p-seagym">1.8</a>, <a href="4-8-open-problems.html#p-seagym">4.8</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2601.11868">Terminal-Bench</a></td><td>89 hard, human-verified terminal tasks, each an instruction, a Docker image, tests over the final container state, a human-written oracle solution, and a time limit; frontier agents resolved under 65% at release.</td><td><a href="1-6-the-execution-environment.html#p-tb">1.6</a>, <a href="3-5-planner-generator-evaluator.html#p-tb2">3.5</a>, <a href="4-7-the-science-of-harness-effects.html#p-tb">4.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2503.18813">CaMeL</a></td><td>wrap the LLM in a protective system layer that extracts the task&#x27;s control flow from the trusted user query only, executes it in an interpreter that tracks where every value came from and who may read it, and enforces security policies at each tool call, solving 77% of AgentDojo tasks with provable security versus 84% undefended.</td><td><a href="1-7-the-policy-engine.html#p-camel">1.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2408.08435">ADAS</a></td><td>define agents in code and let a meta agent program new ones from an ever-growing archive of prior discoveries. Hand-designed agents, it argues, will go the way of hand-designed features.</td><td><a href="4-4-harness-as-optimization.html#p-adas">4.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2510.04618">ACE: Agentic Context Engineering</a></td><td>treat a context (a system prompt or an agent&#x27;s memory) as an evolving playbook of itemized strategies, updated by small, deterministic deltas distilled from execution feedback, instead of rewriting it wholesale; this avoids &quot;context collapse&quot; and improves agents without changing weights.</td><td><a href="1-4-context-engineering-under-pressure.html#p-ace">1.4</a>, <a href="4-2-observability-driven-evolution.html#p-ace">4.2</a></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Tier 3 — foundations and context</h3>
+  <p>The earlier work the field builds on. Know the idea and the headline result.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Reading</th><th>Takeaway</th><th>Covered in</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://arxiv.org/abs/2210.03629">ReAct</a></td><td>let the model interleave free-text thoughts with environment actions, so reasoning can plan and track actions while actions ground reasoning in real observations. This Thought → Action → Observation cycle is the ancestor of every agent loop in this book.</td><td><a href="1-1-the-agentic-loop.html#p-react">1.1</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2303.11366">Reflexion</a></td><td>instead of updating weights after a failure, have the model write a short verbal lesson (&quot;I assumed I was holding the key; next time check inventory first&quot;), store it in memory, and retry with that lesson in context. Reinforcement learning, but the &quot;parameters&quot; are text.</td><td><a href="1-1-the-agentic-loop.html#p-reflexion">1.1</a>, <a href="3-5-planner-generator-evaluator.html#p-reflexion2">3.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2302.04761">Toolformer</a></td><td>a model can learn when and how to call APIs (calculator, Q&amp;A, search, translation, calendar) in a self-supervised way, by inserting candidate calls into ordinary text and keeping only those whose results make the following tokens easier to predict.</td><td><a href="1-5-the-tool-layer.html#p-toolformer">1.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2305.16291">Voyager</a></td><td>a GPT-4 agent in Minecraft that keeps exploring, writes code for each new behavior, verifies it, and stores working programs in a growing skill library it can retrieve and compose. It obtains 3.3× more unique items, travels 2.3× farther, and reaches tech-tree milestones up to 15.3× faster than prior methods, with no fine-tuning.</td><td><a href="2-3-skills.html#p-voyager">2.3</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2310.08560">MemGPT</a></td><td>borrow virtual memory from operating systems: split context into a fixed in-window &quot;main context&quot; and unlimited &quot;external context,&quot; and let the model page data between them with function calls, so a fixed-window model behaves as if its memory were unbounded.</td><td><a href="1-3-context-assembly-and-memory.html#p-memgpt">1.3</a>, <a href="1-4-context-engineering-under-pressure.html#p-memgpt2">1.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2307.03172">Lost in the Middle</a></td><td>models use information at the beginning and end of their context far better than information in the middle, and longer-context models are not automatically better at using their context.</td><td><a href="1-4-context-engineering-under-pressure.html#p-litm">1.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2310.06770">SWE-bench</a></td><td>real GitHub issues with the tests their fixes added make a scalable, execution-based verifier for software engineering. The verifier&#x27;s own flaws had to be fixed by human annotation before scores meant what they seemed to.</td><td><a href="3-5-planner-generator-evaluator.html#p-swebench">3.5</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2406.12045">τ-bench</a></td><td>a benchmark where agents use domain APIs while talking to a simulated user and following a written policy, graded by comparing the final database state to a goal state, which shows that agents fail often and, worse, inconsistently.</td><td><a href="1-5-the-tool-layer.html#p-tau">1.5</a>, <a href="3-6-harness-evals.html#p-tau">3.6</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2406.13352">AgentDojo</a></td><td>an extensible environment with 97 realistic user tasks across four suites (workspace, Slack, travel, banking), 70 tools, and 629 security test cases that pair user tasks with injected attacker goals, measuring both how often agents stay useful and how often attacks succeed.</td><td><a href="1-7-the-policy-engine.html#p-agentdojo">1.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2302.12173">Indirect Prompt Injection (Greshake et al.)</a></td><td>once an LLM application retrieves content, anyone who can write that content can instruct the model, so &quot;LLM-integrated applications blur the line between data and instructions,&quot; and attackers can steer them remotely without ever talking to them.</td><td><a href="1-7-the-policy-engine.html#p-greshake">1.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2407.16741">OpenHands</a></td><td>an MIT-licensed platform (formerly OpenDevin) whose architecture of agent abstraction, event stream, and sandboxed runtime is the clearest open reference for how a production-grade agent loop is structured.</td><td><a href="1-1-the-agentic-loop.html#p-openhands">1.1</a>, <a href="2-8-the-agent-sdk.html#p-openhands">2.8</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2310.03714">DSPy</a></td><td>program with signatures and modules instead of prompt strings, and let a compiler optimize the prompts and demonstrations against your metric.</td><td><a href="4-4-harness-as-optimization.html#p-dspy">4.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2406.07496">TextGrad</a></td><td>backpropagate LLM-written criticism through a computation graph of LLM calls and update each text variable with &quot;textual gradient descent.&quot;</td><td><a href="4-4-harness-as-optimization.html#p-textgrad">4.4</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2507.21046">A Survey of Self-Evolving Agents</a></td><td>a systematic map of self-evolving agents organized by what is evolved (model, context, tools, architecture), when (within a task or between tasks), how (reward-based, imitation, population-based), and where (general versus domain-specific), with a formal definition, evaluation guidance, and open problems.</td><td><a href="4-1-the-case-for-evolution.html#p-survey-sea">4.1</a>, <a href="4-8-open-problems.html#p-survey">4.8</a></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Tier 4 — methodological criticism (read before publishing anything)</h3>
+  <p>The papers that tell you why your result might not mean what you think.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Reading</th><th>Takeaway</th><th>Covered in</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://arxiv.org/abs/2605.23950">Stop Comparing LLM Agents Without Disclosing the Harness</a></td><td>on long-horizon tasks with comparable frontier models, the harness often explains more of the variance in agent performance than the model does, so leaderboards that do not disclose the harness systematically credit harness gains to models.</td><td><a href="0-1-what-a-harness-is.html#p-stop">0.1</a>, <a href="3-6-harness-evals.html#p-sc">3.6</a>, <a href="4-7-the-science-of-harness-effects.html#p-stop">4.7</a></td></tr>
+      <tr><td><a href="https://arxiv.org/abs/2607.12227">Rethinking the Evaluation of Harness Evolution</a></td><td>at matched budget and on held-out tasks, Terminal-Bench harness evolution doesn&#x27;t beat simple test-time scaling, but per-task harness adaptation wins big on long-horizon games where the harness is the bottleneck.</td><td><a href="4-7-the-science-of-harness-effects.html#p-rethinking">4.7</a></td></tr>
+      <tr><td><a href="https://cognition.ai/blog/dont-build-multi-agents">Cognition — Don&#x27;t Build Multi-Agents</a></td><td>in 2025-era systems, splitting work across agents disperses decision-making and context, producing fragile results; build single-threaded agents and manage long histories with compression rather than delegation.</td><td><a href="2-4-subagents.html#p-cognition">2.4</a></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="catalog" class="measure">
+  <h2><span class="hn">03</span>The living catalog <span class="lvl l1">Foundations</span></h2>
+  <p><a href="https://github.com/Gloriaameng/Awesome-Agent-Harness">Awesome-Agent-Harness</a> is a community catalog of more than a hundred harness papers (discussed in <a href="0-1-what-a-harness-is.html">Chapter 0.1</a>). Check it monthly. The curriculum's warning is worth taking literally: this field moves fast enough that any fixed reading list decays within two quarters. Several papers in this book appeared after the curriculum was written, and some of its links had already moved.</p>
+</section>
+
+<section id="all" class="measure">
+  <h2><span class="hn">04</span>Every deep dive in the book <span class="lvl l2">Working knowledge</span></h2>
+  <p>All 132 papers and sources that get a deep-dive card, in chapter order. A paper discussed in several chapters appears once per chapter, because each chapter reads it for a different purpose.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Chapter</th><th>Title</th><th>Link</th></tr></thead>
+    <tbody>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-survey">0.1</a></td><td>Agent Harness for Large Language Model Agents: A Survey</td><td><a href="https://www.preprints.org/manuscript/202604.0428">source</a></td></tr>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-stop">0.1</a></td><td>Stop Comparing LLM Agents Without Disclosing the Harness</td><td><a href="https://arxiv.org/abs/2605.23950">source</a></td></tr>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-bea">0.1</a></td><td>Building Effective Agents</td><td><a href="https://www.anthropic.com/engineering/building-effective-agents">source</a></td></tr>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-awesome">0.1</a></td><td>Awesome-Agent-Harness</td><td><a href="https://github.com/Gloriaameng/Awesome-Agent-Harness">source</a></td></tr>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-efc">0.1</a></td><td>Scaling Laws for Agent Harnesses via Effective Feedback Compute</td><td><a href="https://arxiv.org/abs/2605.29682">source</a></td></tr>
+      <tr><td><a href="0-1-what-a-harness-is.html#p-hb">0.1</a></td><td>Harness-Bench: Measuring Harness Effects across Models in Realistic Agent Workflows</td><td><a href="https://arxiv.org/abs/2605.27922">source</a></td></tr>
+      <tr><td><a href="0-2-anatomy-of-a-harness.html#p-etclovg">0.2</a></td><td>Agent Harness Engineering: A Survey (the ETCLOVG taxonomy)</td><td><a href="https://picrew.github.io/LLM-Harness/">source</a></td></tr>
+      <tr><td><a href="0-2-anatomy-of-a-harness.html#p-harnessx">0.2</a></td><td>HarnessX: A Composable, Adaptive, and Evolvable Agent Harness Foundry</td><td><a href="https://arxiv.org/abs/2606.14249">source</a></td></tr>
+      <tr><td><a href="0-2-anatomy-of-a-harness.html#p-debt">0.2</a></td><td>Hidden Technical Debt of AI Systems: Agent Harness</td><td><a href="https://leehanchung.github.io/blogs/2026/05/08/hidden-technical-debt-agent-harness/">source</a></td></tr>
+      <tr><td><a href="1-1-the-agentic-loop.html#p-react">1.1</a></td><td>ReAct: Synergizing Reasoning and Acting in Language Models</td><td><a href="https://arxiv.org/abs/2210.03629">source</a></td></tr>
+      <tr><td><a href="1-1-the-agentic-loop.html#p-reflexion">1.1</a></td><td>Reflexion: Language Agents with Verbal Reinforcement Learning</td><td><a href="https://arxiv.org/abs/2303.11366">source</a></td></tr>
+      <tr><td><a href="1-1-the-agentic-loop.html#p-sweagent">1.1</a></td><td>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</td><td><a href="https://arxiv.org/abs/2405.15793">source</a></td></tr>
+      <tr><td><a href="1-1-the-agentic-loop.html#p-openhands">1.1</a></td><td>OpenHands: An Open Platform for AI Software Developers as Generalist Agents</td><td><a href="https://arxiv.org/abs/2407.16741">source</a></td></tr>
+      <tr><td><a href="1-2-the-model-interface.html#p-caching">1.2</a></td><td>Anthropic — Prompt caching (and the Messages API reference)</td><td><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">source</a></td></tr>
+      <tr><td><a href="1-2-the-model-interface.html#p-stream">1.2</a></td><td>Streaming and tool-use specifications (read the raw event grammar)</td><td><a href="https://platform.claude.com/docs/en/build-with-claude/streaming">source</a></td></tr>
+      <tr><td><a href="1-2-the-model-interface.html#p-hb">1.2</a></td><td>Harness-Bench: Measuring Harness Effects across Models in Realistic Agent Workflows</td><td><a href="https://arxiv.org/abs/2605.27922">source</a></td></tr>
+      <tr><td><a href="1-2-the-model-interface.html#p-tail">1.2</a></td><td>The Tail at Scale</td><td>—</td></tr>
+      <tr><td><a href="1-3-context-assembly-and-memory.html#p-ce">1.3</a></td><td>Effective Context Engineering for AI Agents</td><td><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">source</a></td></tr>
+      <tr><td><a href="1-3-context-assembly-and-memory.html#p-memgpt">1.3</a></td><td>MemGPT: Towards LLMs as Operating Systems</td><td><a href="https://arxiv.org/abs/2310.08560">source</a></td></tr>
+      <tr><td><a href="1-3-context-assembly-and-memory.html#p-awm">1.3</a></td><td>Agent Workflow Memory</td><td><a href="https://arxiv.org/abs/2409.07429">source</a></td></tr>
+      <tr><td><a href="1-3-context-assembly-and-memory.html#p-ga">1.3</a></td><td>Generative Agents: Interactive Simulacra of Human Behavior</td><td><a href="https://arxiv.org/abs/2304.03442">source</a></td></tr>
+      <tr><td><a href="1-4-context-engineering-under-pressure.html#p-litm">1.4</a></td><td>Lost in the Middle: How Language Models Use Long Contexts</td><td><a href="https://arxiv.org/abs/2307.03172">source</a></td></tr>
+      <tr><td><a href="1-4-context-engineering-under-pressure.html#p-ace">1.4</a></td><td>ACE: Agentic Context Engineering — Evolving Contexts for Self-Improving Language Models</td><td><a href="https://arxiv.org/abs/2510.04618">source</a></td></tr>
+      <tr><td><a href="1-4-context-engineering-under-pressure.html#p-memgpt2">1.4</a></td><td>MemGPT: Towards LLMs as Operating Systems</td><td><a href="https://arxiv.org/abs/2310.08560">source</a></td></tr>
+      <tr><td><a href="1-4-context-engineering-under-pressure.html#p-chroma">1.4</a></td><td>Context Rot: How Increasing Input Tokens Impacts LLM Performance</td><td><a href="https://www.trychroma.com/research/context-rot">source</a></td></tr>
+      <tr><td><a href="1-5-the-tool-layer.html#p-swe">1.5</a></td><td>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</td><td><a href="https://arxiv.org/abs/2405.15793">source</a></td></tr>
+      <tr><td><a href="1-5-the-tool-layer.html#p-toolformer">1.5</a></td><td>Toolformer: Language Models Can Teach Themselves to Use Tools</td><td><a href="https://arxiv.org/abs/2302.04761">source</a></td></tr>
+      <tr><td><a href="1-5-the-tool-layer.html#p-tools-guide">1.5</a></td><td>Writing Effective Tools for Agents — with Agents</td><td><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">source</a></td></tr>
+      <tr><td><a href="1-5-the-tool-layer.html#p-tau">1.5</a></td><td>τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains</td><td><a href="https://arxiv.org/abs/2406.12045">source</a></td></tr>
+      <tr><td><a href="1-6-the-execution-environment.html#p-osworld">1.6</a></td><td>OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments</td><td><a href="https://arxiv.org/abs/2404.07972">source</a></td></tr>
+      <tr><td><a href="1-6-the-execution-environment.html#p-webarena">1.6</a></td><td>WebArena: A Realistic Web Environment for Building Autonomous Agents</td><td><a href="https://arxiv.org/abs/2307.13854">source</a></td></tr>
+      <tr><td><a href="1-6-the-execution-environment.html#p-tb">1.6</a></td><td>Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces</td><td><a href="https://arxiv.org/abs/2601.11868">source</a></td></tr>
+      <tr><td><a href="1-6-the-execution-environment.html#p-threat">1.6</a></td><td>E2B, Firecracker and gVisor documentation</td><td><a href="https://firecracker-microvm.github.io/">source</a></td></tr>
+      <tr><td><a href="1-7-the-policy-engine.html#p-greshake">1.7</a></td><td>Not What You&#x27;ve Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection</td><td><a href="https://arxiv.org/abs/2302.12173">source</a></td></tr>
+      <tr><td><a href="1-7-the-policy-engine.html#p-camel">1.7</a></td><td>CaMeL: Defeating Prompt Injections by Design</td><td><a href="https://arxiv.org/abs/2503.18813">source</a></td></tr>
+      <tr><td><a href="1-7-the-policy-engine.html#p-agentdojo">1.7</a></td><td>AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents</td><td><a href="https://arxiv.org/abs/2406.13352">source</a></td></tr>
+      <tr><td><a href="1-7-the-policy-engine.html#p-cai">1.7</a></td><td>Constitutional AI: Harmlessness from AI Feedback</td><td><a href="https://arxiv.org/abs/2212.08073">source</a></td></tr>
+      <tr><td><a href="1-8-the-observability-plane.html#p-ahe">1.8</a></td><td>Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses</td><td><a href="https://arxiv.org/abs/2604.25850">source</a></td></tr>
+      <tr><td><a href="1-8-the-observability-plane.html#p-seagym">1.8</a></td><td>SEAGym: An Evaluation Environment for Self-Evolving LLM Agents</td><td><a href="https://arxiv.org/abs/2606.17546">source</a></td></tr>
+      <tr><td><a href="1-8-the-observability-plane.html#p-otel">1.8</a></td><td>OpenTelemetry Semantic Conventions for Generative AI</td><td><a href="https://github.com/open-telemetry/semantic-conventions-genai">source</a></td></tr>
+      <tr><td><a href="2-1-hooks.html#p-hooksdoc">2.1</a></td><td>Claude Code hooks reference</td><td><a href="https://code.claude.com/docs/en/hooks">source</a></td></tr>
+      <tr><td><a href="2-1-hooks.html#p-selfharness-skim">2.1</a></td><td>Self-Harness: Harnesses That Improve Themselves</td><td><a href="https://arxiv.org/abs/2606.09498">source</a></td></tr>
+      <tr><td><a href="2-2-slash-commands-and-output-styles.html#p-cmds">2.2</a></td><td>Slash commands and skills (unified)</td><td><a href="https://code.claude.com/docs/en/slash-commands">source</a></td></tr>
+      <tr><td><a href="2-2-slash-commands-and-output-styles.html#p-styles">2.2</a></td><td>Output styles</td><td><a href="https://code.claude.com/docs/en/output-styles">source</a></td></tr>
+      <tr><td><a href="2-2-slash-commands-and-output-styles.html#p-bea2">2.2</a></td><td>Building Effective Agents — prompt chaining</td><td>—</td></tr>
+      <tr><td><a href="2-3-skills.html#p-skillsdoc">2.3</a></td><td>Agent Skills: engineering announcement, documentation, and authoring best practices</td><td><a href="https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills">source</a></td></tr>
+      <tr><td><a href="2-3-skills.html#p-voyager">2.3</a></td><td>Voyager: An Open-Ended Embodied Agent with Large Language Models</td><td><a href="https://arxiv.org/abs/2305.16291">source</a></td></tr>
+      <tr><td><a href="2-3-skills.html#p-ahe4">2.3</a></td><td>AHE §4 — skills in an evolving harness</td><td><a href="https://arxiv.org/abs/2604.25850">source</a></td></tr>
+      <tr><td><a href="2-4-subagents.html#p-anthropic-ma">2.4</a></td><td>How we built our multi-agent research system</td><td><a href="https://www.anthropic.com/engineering/multi-agent-research-system">source</a></td></tr>
+      <tr><td><a href="2-4-subagents.html#p-cognition">2.4</a></td><td>Don&#x27;t Build Multi-Agents</td><td><a href="https://cognition.ai/blog/dont-build-multi-agents">source</a></td></tr>
+      <tr><td><a href="2-4-subagents.html#p-coa">2.4</a></td><td>Chain of Agents: Large Language Models Collaborating on Long-Context Tasks</td><td><a href="https://arxiv.org/abs/2406.02818">source</a></td></tr>
+      <tr><td><a href="2-4-subagents.html#p-agentsquare">2.4</a></td><td>AgentSquare: Automatic LLM Agent Search in Modular Design Space</td><td><a href="https://arxiv.org/abs/2410.06153">source</a></td></tr>
+      <tr><td><a href="2-5-agent-teams.html#p-carlini">2.5</a></td><td>Building a C compiler with a team of parallel Claudes</td><td><a href="https://www.anthropic.com/engineering/building-c-compiler">source</a></td></tr>
+      <tr><td><a href="2-5-agent-teams.html#p-cursor">2.5</a></td><td>Scaling long-running autonomous coding</td><td><a href="https://cursor.com/blog/scaling-agents">source</a></td></tr>
+      <tr><td><a href="2-5-agent-teams.html#p-scaling">2.5</a></td><td>Towards a Science of Scaling Agent Systems</td><td><a href="https://arxiv.org/abs/2512.08296">source</a></td></tr>
+      <tr><td><a href="2-5-agent-teams.html#p-mast">2.5</a></td><td>Why Do Multi-Agent LLM Systems Fail?</td><td><a href="https://arxiv.org/abs/2503.13657">source</a></td></tr>
+      <tr><td><a href="2-6-mcp-and-connectors.html#p-spec">2.6</a></td><td>Model Context Protocol specification</td><td><a href="https://modelcontextprotocol.io/specification/latest">source</a></td></tr>
+      <tr><td><a href="2-6-mcp-and-connectors.html#p-codeexec">2.6</a></td><td>Code execution with MCP: building more efficient agents</td><td><a href="https://www.anthropic.com/engineering/code-execution-with-mcp">source</a></td></tr>
+      <tr><td><a href="2-6-mcp-and-connectors.html#p-ats">2.6</a></td><td>Introducing advanced tool use on the Claude Developer Platform</td><td><a href="https://www.anthropic.com/engineering/advanced-tool-use">source</a></td></tr>
+      <tr><td><a href="2-6-mcp-and-connectors.html#p-ragmcp">2.6</a></td><td>RAG-MCP: Mitigating Prompt Bloat in LLM Tool Selection via Retrieval-Augmented Generation</td><td><a href="https://arxiv.org/abs/2505.03275">source</a></td></tr>
+      <tr><td><a href="2-6-mcp-and-connectors.html#p-invariant">2.6</a></td><td>MCP tool poisoning attacks, and the WhatsApp rug pull</td><td><a href="https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks">source</a></td></tr>
+      <tr><td><a href="2-7-plugins-and-marketplaces.html#p-backstabber">2.7</a></td><td>Backstabber&#x27;s Knife Collection: A Review of Open Source Software Supply Chain Attacks</td><td><a href="https://arxiv.org/abs/2005.09535">source</a></td></tr>
+      <tr><td><a href="2-7-plugins-and-marketplaces.html#p-skillscan">2.7</a></td><td>Agent Skills in the Wild: An Empirical Study of Security Vulnerabilities at Scale</td><td><a href="https://arxiv.org/abs/2601.10338">source</a></td></tr>
+      <tr><td><a href="2-7-plugins-and-marketplaces.html#p-dnm">2.7</a></td><td>&quot;Do Not Mention This to the User&quot;: Detecting and Understanding Malicious Agent Skills in the Wild</td><td><a href="https://arxiv.org/abs/2602.06547">source</a></td></tr>
+      <tr><td><a href="2-7-plugins-and-marketplaces.html#p-context">2.7</a></td><td>Context Matters: Repository-Aware Security Analysis of the Agent Skill Ecosystem</td><td><a href="https://arxiv.org/abs/2603.16572">source</a></td></tr>
+      <tr><td><a href="2-8-the-agent-sdk.html#p-openhands">2.8</a></td><td>OpenHands: An Open Platform for AI Software Developers as Generalist Agents</td><td><a href="https://arxiv.org/abs/2407.16741">source</a></td></tr>
+      <tr><td><a href="2-8-the-agent-sdk.html#p-sdkdocs">2.8</a></td><td>Claude Agent SDK documentation</td><td><a href="https://code.claude.com/docs/en/agent-sdk/overview">source</a></td></tr>
+      <tr><td><a href="2-8-the-agent-sdk.html#p-promptpwnd">2.8</a></td><td>&quot;PromptPwnd&quot;: prompt injection against AI agents in CI pipelines</td><td>—</td></tr>
+      <tr><td><a href="3-1-the-multi-context-window-problem.html#p-seaeval">3.1</a></td><td>SEA-Eval: A Benchmark for Evaluating Self-Evolving Agents Beyond Episodic Assessment</td><td><a href="https://arxiv.org/abs/2604.08988">source</a></td></tr>
+      <tr><td><a href="3-1-the-multi-context-window-problem.html#p-lra">3.1</a></td><td>Effective harnesses for long-running agents</td><td><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">source</a></td></tr>
+      <tr><td><a href="3-1-the-multi-context-window-problem.html#p-hdlra">3.1</a></td><td>Harness design for long-running application development</td><td><a href="https://www.anthropic.com/engineering/harness-design-long-running-apps">source</a></td></tr>
+      <tr><td><a href="3-2-the-initializer-coder-split.html#p-lra2">3.2</a></td><td>Effective harnesses for long-running agents: the initializer and the coder</td><td><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">source</a></td></tr>
+      <tr><td><a href="3-2-the-initializer-coder-split.html#p-planact">3.2</a></td><td>Plan-and-Act: Improving Planning of Agents for Long-Horizon Tasks</td><td><a href="https://arxiv.org/abs/2503.09572">source</a></td></tr>
+      <tr><td><a href="3-2-the-initializer-coder-split.html#p-adapt">3.2</a></td><td>ADaPT: As-Needed Decomposition and Planning with Language Models</td><td><a href="https://arxiv.org/abs/2311.05772">source</a></td></tr>
+      <tr><td><a href="3-3-state-artifacts-and-commit-discipline.html#p-metr">3.3</a></td><td>Recent frontier models are reward hacking</td><td><a href="https://metr.org/blog/2025-06-05-recent-reward-hacking/">source</a></td></tr>
+      <tr><td><a href="3-3-state-artifacts-and-commit-discipline.html#p-living">3.3</a></td><td>Living-Harness Is an Interactive-Agent Evolver</td><td><a href="https://arxiv.org/abs/2607.26598">source</a></td></tr>
+      <tr><td><a href="3-4-continuous-iteration-loops.html#p-ralph">3.4</a></td><td>Ralph Wiggum as a &quot;software engineer&quot;</td><td><a href="https://ghuntley.com/ralph/">source</a></td></tr>
+      <tr><td><a href="3-4-continuous-iteration-loops.html#p-loops">3.4</a></td><td>Loop engineering: getting started with loops</td><td><a href="https://claude.com/blog/getting-started-with-loops">source</a></td></tr>
+      <tr><td><a href="3-4-continuous-iteration-loops.html#p-horizon">3.4</a></td><td>Measuring AI Ability to Complete Long Software Tasks</td><td><a href="https://arxiv.org/abs/2503.14499">source</a></td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html#p-selfrefine">3.5</a></td><td>Self-Refine: Iterative Refinement with Self-Feedback</td><td><a href="https://arxiv.org/abs/2303.17651">source</a></td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html#p-reflexion2">3.5</a></td><td>Reflexion: Language Agents with Verbal Reinforcement Learning — the verifier problem</td><td><a href="https://arxiv.org/abs/2303.11366">source</a></td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html#p-swebench">3.5</a></td><td>SWE-bench: Can Language Models Resolve Real-World GitHub Issues? — and SWE-bench Verified</td><td><a href="https://arxiv.org/abs/2310.06770">source</a></td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html#p-tb2">3.5</a></td><td>Terminal-Bench 2.0: verification as a discipline</td><td><a href="https://arxiv.org/abs/2601.11868">source</a></td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html#p-impossible">3.5</a></td><td>ImpossibleBench: Measuring LLMs&#x27; Propensity of Exploiting Test Cases</td><td><a href="https://arxiv.org/abs/2510.20270">source</a></td></tr>
+      <tr><td><a href="3-6-harness-evals.html#p-hb">3.6</a></td><td>Harness-Bench</td><td><a href="https://arxiv.org/abs/2605.27922">source</a></td></tr>
+      <tr><td><a href="3-6-harness-evals.html#p-sc">3.6</a></td><td>Stop Comparing LLM Agents Without Disclosing the Harness</td><td><a href="https://arxiv.org/pdf/2605.23950">source</a></td></tr>
+      <tr><td><a href="3-6-harness-evals.html#p-tau">3.6</a></td><td>τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains</td><td><a href="https://arxiv.org/abs/2406.12045">source</a></td></tr>
+      <tr><td><a href="3-6-harness-evals.html#p-agentbench">3.6</a></td><td>AgentBench: Evaluating LLMs as Agents</td><td><a href="https://arxiv.org/abs/2308.03688">source</a></td></tr>
+      <tr><td><a href="3-7-harness-security.html#p-adaptive">3.7</a></td><td>The Attacker Moves Second: Stronger Adaptive Attacks Bypass Defenses Against LLM Jailbreaks and Prompt Injections</td><td><a href="https://arxiv.org/abs/2510.09023">source</a></td></tr>
+      <tr><td><a href="3-7-harness-security.html#p-patterns">3.7</a></td><td>Design Patterns for Securing LLM Agents against Prompt Injections</td><td><a href="https://arxiv.org/abs/2506.08837">source</a></td></tr>
+      <tr><td><a href="3-7-harness-security.html#p-mas">3.7</a></td><td>Security Considerations for Multi-agent Systems</td><td><a href="https://arxiv.org/pdf/2603.09002">source</a></td></tr>
+      <tr><td><a href="3-7-harness-security.html#p-owasp">3.7</a></td><td>OWASP Top 10 for LLM Applications (2025 edition)</td><td>—</td></tr>
+      <tr><td><a href="4-1-the-case-for-evolution.html#p-ahe-co">4.1</a></td><td>Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses</td><td><a href="https://arxiv.org/abs/2604.25850">source</a></td></tr>
+      <tr><td><a href="4-1-the-case-for-evolution.html#p-survey-sea">4.1</a></td><td>A Survey of Self-Evolving Agents: What, When, How, and Where to Evolve on the Path to Artificial Super Intelligence</td><td><a href="https://arxiv.org/abs/2507.21046">source</a></td></tr>
+      <tr><td><a href="4-1-the-case-for-evolution.html#p-hb-econ">4.1</a></td><td>Harness-Bench: the model-tier finding</td><td><a href="https://arxiv.org/abs/2605.27922">source</a></td></tr>
+      <tr><td><a href="4-2-observability-driven-evolution.html#p-ahe-full">4.2</a></td><td>Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses</td><td><a href="https://arxiv.org/abs/2604.25850">source</a></td></tr>
+      <tr><td><a href="4-2-observability-driven-evolution.html#p-ace">4.2</a></td><td>ACE: Agentic Context Engineering — Evolving Contexts for Self-Improving Language Models</td><td><a href="https://arxiv.org/abs/2510.04618">source</a></td></tr>
+      <tr><td><a href="4-3-weakness-mining.html#p-selfharness">4.3</a></td><td>Self-Harness: Harnesses That Improve Themselves</td><td><a href="https://arxiv.org/abs/2606.09498">source</a></td></tr>
+      <tr><td><a href="4-3-weakness-mining.html#p-demoevolve">4.3</a></td><td>DemoEvolve: Demonstration-Guided Harness Evolution under Sparse Feedback</td><td><a href="https://arxiv.org/abs/2605.24539">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-autoharness">4.4</a></td><td>AutoHarness: Improving LLM Agents by Automatically Synthesizing a Code Harness</td><td><a href="https://arxiv.org/abs/2603.03329">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-metaharness">4.4</a></td><td>Meta-Harness: End-to-End Optimization of Model Harnesses</td><td><a href="https://arxiv.org/abs/2603.28052">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-adas">4.4</a></td><td>Automated Design of Agentic Systems (ADAS)</td><td><a href="https://arxiv.org/abs/2408.08435">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-aflow">4.4</a></td><td>AFlow: Automating Agentic Workflow Generation</td><td><a href="https://arxiv.org/abs/2410.10762">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-agentsquare">4.4</a></td><td>AgentSquare: Automatic LLM Agent Search in Modular Design Space</td><td><a href="https://arxiv.org/abs/2410.06153">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-dspy">4.4</a></td><td>DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines</td><td><a href="https://arxiv.org/abs/2310.03714">source</a></td></tr>
+      <tr><td><a href="4-4-harness-as-optimization.html#p-textgrad">4.4</a></td><td>TextGrad: Automatic &quot;Differentiation&quot; via Text</td><td><a href="https://arxiv.org/abs/2406.07496">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-sica">4.5</a></td><td>A Self-Improving Coding Agent (SICA)</td><td><a href="https://arxiv.org/abs/2504.15228">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-dgm">4.5</a></td><td>Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents</td><td><a href="https://arxiv.org/abs/2505.22954">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-hgm">4.5</a></td><td>Huxley-Gödel Machine: Human-Level Coding Agent Development by an Approximation of the Optimal Self-Improving Machine</td><td><a href="https://arxiv.org/abs/2510.21614">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-moss">4.5</a></td><td>MOSS: Self-Evolution through Source-Level Rewriting in Autonomous Agent Systems</td><td><a href="https://arxiv.org/abs/2605.22794">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-living">4.5</a></td><td>Living-Harness Is an Interactive-Agent Evolver</td><td><a href="https://arxiv.org/abs/2607.26598">source</a></td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html#p-godelagent">4.5</a></td><td>Gödel Agent: A Self-Referential Agent Framework for Recursive Self-Improvement</td><td><a href="https://arxiv.org/abs/2410.04444">source</a></td></tr>
+      <tr><td><a href="4-6-learnable-harness-controllers.html#p-bridge">4.6</a></td><td>HarnessBridge: Learnable Bidirectional Controller for LLM Agent Harness</td><td><a href="https://arxiv.org/abs/2606.12882">source</a></td></tr>
+      <tr><td><a href="4-6-learnable-harness-controllers.html#p-mdp">4.6</a></td><td>HarnessMDP: Learning to Control LLM Agent Harnesses with Offline Reinforcement Learning</td><td><a href="https://arxiv.org/abs/2607.05458">source</a></td></tr>
+      <tr><td><a href="4-6-learnable-harness-controllers.html#p-align">4.6</a></td><td>Harnesses for Inference-Time Alignment over Execution Trajectories</td><td><a href="https://arxiv.org/abs/2605.21516">source</a></td></tr>
+      <tr><td><a href="4-7-the-science-of-harness-effects.html#p-rethinking">4.7</a></td><td>Rethinking the Evaluation of Harness Evolution for Agents</td><td><a href="https://arxiv.org/abs/2607.12227">source</a></td></tr>
+      <tr><td><a href="4-7-the-science-of-harness-effects.html#p-tb">4.7</a></td><td>Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces</td><td><a href="https://arxiv.org/abs/2601.11868">source</a></td></tr>
+      <tr><td><a href="4-7-the-science-of-harness-effects.html#p-hb">4.7</a></td><td>Harness-Bench: Measuring Harness Effects across Models in Realistic Agent Workflows</td><td><a href="https://arxiv.org/abs/2605.27922">source</a></td></tr>
+      <tr><td><a href="4-7-the-science-of-harness-effects.html#p-interplay">4.7</a></td><td>The Interplay of Harness Design and Post-Training in LLM Agents</td><td><a href="https://arxiv.org/abs/2606.25447">source</a></td></tr>
+      <tr><td><a href="4-7-the-science-of-harness-effects.html#p-stop">4.7</a></td><td>Stop Comparing LLM Agents Without Disclosing the Harness</td><td><a href="https://arxiv.org/abs/2605.23950">source</a></td></tr>
+      <tr><td><a href="4-8-open-problems.html#p-seagym">4.8</a></td><td>SEAGym: An Evaluation Environment for Self-Evolving LLM Agents</td><td><a href="https://arxiv.org/abs/2606.17546">source</a></td></tr>
+      <tr><td><a href="4-8-open-problems.html#p-survey">4.8</a></td><td>A Survey of Self-Evolving Agents: What, When, How, and Where to Evolve on the Path to Artificial Super Intelligence</td><td><a href="https://arxiv.org/abs/2507.21046">source</a></td></tr>
+      <tr><td><a href="5-1-the-train-deploy-mismatch.html#p-openforge-intro">5.1</a></td><td>OpenForge RL: Train Harness-native Agents in Any Environment</td><td><a href="https://arxiv.org/abs/2607.21557">source</a></td></tr>
+      <tr><td><a href="5-1-the-train-deploy-mismatch.html#p-harness1">5.1</a></td><td>Harness-1: Reinforcement Learning for Search Agents with State-Externalizing Harnesses</td><td><a href="https://arxiv.org/abs/2606.02373">source</a></td></tr>
+      <tr><td><a href="5-2-harness-native-rl.html#p-openforge">5.2</a></td><td>OpenForge RL: Train Harness-native Agents in Any Environment</td><td><a href="https://arxiv.org/abs/2607.21557">source</a></td></tr>
+      <tr><td><a href="5-2-harness-native-rl.html#p-hybridflow">5.2</a></td><td>HybridFlow: A Flexible and Efficient RLHF Framework (veRL)</td><td><a href="https://arxiv.org/abs/2409.19256">source</a></td></tr>
+      <tr><td><a href="5-3-black-box-trajectory-capture.html#p-polar">5.3</a></td><td>Polar: Agentic RL on Any Harness at Scale</td><td><a href="https://arxiv.org/abs/2605.24220">source</a></td></tr>
+      <tr><td><a href="5-3-black-box-trajectory-capture.html#p-amc">5.3</a></td><td>Agentic Monte Carlo: Simulating Reinforcement Learning for Black-Box Agents</td><td><a href="https://arxiv.org/abs/2606.05296">source</a></td></tr>
+      <tr><td><a href="5-3-black-box-trajectory-capture.html#p-tsr">5.3</a></td><td>TSR: Trajectory-Search Rollouts for Multi-Turn RL of LLM Agents</td><td><a href="https://arxiv.org/abs/2602.11767">source</a></td></tr>
+      <tr><td><a href="5-4-data-flywheels.html#p-genenv">5.4</a></td><td>GenEnv: Difficulty-Aligned Co-Evolution Between LLM Agents and Environment Simulators</td><td><a href="https://arxiv.org/abs/2512.19682">source</a></td></tr>
+      <tr><td><a href="5-4-data-flywheels.html#p-swesmith">5.4</a></td><td>SWE-smith: Scaling Data for Software Engineering Agents</td><td><a href="https://arxiv.org/abs/2504.21798">source</a></td></tr>
+      <tr><td><a href="5-4-data-flywheels.html#p-swegym">5.4</a></td><td>Training Software Engineering Agents and Verifiers with SWE-Gym</td><td><a href="https://arxiv.org/abs/2412.21139">source</a></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="method" class="measure">
+  <h2><span class="hn">05</span>How to read a paper in this field <span class="lvl l3">Production depth</span></h2>
+  <ol class="steps">
+    <li><strong>Find the comparison.</strong> What exactly is compared with what, at what budget? Many "improvements" disappear at matched compute (4.7).</li>
+    <li><strong>Find the split.</strong> Were the reported tasks used for search, selection, or training? "Held-out" is used loosely (4.3, 4.4).</li>
+    <li><strong>Find the harness.</strong> Is every agent configuration disclosed? Without that, model comparisons are confounded (3.6).</li>
+    <li><strong>Count the runs.</strong> How many seeds, and are confidence intervals reported? Agent results are noisy (3.6).</li>
+    <li><strong>Check the cost.</strong> Tokens and dollars next to accuracy, or the claim is incomplete (5.5).</li>
+    <li><strong>Read the appendix.</strong> The best material is often there: Meta-Harness's search trajectory, DGM's objective-hacking case study, and Rethinking's "rational edits, marginal gains."</li>
+  </ol>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-5-continual-learning-benchmarks.html"><span>← Previous</span>5.5 Continual learning &amp; benchmarks</a>
+  <a class="next" href="appendix-b-metrics-and-glossary.html"><span>Next →</span>Appendix B · Metrics &amp; glossary</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Appendix A.</p></footer>
+</main>
+</div>
+</body>
+</html>

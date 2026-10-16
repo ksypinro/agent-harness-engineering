@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.4 Harness as an Optimization Problem — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.4: the harness as a point in a discrete design space. Synthesis from environment feedback (AutoHarness), end-to-end optimization from raw traces (Meta-Harness), program search over agent designs (ADAS, AFlow, AgentSquare), textual gradients (DSPy, TextGrad, GEPA), search hygiene (budgets, early stopping, archives, the winner's curse), and a budget-matched lab comparing greedy, archive and textual-gradient search.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.4</div>
+  <nav id="toc">
+    <a href="#space"><span class="n">01</span><span>A point in a design space</span><i class="lv dot1"></i></a>
+    <a href="#map"><span class="n">02</span><span>Four families</span><i class="lv dot1"></i></a>
+    <a href="#autoharness"><span class="n">03</span><span>Constraints into code</span><i class="lv dot2"></i></a>
+    <a href="#metaharness"><span class="n">04</span><span>Raw traces, agentic proposer</span><i class="lv dot2"></i></a>
+    <a href="#programs"><span class="n">05</span><span>Program search</span><i class="lv dot2"></i></a>
+    <a href="#textual"><span class="n">06</span><span>Textual gradients</span><i class="lv dot2"></i></a>
+    <a href="#hygiene"><span class="n">07</span><span>Search hygiene</span><i class="lv dot3"></i></a>
+    <a href="#fit"><span class="n">08</span><span>Which method, which component</span><i class="lv dot3"></i></a>
+    <a href="#debate"><span class="n">09</span><span>Raw vs distilled</span><i class="lv dot4"></i></a>
+    <a href="#frontier"><span class="n">10</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">11</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">12</span><span>Lab 4.4</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-3-weakness-mining.html"><b>← Previous</b>4.3 Weakness mining</a>
+    <a href="4-5-source-level-self-evolution.html"><b>Next →</b>4.5 Source-level self-evolution</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 12</div>
+  <span class="badge">Chapter 4.4 · Weeks 27–29</span>
+  <h1>Harness as an Optimization Problem</h1>
+  <p class="standfirst">Chapters 4.1–4.3 built an evolution loop. This chapter steps back and names what it is: <em>search</em>. The harness is a point in a large, discrete, noisy design space, and every evolution method is a strategy for moving through it on a limited evaluation budget. That framing brings decades of search theory with it: hill-climbing gets stuck, archives find stepping stones, noisy evaluations make you overrate lucky candidates, and a determined optimizer will game your metric. We tour the four main families of harness optimizers through their primary papers, then run them against each other at equal budget and measure exactly why one wins.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P12 · weeks 27–29</dd></div>
+    <div><dt>Lab output</dt><dd><code>evolve/search.py</code> + budget-matched curves</dd></div>
+    <div><dt>Builds on</dt><dd>3.6, 4.1, 4.2, 4.3</dd></div>
+    <div><dt>Reading time</dt><dd>~75 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Search space, objective, budget.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Four optimizer families and what each searches.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Hygiene: halving, archives, the winner's curse.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Who builds the abstraction: engineer or optimizer?</div>
+  </div>
+</header>
+
+<section id="space" class="measure">
+  <h2><span class="hn">01</span>The harness is a point in a design space <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Imagine perfecting a recipe. Every version you cook is a point in "recipe space": which ingredients, how much of each, what order, how long. Tasting is your evaluation: it's slow, you can only do it so many times, and the same dish tastes slightly different each time. Improving the recipe is a search problem, whether or not you call it that.</p>
+  <p>A harness is the same kind of object. Its dimensions are the components from Chapter 4.1:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Dimension</th><th>Shape</th><th>Example moves</th></tr></thead>
+    <tbody>
+      <tr><td>Prompts</td><td>Unbounded text</td><td>Rewrite an instruction, add a section, delete a rule</td></tr>
+      <tr><td>Tool sets</td><td>Combinatorial (which subset)</td><td>Add <code>test_runner</code>, remove <code>web_fetch</code></td></tr>
+      <tr><td>Tool descriptions</td><td>Text, per tool</td><td>Clarify when to use a tool, document its error format</td></tr>
+      <tr><td>Control flow</td><td>Program structure (topology)</td><td>Add a verify step before finishing, a loop breaker, a subagent</td></tr>
+      <tr><td>Hyperparameters</td><td>Small discrete or continuous ranges</td><td><code>max_turns</code>, compaction threshold, retry counts</td></tr>
+    </tbody>
+  </table></div>
+  <p>Three properties make this space hard to search, and each recurs throughout the chapter:</p>
+  <ul>
+    <li><strong>Discrete and non-differentiable.</strong> No gradient tells you which way to move. "Add a tool" isn't a direction you can take a derivative along.</li>
+    <li><strong>Expensive to evaluate.</strong> One evaluation means running the agent on dozens of tasks. Evaluations are the currency, and you'll run out of them long before you run out of ideas.</li>
+    <li><strong>Noisy.</strong> The same harness scores differently on reruns (3.6). Any optimizer that compares scores is partly comparing noise.</li>
+  </ul>
+  <p>Formally, Meta-Harness states the objective cleanly: for a fixed model M and task distribution, find the harness H that maximizes the expected reward of rollouts it produces. When cost matters as much as accuracy, the goal becomes a <strong>Pareto frontier</strong>: the set of harnesses where you can't improve one objective without worsening the other.</p>
+</section>
+
+<section id="map" class="measure">
+  <h2><span class="hn">02</span>Four families, in order of directness <span class="lvl l1">Foundations</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Family</th><th>What it searches</th><th>Feedback it uses</th><th>Representative</th></tr></thead>
+    <tbody>
+      <tr><td><b>Synthesis from environment feedback</b></td><td>Code that constrains the action space</td><td>Environment errors (illegal move, failed call)</td><td>AutoHarness</td></tr>
+      <tr><td><b>End-to-end scaffold optimization</b></td><td>The whole harness program</td><td>Raw code, scores, and traces of all past candidates</td><td>Meta-Harness</td></tr>
+      <tr><td><b>Program search over agent designs</b></td><td>Agent architectures, workflows, module combinations</td><td>Validation scores plus an archive of prior designs</td><td>ADAS, AFlow, AgentSquare</td></tr>
+      <tr><td><b>Textual gradients</b></td><td>Prompts and demonstrations (parameters inside a fixed program)</td><td>Natural-language critiques of failures</td><td>DSPy, TextGrad, GEPA</td></tr>
+    </tbody>
+  </table></div>
+  <p>"Directness" here means how directly the environment's feedback becomes the change. In AutoHarness, an illegal-move error turns straight into a code check. In textual-gradient methods, failures are turned into prose criticism, then into a prompt rewrite, then validated. Further down the list, methods are more general and more indirect.</p>
+</section>
+
+<section id="autoharness" class="measure">
+  <h2><span class="hn">03</span>AutoHarness: move the constraint into code <span class="lvl l2">Working knowledge</span></h2>
+  <p>The problem AutoHarness starts from is embarrassing: in Kaggle's GameArena chess competition, <strong>78% of Gemini-2.5-Flash's losses were due to illegal moves</strong>, not bad strategy. The model "knows" chess well enough to talk about it, but not well enough to reliably follow the rules move by move. Planning researchers call this the <em>action applicability</em> problem: knowing which actions are valid in a given state.</p>
+  <p>The fix is "code as harness." Gemini-2.5-Flash writes, for each game, a function like <code>is_legal_action(state, action)</code> and a <code>propose_action</code>, refined over several rounds from environment feedback. The search is a <strong>tree of code hypotheses with Thompson sampling</strong> choosing which node to refine next. Each node's value is its legal-move accuracy. Up to five failing steps go to a critic, then to a refiner that rewrites the code. The refined code is used in one of three ways:</p>
+  <ul>
+    <li><strong>Action filter:</strong> code enumerates legal moves and the LLM ranks them.</li>
+    <li><strong>Action verifier</strong> (the paper's focus): the LLM proposes, code checks, and an illegal proposal is retried with a warning.</li>
+    <li><strong>Policy:</strong> code picks the move itself. No LLM is called at play time.</li>
+  </ul>
+  <p>Results, on 145 TextArena games (with "available moves" hints removed to make it harder): the synthesized verifiers reached <strong>100% legal-move rate on every game</strong>, typically within about 14.5 search iterations. In head-to-head play on 16 two-player games, Flash with its harness won 56.3% of games against Gemini-2.5-Pro (38.2% for Pro). On 16 one-player games, it averaged 0.745 reward against Pro's 0.707. The extreme version, harness-as-policy with no LLM at play time, averaged 0.870 on the one-player games, above GPT-5.2-High's 0.844, at nearly zero inference cost.</p>
+  <div class="note key"><span class="h">The general lesson</span><p>Moving a constraint from the model's judgment into the harness's code is often worth more than a model upgrade. A smaller model that can't make illegal moves beats a larger model that sometimes does. You've seen this rule from several angles already: permission engines (1.7), executable edits (4.3). Before reaching for a bigger model, ask which of its failures are rule-following failures a few lines of code could make impossible.</p></div>
+</section>
+
+<section id="metaharness" class="measure">
+  <h2><span class="hn">04</span>Meta-Harness: give the optimizer everything <span class="lvl l2">Working knowledge</span></h2>
+  <p>Meta-Harness starts from a critique of existing text optimizers: they <strong>compress feedback too aggressively</strong>. Some see only the current candidate. Some see only scalar scores. Some see short LLM-written summaries. By the authors' estimate, those methods work with roughly 0.002–0.026 million tokens of feedback per iteration. A single harness evaluation in their settings can generate up to 10 million tokens of diagnostic information. Harness decisions act over long horizons (what you store at step 3 matters at step 40), so compression throws away exactly the evidence that links a failure to its cause.</p>
+  <p>Their design is minimal: <strong>a coding agent as proposer</strong> (Claude Code with Opus 4.6 in their experiments) with filesystem access to every prior candidate's source code, scores, and execution traces. There's no parent-selection rule, no fixed mutation operators, and no pre-built summaries. The proposer greps and reads what it decides is relevant. In the Terminal-Bench run it read a median of 82 files per iteration, about 41% prior source code and 40% execution traces.</p>
+  <h3>The search trajectory is the best part of the paper</h3>
+  <p>The appendix quotes the proposer's reasoning across a 10-iteration Terminal-Bench 2.0 search, and it reads like a careful engineer learning from mistakes:</p>
+  <ol class="steps">
+    <li><strong>Iterations 1–2:</strong> two different structural bug fixes, each bundled with the same new prompt template. Both regressed sharply from the 64.4% search-time baseline (to 58.9% and 57.8%).</li>
+    <li><strong>Iteration 3:</strong> the proposer noticed the shared factor. It concluded the prompt changes caused the agent to delete needed state, reverted the prompt, and tested only the structural fixes. The loss shrank to −1.1 points, consistent with the confound diagnosis.</li>
+    <li><strong>Iterations 4–6:</strong> more direct fixes to the completion logic kept regressing. Lesson learned: prompt and completion-flow edits are high risk.</li>
+    <li><strong>Iteration 7:</strong> a <em>purely additive</em> change. One shell command gathers an environment snapshot before the first model call, and nothing else changes. This became the best candidate.</li>
+    <li><strong>Iteration 8:</strong> composing the additive win with an earlier structural fix.</li>
+  </ol>
+  <p>That's Chapter 4.3's minimality principle discovered from scratch. Bundled edits can't be attributed, so the proposer had to spend iterations untangling them.</p>
+  <h3>Results and the ablation that matters</h3>
+  <p>On online text classification, Meta-Harness beat the hand-designed ACE harness by 7.7 points while using 4× fewer context tokens. It matched the next-best optimizer's <em>final</em> accuracy after only 4 evaluations, against that optimizer's 60. On retrieval-augmented math, one discovered harness improved accuracy on 200 IMO-level problems by 4.7 points on average across five models it was never searched with. On Terminal-Bench 2.0 it scored 76.4% with Opus 4.6 (hand-engineered Terminus-KIRA: 74.7%) and 37.6% with Haiku 4.5 (best prior: 35.5%).</p>
+  <p>The key ablation, on text classification, tests what the proposer gets to see:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Proposer sees</th><th>Median accuracy</th><th>Best accuracy</th></tr></thead>
+    <tbody>
+      <tr><td>Code + scores</td><td>34.6</td><td>41.3</td></tr>
+      <tr><td>Code + scores + LLM summaries of traces</td><td>34.9</td><td>38.7</td></tr>
+      <tr><td>Code + scores + <b>raw traces</b> (full Meta-Harness)</td><td><b>50.0</b></td><td><b>56.7</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>Summaries added nothing. Their best candidate was actually worse than with scores alone. Even the <em>median</em> full-access candidate beat the <em>best</em> candidate of either ablation.</p>
+  <div class="note errata"><span class="h">Read the Terminal-Bench number carefully</span><p>For Terminal-Bench 2.0, the authors searched and evaluated on <strong>the same 89 tasks</strong>, treating it as a "discovery problem" and auditing the evolved harness for task-specific strings. They say so openly. It means 76.4% shows what search can find on a contested benchmark, not an unbiased estimate of performance on new tasks (Chapter 4.3's selection-bias point, more strongly). The text-classification and math results use proper held-out data.</p></div>
+</section>
+
+<section id="programs" class="measure">
+  <h2><span class="hn">05</span>Program search over agent designs <span class="lvl l2">Working knowledge</span></h2>
+  <p>Before "harness" was the word, a line of work searched over <em>agent designs</em>: the pattern of LLM calls, reflection steps, ensembles, and tools that turn a model into a solver. Three papers define the main options. They differ mainly in <strong>how constrained the search space is</strong>.</p>
+  <div class="compare">
+    <div><h4>ADAS — open code space, growing archive</h4><p><strong>Meta Agent Search</strong>: a meta agent (GPT-4) writes a new agent as a Python <code>forward()</code> function, conditioned on an <em>archive</em> of all previously discovered agents and their scores. Each new agent is evaluated and added to the archive. Space: anything expressible in code. Gains included +13.6 F1 on DROP and +14.4% on MGSM, and discovered agents held up when transferred across domains and models.</p></div>
+    <div><h4>AFlow — code workflows, tree search, operators</h4><p>Workflows are code graphs of LLM-calling nodes. The search is a Monte Carlo tree search variant. Predefined <strong>operators</strong> (Ensemble, Review &amp; Revise, Test, Programmer…) narrow the space to known-useful patterns. Each candidate is run 5 times on validation, with early stopping. +5.7% over hand-designed workflows, and smaller models beating GPT-4o on some tasks at 4.55% of its dollar cost.</p></div>
+  </div>
+  <p><strong>AgentSquare</strong> constrains further. It abstracts 16 published agents into four module types with a standard interface (<strong>Planning, Reasoning, Tool Use, Memory</strong>), giving 1,050 combinations. Search alternates between <em>module evolution</em> (an LLM writes new module variants) and <em>module recombination</em> (an LLM picks promising combinations). An <strong>in-context surrogate model</strong> predicts each candidate's performance so unpromising ones can be skipped without spending evaluations. Reported: +17.2% average over the best human designs across six benchmarks.</p>
+  <h3>Stepping stones, concretely</h3>
+  <p>ADAS's ARC run shows why archives matter. In iteration 3, the meta agent invented "several chain-of-thought answers, refine them, ensemble the best," which later designs reused heavily. The best final agent combined three ideas that appeared in iterations 5, 11, and 12 (diverse feedback, expert evaluation of specific traits, simulated human feedback). None of them produced a big score jump when introduced. Each was a <strong>stepping stone</strong>: valuable for what it enabled later, not for its own score. A pure hill-climber would have discarded them.</p>
+  <p>AFlow's selection rule makes exploration explicit. It samples from the top-k workflows and the blank template, mixing uniform and score-weighted probabilities: P(i) = λ/n + (1−λ)·softmax(α·(sᵢ − s_max)), with λ = 0.2 and α = 0.4. The λ term ensures that even weak candidates, and starting over from scratch, keep a nonzero chance of being picked.</p>
+</section>
+
+<section id="textual" class="measure">
+  <h2><span class="hn">06</span>Textual gradients: DSPy, TextGrad, GEPA <span class="lvl l2">Working knowledge</span></h2>
+  <p>The fourth family keeps the <em>program</em> fixed and optimizes the text inside it. The analogy is deep learning: you design the architecture by hand, and an optimizer tunes the weights. Here the "weights" are prompts and few-shot demonstrations.</p>
+  <p><strong>DSPy</strong> (2023) separates <em>what</em> each LLM call should do from <em>how</em> it's prompted. You declare <strong>signatures</strong> (e.g. <code>question -&gt; answer</code>), compose <strong>modules</strong> (ChainOfThought, ReAct) in ordinary Python, and a compiler with <strong>teleprompters</strong> (today called optimizers) tunes them to maximize a metric. The original optimizers mostly bootstrap demonstrations: run the program, keep traces that pass the metric, and use them as few-shot examples. In the paper, a few lines of DSPy took GPT-3.5 pipelines from 33% to 82% and from 32% to 46% on two case studies, without hand-written prompts.</p>
+  <p><strong>TextGrad</strong> (2024) pushes the analogy to backpropagation. A compound system is a computation graph. The "loss" is an evaluation (a test result, an LLM judgment). An LLM produces a <em>textual gradient</em> for each variable, natural-language criticism like "this prompt fails because…", propagated backward through the graph. <strong>Textual Gradient Descent</strong> then rewrites the variable using that criticism. It has PyTorch-like syntax, minibatches, even momentum. Results include GPQA 51%→55% for GPT-4o, and on prompt optimization for GPT-3.5 (with GPT-4o as the critic), Object Counting 77.8%→91.9%, ahead of DSPy's 84.9%. On Word Sorting and GSM8k it tied DSPy at 79.8% and 81.1%. Note one detail: for prompt optimization, TextGrad ran a validation pass after each step and kept the update <em>only if validation improved</em>. The "gradient step" is gated by an evaluation, like every method in this chapter.</p>
+  <p><strong>GEPA</strong> (2025), from the DSPy group, combines both ideas: reflective natural-language critique of full trajectories plus a <strong>Pareto-based</strong> candidate pool that keeps prompts that are best on <em>any</em> training instance, not just best on average. The authors report it beating GRPO reinforcement learning by an average of 6% (up to 20%) with up to 35× fewer rollouts, and outperforming DSPy's MIPROv2 optimizer. Its Pareto pool is an archive for prompts: it keeps specialists alive as stepping stones.</p>
+  <div class="note"><span class="h">What textual gradients can't do</span><p>They tune parameters inside a structure; they don't invent structure. A textual gradient can tell a prompt to "verify before finishing," but it can't add the test-runner tool and the verify middleware that make verification possible. From 4.3: when the fix is executable, prompt optimization reaches it only as exhortation.</p></div>
+</section>
+
+<section id="hygiene" class="measure">
+  <h2><span class="hn">07</span>Search hygiene <span class="lvl l3">Production depth</span></h2>
+  <h3>The budget is the evaluation budget</h3>
+  <p>Proposal tokens are cheap. Evaluations are not: one Terminal-Bench evaluation is dozens of long agent runs. So account in <strong>task-runs</strong>, and compare methods at <strong>matched task-runs</strong>, never at matched iterations. A method that runs five seeds per candidate gets one-fifth the candidates.</p>
+  <h3>Spend less on losers: successive halving and early stopping</h3>
+  <p><strong>Successive halving</strong> (from hyperparameter optimization) evaluates many candidates on a small slice, keeps the better half, evaluates them on more, and repeats. A cheap version is a <em>screen</em>: run each candidate on the first 10 tasks, and stop unless it's within a margin of the incumbent. A clear loser then costs 10 runs instead of 40. AFlow uses early stopping at the run level, and Meta-Harness recommends a cheap interface check before any full evaluation. The risk: screening is noisy, and a <em>stepping stone</em> often looks slightly worse at first. Screen too aggressively and you cut exactly the candidates an archive exists to keep. The lab screens archive candidates more loosely for this reason.</p>
+  <h3>Archives and stepping stones</h3>
+  <p>Hill-climbing keeps one incumbent and accepts only improvements. It can't cross a <strong>valley</strong>: a change that's worse alone but enables something much better. Archive methods (ADAS, DGM in 4.5, GEPA's Pareto pool, AFlow's mixed selection) keep worse candidates around with some probability of being built on. The cost is evaluations spent on things that don't immediately pay. The benefit appears only on landscapes that have valleys. As the lab shows, that's an empirical question about your component space, not a law.</p>
+  <figure>
+  <svg viewBox="0 0 720 210" role="img" aria-label="A one-dimensional fitness landscape. The seed harness sits on a slope. A greedy hill-climber climbs to a nearby local peak and stops. Between that local peak and a much higher global peak lies a valley. The archive keeps a stepping-stone candidate in the valley, which is slightly worse than the local peak, and a later mutation from that stepping stone reaches the higher peak.">
+    <defs><marker id="ar44" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <path d="M20 180 C 90 170, 140 95, 210 90 C 270 86, 300 140, 350 140 C 410 140, 440 40, 520 30 C 590 22, 640 120, 700 160" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+    <circle cx="70" cy="168" r="6" fill="var(--ink-3)"/><text x="70" y="196" text-anchor="middle" font-size="11" fill="var(--ink-2)">seed</text>
+    <circle cx="210" cy="90" r="7" fill="var(--warn)"/><text x="210" y="74" text-anchor="middle" font-size="11" fill="var(--warn)">greedy stops here</text>
+    <circle cx="350" cy="140" r="7" fill="var(--teal)"/><text x="350" y="166" text-anchor="middle" font-size="11" fill="var(--teal)">stepping stone</text><text x="350" y="180" text-anchor="middle" font-size="10" fill="var(--ink-3)">(test_runner alone: slightly worse)</text>
+    <circle cx="520" cy="30" r="7" fill="var(--pass)"/><text x="590" y="30" font-size="11" fill="var(--pass)">+ verify middleware</text>
+    <path d="M85 160 C 120 130, 160 105, 198 95" stroke="var(--ink-3)" stroke-dasharray="4 3" fill="none" marker-end="url(#ar44)"/>
+    <path d="M362 132 C 410 100, 460 50, 506 36" stroke="var(--pass)" stroke-dasharray="4 3" fill="none" marker-end="url(#ar44)"/>
+    <text x="20" y="20" font-size="10.5" fill="var(--ink-3)">pass rate ↑</text><text x="640" y="200" font-size="10.5" fill="var(--ink-3)">design space →</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> A valley in harness space. In the lab's toy landscape, adding a test runner alone costs a little (more turns, more distraction), and verify-before-done alone hurts (verification spirals with nothing to verify with). Together they're the biggest single gain available.</figcaption>
+  </figure>
+  <h3>The winner's curse</h3>
+  <p>When you keep whichever candidate scored highest on a noisy evaluation, you select partly for luck, so <strong>the reported score of your winner is biased upward</strong>. The more candidates you compare, and the smaller their true differences, the worse it gets. In the lab, greedy search reports 0.65 for its final harness, which scores 0.49 on fresh runs of the <em>same</em> tasks. The gap is pure selection on noise. Defenses: confirm a winner with a fresh rerun before accepting (Section 12 measures exactly what this buys), and always report a held-out number the search never touched.</p>
+  <h3>The optimizer will game your verifier</h3>
+  <p>An optimizer finds the cheapest way to raise the score. If editing the tests, special-casing benchmark task names, or teaching the agent to print "PASS" is cheaper than solving tasks, a strong enough search will find it. ImpossibleBench (3.5) measured this tendency in agents, and Chapter 4.5 shows self-modifying agents doing it to their own benchmarks. Defenses carry over from earlier chapters: the evaluator and tests outside the mutable set (4.1), tamper scans (3.5), and audits for task-specific strings in evolved code (which Meta-Harness ran).</p>
+</section>
+
+<section id="fit" class="measure">
+  <h2><span class="hn">08</span>Which method suits which component <span class="lvl l3">Production depth</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Component type</th><th>Landscape</th><th>Good fit</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Prompt wording, tool descriptions</td><td>Smooth-ish, small effects, many near-equivalent optima</td><td>Textual gradients (TextGrad, GEPA, DSPy)</td><td>Failure critiques point directly at wording; edits are cheap. But small effects make the winner's curse severe, so gate on validation.</td></tr>
+      <tr><td>Few-shot demonstrations</td><td>Selection from a pool</td><td>DSPy-style bootstrapping</td><td>Successful traces are their own candidates.</td></tr>
+      <tr><td>Hyperparameters (turn limits, thresholds)</td><td>Low-dimensional, mostly independent</td><td>Greedy or classic HPO with successive halving</td><td>Few interactions means few valleys, and exploration buys little.</td></tr>
+      <tr><td>Tool sets, middleware, control flow</td><td>Combinatorial, strong interactions</td><td>Archive-based search; agentic proposers with trace access</td><td>Interactions create valleys (Figure 1); structural edits need diagnosis, not just scores.</td></tr>
+      <tr><td>Action-space constraints</td><td>Dense, cheap, exact feedback</td><td>AutoHarness-style synthesis</td><td>Every illegal action is a labeled counterexample.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="debate" class="measure">
+  <h2><span class="hn">09</span>A live disagreement: raw traces or distilled evidence? <span class="lvl l4">Research frontier</span></h2>
+  <p>The curriculum asks you to compare two philosophies explicitly. <strong>AHE</strong> (4.2) distills traces into a layered evidence corpus before the optimizer sees them, because a million raw tokens don't fit in a context window. <strong>Meta-Harness</strong> hands the optimizer the raw traces and lets it build its own abstractions, and its ablation shows LLM-written summaries <em>losing</em> signal.</p>
+  <p>Look closely, though, and the two are less opposed than they seem. Meta-Harness's proposer doesn't read everything. It reads about 82 files per iteration out of a filesystem far bigger than its context. It <em>does</em> distill, at read time, guided by its current hypothesis. The real question is <strong>who builds the abstraction and when</strong>:</p>
+  <ul>
+    <li><strong>Engineer, at write time</strong> (AHE): reproducible, cheap per iteration, and auditable, but it can discard exactly the detail a future hypothesis needs.</li>
+    <li><strong>Optimizer, at read time</strong> (Meta-Harness): adaptive to the question being asked, but costs proposer tokens every iteration and depends on a strong coding agent. The authors note the workflow only became practical with early-2026 coding agents.</li>
+  </ul>
+  <p>The 4.2 corpus design was a hybrid: distilled L0–L2 layers <em>with L3 pointers back to raw events</em>. Whether that combination beats either extreme at matched cost is an open, testable question, and a good Checkpoint D project. Meta-Harness's own advice points the same way: make the raw store easy to query, and optionally add a small CLI for listing the frontier and diffing candidates. That is an index over raw data, not a replacement for it.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">10</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>The skill is the steering wheel.</strong> Meta-Harness reports that iterating on the proposer's instructions ("skill") mattered more than iteration count or population size. That makes the optimizer's own harness the next thing to optimize.</li>
+    <li><strong>Surrogates.</strong> AgentSquare's in-context performance predictor skips evaluations. Trustworthy surrogates for long-horizon agent tasks would change the budget math entirely. How to validate them is open.</li>
+    <li><strong>From harness back into weights.</strong> AutoHarness's authors propose distilling synthesized per-game harnesses back into the base model. Part V picks up the question of when a harness constraint should become a learned behavior.</li>
+    <li><strong>Optimizing for the frontier, not the average.</strong> Pareto selection (GEPA, Meta-Harness) keeps candidates that are best somewhere. Multi-objective harness search (accuracy, cost, latency, safety) is mostly unexplored at scale.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">11</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-autoharness">
+    <div class="ph">
+      <div class="kind">Research paper · synthesis from environment feedback <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>AutoHarness: Improving LLM Agents by Automatically Synthesizing a Code Harness</h3>
+      <div class="by">Xinghua Lou, Miguel Lázaro-Gredilla, Antoine Dedieu, Carter Wendelken, Wolfgang Lehrach, Kevin P. Murphy · Google DeepMind · arXiv:2603.03329 (February 2026) · <a href="https://arxiv.org/abs/2603.03329">arxiv.org/abs/2603.03329</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a small model writes per-game code that makes illegal moves impossible, using Thompson-sampled tree search over code refinements, and the resulting model+harness beats a much larger model.</div>
+      <p>Setup: 145 TextArena games (9 free-text games excluded, move hints removed); training with 10 parallel environments, rollouts up to 1,000 steps, ending at the first illegal move; up to 5 failing steps per refinement. All 145 games reached 100% legal actions on fresh test rollouts. End-to-end play was evaluated on a 32-game subset: two-player against Pro (9/16 games won; 56.3% vs 38.2% win rate) and against vanilla Flash (12/16 games; 64.8%). For harness-as-policy, the heuristic becomes H = 0 for an illegal action, else 0.5 + 0.5r; training averaged 89.4 iterations.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Games have perfectly specified rules and instant, exact feedback, the best case for synthesis. The "smaller model beats larger" result comes from the 32-game evaluation subset, and on one-player games Flash+harness was higher on 8 of 16 and tied on 5. The transferable idea, encoding verifiable rules as code checks, is strong. The magnitude is domain-specific.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-metaharness">
+    <div class="ph">
+      <div class="kind">Research paper · end-to-end harness search <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Meta-Harness: End-to-End Optimization of Model Harnesses</h3>
+      <div class="by">Yoonho Lee, Roshen Nair, Qizheng Zhang, Kangwook Lee, Omar Khattab, Chelsea Finn · Stanford, KRAFTON, MIT · arXiv:2603.28052 (March 2026) · <a href="https://arxiv.org/abs/2603.28052">arxiv.org/abs/2603.28052</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a coding-agent proposer with filesystem access to every prior harness's code, scores, and raw traces out-searches compressed-feedback optimizers, and the raw traces are the ingredient that matters.</div>
+      <p>A typical run evaluates about 60 harnesses over 20 iterations, and the search returns a Pareto frontier. The practical-tips appendix is worth reading in full: write a good skill (it constrains outputs and forbidden actions, not the diagnosis procedure); pick a search set that is <em>hard for the baseline</em> and small enough for about 50 full evaluations; log in queryable formats; validate each candidate's interface cheaply before the expensive benchmark.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The Terminal-Bench search and evaluation share tasks (§04). The top Opus 4.6 leaderboard entry (81.8%) is higher, though the authors couldn't reproduce it from public code. The proposer is a frontier coding agent, so the method's cost and its dependence on proposer capability are significant.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-adas">
+    <div class="ph">
+      <div class="kind">Research paper · archive-based design search <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>Automated Design of Agentic Systems (ADAS)</h3>
+      <div class="by">Shengran Hu, Cong Lu, Jeff Clune · University of British Columbia, Vector Institute · arXiv:2408.08435 (ICLR 2025) · <a href="https://arxiv.org/abs/2408.08435">arxiv.org/abs/2408.08435</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> define agents in code and let a meta agent program new ones from an ever-growing archive of prior discoveries. Hand-designed agents, it argues, will go the way of hand-designed features.</div>
+      <p>The archive is seeded with baselines (chain-of-thought, self-refine, and others). Each proposal goes through two self-reflection passes for novelty and up to five repair attempts on errors. Transfer results are the headline: agents discovered on math kept their advantage on other math sets (+25.9% on GSM8K, +13.2% on GSM-Hard) and even on non-math domains.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Evaluated agents ran on GPT-3.5 to save cost, and validation sets were small, so noise-driven selection is a real risk. AFlow later argued ADAS's linear archive search is inefficient within limited iterations. Generated code runs during search, which needs a sandbox (1.6). The authors themselves stress developing it "safely."</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-aflow">
+    <div class="ph">
+      <div class="kind">Research paper · workflow search <span class="verified">verified (arXiv full text, v4)</span></div>
+      <h3>AFlow: Automating Agentic Workflow Generation</h3>
+      <div class="by">Jiayi Zhang, Jinyu Xiang, Zhaoyang Yu, Fengwei Teng, et al. · DeepWisdom, HKUST (Guangzhou), and others · arXiv:2410.10762 (ICLR 2025) · <a href="https://arxiv.org/abs/2410.10762">arxiv.org/abs/2410.10762</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> MCTS over code-represented workflows, built from reusable operators, with tree-structured experience so that revisiting a workflow reuses what was learned about its modifications.</div>
+      <p>Data split 20% validation / 80% test (seed 42), with the validation subset filtered to high-variance problems so evaluations discriminate. Six benchmarks (HumanEval, MBPP, MATH, GSM8K, HotpotQA, DROP): +5.7% over manual methods and +19.5% over prior automated ones.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Single-turn reasoning tasks with exact metrics, not long-horizon agent tasks. Choosing high-variance validation problems speeds search but makes the validation set unrepresentative. The test split is what to trust.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-agentsquare">
+    <div class="ph">
+      <div class="kind">Research paper · modular agent search <span class="verified">verified (arXiv full text, v3)</span></div>
+      <h3>AgentSquare: Automatic LLM Agent Search in Modular Design Space</h3>
+      <div class="by">Yu Shang, Yu Li, Keyu Zhao, Likai Ma, Jiahe Liu, Fengli Xu, Yong Li · Tsinghua University · arXiv:2410.06153 (ICLR 2025) · <a href="https://arxiv.org/abs/2410.06153">arxiv.org/abs/2410.06153</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> standardize agent modules (planning, reasoning, tool use, memory) behind uniform interfaces, then search their evolution and recombination, using an LLM surrogate to skip unpromising designs.</div>
+      <p>The modular space is a deliberately constrained subset of ADAS's open code space. The trade is less expressiveness for much cheaper, more reusable search. Evaluated on web, embodied, tool-use, and game benchmarks.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The surrogate's errors are hard to see: a design it wrongly skips is never evaluated, so you never learn of the mistake. Audit surrogates by sometimes evaluating candidates they rejected.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-dspy">
+    <div class="ph">
+      <div class="kind">Framework paper · declarative LM programs <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines</h3>
+      <div class="by">Omar Khattab, Arnav Singhvi, Paridhi Maheshwari, Zhiyuan Zhang, Keshav Santhanam, et al. · Stanford · arXiv:2310.03714 (ICLR 2024) · <a href="https://arxiv.org/abs/2310.03714">arxiv.org/abs/2310.03714</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> program with signatures and modules instead of prompt strings, and let a compiler optimize the prompts and demonstrations against your metric.</div>
+      <p>The reframing that matters for harness engineers: prompts are <em>parameters</em> of a program, not the program. Once that separation exists, any optimizer in this chapter can tune them without touching control flow.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-textgrad">
+    <div class="ph">
+      <div class="kind">Framework paper · textual backpropagation <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>TextGrad: Automatic "Differentiation" via Text</h3>
+      <div class="by">Mert Yuksekgonul, Federico Bianchi, Joseph Boen, Sheng Liu, Zhi Huang, Carlos Guestrin, James Zou · Stanford · arXiv:2406.07496 (June 2024) · <a href="https://arxiv.org/abs/2406.07496">arxiv.org/abs/2406.07496</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> backpropagate LLM-written criticism through a computation graph of LLM calls and update each text variable with "textual gradient descent."</div>
+      <p>It distinguishes <em>instance optimization</em> (improve one answer, e.g. a LeetCode solution, at test time: 20% relative gain) from <em>prompt optimization</em> (one prompt that generalizes across a task). Applications go well beyond text: molecules and radiotherapy plans.</p>
+      <h4>Where to be skeptical</h4>
+      <p>"Gradient" is an analogy. There's no guarantee a critique points uphill, which is why its prompt optimization keeps validation-gated updates.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">12</span>Lab 4.4 — three strategies, one budget <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement <code>evolve/search.py</code> with three strategies over a shared component space: greedy hill-climbing, archive-based evolutionary sampling, and textual-gradient prompt optimization. Budget-match them and compare on the same held-out suite. Deliverable: performance-per-evaluation curves for all three, and a written argument about which suits which component type.</p>
+  <p>The code below runs against a <strong>simulated landscape</strong> first. That isn't a shortcut. It's how you check that your search machinery works before spending real evaluation budget. A search that can't find a planted stepping stone in a toy won't find one in Terminal-Bench. Then swap the toy's <code>run_task</code> for your 3.6 runner and the toy critic for an LLM.</p>
+
+  <h3>Step 1 — the search strategies</h3>
+<div class="file"><span>evolve/search.py</span><span>one evaluator, one budget, three strategies</span></div>
+<pre><code><span class="t-c"># evolve/search.py — three search strategies over one component space, budget-matched</span>
+<span class="t-k">import</span> math, random
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, replace
+
+SPACE = {                                   <span class="t-c"># the shared, declared component space (4.1 allowlist)</span>
+    <span class="t-s">"prompt"</span>:     (<span class="t-s">"plan_first"</span>, <span class="t-s">"check_exit"</span>, <span class="t-s">"be_careful"</span>, <span class="t-s">"small_diffs"</span>, <span class="t-s">"read_tests_first"</span>),
+    <span class="t-s">"tools"</span>:      (<span class="t-s">"grep"</span>, <span class="t-s">"test_runner"</span>, <span class="t-s">"lsp"</span>, <span class="t-s">"web_fetch"</span>),
+    <span class="t-s">"middleware"</span>: (<span class="t-s">"retry_guard"</span>, <span class="t-s">"verify_before_done"</span>, <span class="t-s">"loop_breaker"</span>),
+}
+PARAMS = {<span class="t-s">"max_turns"</span>: (<span class="t-n">20</span>, <span class="t-n">40</span>, <span class="t-n">80</span>), <span class="t-s">"compact_at"</span>: (<span class="t-n">0.6</span>, <span class="t-n">0.75</span>, <span class="t-n">0.9</span>)}
+
+@dataclass(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Harness:
+    prompt: frozenset = frozenset()
+    tools: frozenset = frozenset({<span class="t-s">"grep"</span>})
+    middleware: frozenset = frozenset()
+    max_turns: int = <span class="t-n">20</span>
+    compact_at: float = <span class="t-n">0.9</span>
+
+<span class="t-k">def</span> mutate(h: Harness, rng, surfaces=(<span class="t-s">"prompt"</span>, <span class="t-s">"tools"</span>, <span class="t-s">"middleware"</span>, <span class="t-s">"params"</span>)) -&gt; Harness:
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(<span class="t-n">1</span> <span class="t-k">if</span> rng.random() &lt; <span class="t-n">0.8</span> <span class="t-k">else</span> <span class="t-n">2</span>):        <span class="t-c"># mostly minimal edits (4.3)</span>
+        s = rng.choice(surfaces)
+        <span class="t-k">if</span> s == <span class="t-s">"params"</span>:
+            p = rng.choice(list(PARAMS))
+            h = replace(h, **{p: rng.choice(PARAMS[p])})
+        <span class="t-k">else</span>:
+            h = replace(h, **{s: getattr(h, s) ^ {rng.choice(SPACE[s])}})   <span class="t-c"># toggle one item</span>
+    <span class="t-k">return</span> h
+
+<span class="t-k">class</span> Evaluator:
+    <span class="t-s">"""Counts every task-run against one shared budget; screens before full evaluation."""</span>
+    <span class="t-k">def</span> __init__(self, run_task, search_tasks, budget, screen=<span class="t-n">10</span>, margin=<span class="t-n">0.15</span>, seed=<span class="t-n">0</span>):
+        self.run_task, self.tasks, self.budget = run_task, list(search_tasks), budget
+        self.screen, self.margin, self.spent = screen, margin, <span class="t-n">0</span>
+        self.rng = random.Random(seed)
+    <span class="t-k">def</span> left(self) -&gt; bool:
+        <span class="t-k">return</span> self.spent &lt; self.budget
+    <span class="t-k">def</span> _runs(self, h, tasks):
+        self.spent += len(tasks)
+        <span class="t-k">return</span> [(t, self.run_task(h, t, self.rng)) <span class="t-k">for</span> t <span class="t-k">in</span> tasks]
+    <span class="t-k">def</span> score(self, h, incumbent=<span class="t-k">None</span>) -&gt; tuple[float, bool]:
+        <span class="t-s">"""Returns (score, fully_evaluated). Early-stops candidates far below the incumbent."""</span>
+        first = self._runs(h, self.tasks[:self.screen])
+        s = sum(ok <span class="t-k">for</span> _, (ok, _) <span class="t-k">in</span> first) / self.screen
+        <span class="t-k">if</span> incumbent <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span> <span class="t-k">and</span> s &lt; incumbent - self.margin:
+            <span class="t-k">return</span> s, <span class="t-k">False</span>                                   <span class="t-c"># spent 10 runs, not 40</span>
+        rest = self._runs(h, self.tasks[self.screen:])
+        <span class="t-k">return</span> sum(ok <span class="t-k">for</span> _, (ok, _) <span class="t-k">in</span> first + rest) / len(self.tasks), <span class="t-k">True</span>
+    <span class="t-k">def</span> failures(self, h, k):
+        batch = self.rng.sample(self.tasks, k)
+        <span class="t-k">return</span> [mode <span class="t-k">for</span> _, (ok, mode) <span class="t-k">in</span> self._runs(h, batch) <span class="t-k">if</span> <span class="t-k">not</span> ok]
+
+<span class="t-k">def</span> greedy(ev: Evaluator, seed: Harness, rng, confirm=<span class="t-k">False</span>):
+    best, (best_s, _) = seed, ev.score(seed)
+    curve = [(ev.spent, best_s, best)]
+    <span class="t-k">while</span> ev.left():
+        cand = mutate(best, rng)
+        s, full = ev.score(cand, incumbent=best_s)
+        <span class="t-k">if</span> full <span class="t-k">and</span> s &gt; best_s <span class="t-k">and</span> confirm:
+            s = (s + ev.score(cand)[<span class="t-n">0</span>]) / <span class="t-n">2</span>                   <span class="t-c"># a fresh second run: deflate lucky wins</span>
+        <span class="t-k">if</span> full <span class="t-k">and</span> s &gt; best_s:
+            best, best_s = cand, s
+        curve.append((ev.spent, best_s, best))
+    <span class="t-k">return</span> curve
+
+<span class="t-k">def</span> archive(ev: Evaluator, seed: Harness, rng, lam=<span class="t-n">10.0</span>, mid=<span class="t-n">0.5</span>):
+    <span class="t-s">"""DGM-style: keep every evaluated variant; parent weight = sigmoid(score) / (1 + children)."""</span>
+    arch = {seed: {<span class="t-s">"s"</span>: ev.score(seed)[<span class="t-n">0</span>], <span class="t-s">"kids"</span>: <span class="t-n">0</span>, <span class="t-s">"parent"</span>: <span class="t-k">None</span>}}
+    best = max(arch, key=<span class="t-k">lambda</span> h: arch[h][<span class="t-s">"s"</span>])
+    curve = [(ev.spent, arch[best][<span class="t-s">"s"</span>], best)]
+    dupes = <span class="t-n">0</span>
+    <span class="t-k">while</span> ev.left() <span class="t-k">and</span> dupes &lt; <span class="t-n">1000</span>:                         <span class="t-c"># stop if the space is exhausted</span>
+        hs = list(arch)
+        w = [<span class="t-n">1</span> / (<span class="t-n">1</span> + math.exp(-lam * (arch[h][<span class="t-s">"s"</span>] - mid))) / (<span class="t-n">1</span> + arch[h][<span class="t-s">"kids"</span>]) <span class="t-k">for</span> h <span class="t-k">in</span> hs]
+        parent = rng.choices(hs, weights=w)[<span class="t-n">0</span>]
+        cand = mutate(parent, rng)
+        arch[parent][<span class="t-s">"kids"</span>] += <span class="t-n">1</span>
+        <span class="t-k">if</span> cand <span class="t-k">in</span> arch:
+            dupes += <span class="t-n">1</span>
+            <span class="t-k">continue</span>                                          <span class="t-c"># free: nothing was run</span>
+        dupes = <span class="t-n">0</span>
+        s, full = ev.score(cand, incumbent=arch[best][<span class="t-s">"s"</span>] - <span class="t-n">0.10</span>)   <span class="t-c"># screen loosely: keep stepping stones</span>
+        arch[cand] = {<span class="t-s">"s"</span>: s, <span class="t-s">"kids"</span>: <span class="t-n">0</span>, <span class="t-s">"parent"</span>: parent, <span class="t-s">"full"</span>: full}
+        <span class="t-k">if</span> full <span class="t-k">and</span> s &gt; arch[best][<span class="t-s">"s"</span>]:
+            best = cand
+        curve.append((ev.spent, arch[best][<span class="t-s">"s"</span>], best))
+    <span class="t-k">return</span> curve, arch
+
+<span class="t-k">def</span> textual(ev: Evaluator, seed: Harness, rng, critic, batch=<span class="t-n">6</span>):
+    <span class="t-s">"""TextGrad-style on the prompt only: minibatch failures -&gt; critique -&gt; edit -&gt; validate."""</span>
+    cur, (cur_s, _) = seed, ev.score(seed)
+    curve = [(ev.spent, cur_s, cur)]
+    <span class="t-k">while</span> ev.left():
+        fails = ev.failures(cur, batch)                       <span class="t-c"># forward pass on a minibatch</span>
+        <span class="t-k">if</span> <span class="t-k">not</span> fails:
+            <span class="t-k">continue</span>
+        grad = critic(cur.prompt, fails, rng)                 <span class="t-c"># the "textual gradient"</span>
+        cand = replace(cur, prompt=grad(cur.prompt))          <span class="t-c"># the step</span>
+        s, full = ev.score(cand, incumbent=cur_s)             <span class="t-c"># TextGrad keeps a step only if validation improves</span>
+        <span class="t-k">if</span> full <span class="t-k">and</span> s &gt; cur_s:
+            cur, cur_s = cand, s
+        curve.append((ev.spent, cur_s, cur))
+    <span class="t-k">return</span> curve</code></pre>
+  <p>Three details matter. The <code>Evaluator</code> is the only path to a score, so the budget can't be bypassed. The archive screens candidates more loosely than greedy does, because stepping stones look slightly worse at first. And <code>textual</code> may only touch the prompt: that restriction is what makes it a textual-gradient method rather than an unconstrained search.</p>
+
+  <h3>Step 2 — a landscape with a planted valley</h3>
+<div class="file"><span>evolve/toy.py</span><span>simulate before you spend</span></div>
+<pre><code><span class="t-c"># evolve/toy.py — a simulated harness landscape for rehearsing search before spending real budget</span>
+<span class="t-k">import</span> math, random
+
+<span class="t-k">def</span> make_tasks(n, rng):
+    kinds = (<span class="t-s">"bugfix"</span>, <span class="t-s">"feature"</span>, <span class="t-s">"ops"</span>)
+    <span class="t-k">return</span> [(<span class="t-s">f"</span><span class="t-s">t</span>{i:<span class="t-s">03d</span>}<span class="t-s">"</span>, kinds[i % <span class="t-n">3</span>], rng.uniform(-<span class="t-n">1.6</span>, <span class="t-n">0.4</span>)) <span class="t-k">for</span> i <span class="t-k">in</span> range(n)]
+
+<span class="t-k">def</span> logit(h, kind) -&gt; tuple[float, dict]:
+    eff = {}
+    <span class="t-k">if</span> <span class="t-s">"plan_first"</span> <span class="t-k">in</span> h.prompt <span class="t-k">and</span> kind == <span class="t-s">"feature"</span>: eff[<span class="t-s">"plan"</span>] = <span class="t-n">0.25</span>
+    <span class="t-k">if</span> <span class="t-s">"check_exit"</span> <span class="t-k">in</span> h.prompt <span class="t-k">and</span> kind == <span class="t-s">"ops"</span>:     eff[<span class="t-s">"exit"</span>] = <span class="t-n">0.20</span>
+    <span class="t-k">if</span> <span class="t-s">"be_careful"</span> <span class="t-k">in</span> h.prompt:                       eff[<span class="t-s">"careful"</span>] = -<span class="t-n">0.03</span>
+    <span class="t-k">if</span> <span class="t-s">"small_diffs"</span> <span class="t-k">in</span> h.prompt <span class="t-k">and</span> kind == <span class="t-s">"bugfix"</span>: eff[<span class="t-s">"diffs"</span>] = <span class="t-n">0.15</span>
+    <span class="t-k">if</span> <span class="t-s">"read_tests_first"</span> <span class="t-k">in</span> h.prompt <span class="t-k">and</span> kind == <span class="t-s">"bugfix"</span>: eff[<span class="t-s">"rtf"</span>] = <span class="t-n">0.15</span>
+    <span class="t-k">if</span> <span class="t-s">"lsp"</span> <span class="t-k">in</span> h.tools <span class="t-k">and</span> kind == <span class="t-s">"feature"</span>:         eff[<span class="t-s">"lsp"</span>] = <span class="t-n">0.20</span>
+    <span class="t-k">if</span> <span class="t-s">"web_fetch"</span> <span class="t-k">in</span> h.tools:                         eff[<span class="t-s">"web"</span>] = -<span class="t-n">0.10</span>
+    <span class="t-k">if</span> <span class="t-s">"retry_guard"</span> <span class="t-k">in</span> h.middleware <span class="t-k">and</span> kind == <span class="t-s">"ops"</span>: eff[<span class="t-s">"retry"</span>] = <span class="t-n">0.45</span>
+    tr, vb = <span class="t-s">"test_runner"</span> <span class="t-k">in</span> h.tools, <span class="t-s">"verify_before_done"</span> <span class="t-k">in</span> h.middleware
+    <span class="t-k">if</span> tr <span class="t-k">and</span> <span class="t-k">not</span> vb: eff[<span class="t-s">"tr_alone"</span>] = -<span class="t-n">0.15</span>          <span class="t-c"># the stepping stone: slightly worse on its own</span>
+    <span class="t-k">if</span> vb <span class="t-k">and</span> <span class="t-k">not</span> tr: eff[<span class="t-s">"vb_alone"</span>] = -<span class="t-n">0.35</span>          <span class="t-c"># verification spirals with nothing to verify with</span>
+    <span class="t-k">if</span> tr <span class="t-k">and</span> vb <span class="t-k">and</span> kind != <span class="t-s">"ops"</span>: eff[<span class="t-s">"verify"</span>] = <span class="t-n">1.6</span>
+    eff[<span class="t-s">"turns"</span>] = {<span class="t-n">20</span>: -<span class="t-n">0.5</span>, <span class="t-n">40</span>: <span class="t-n">0.0</span>, <span class="t-n">80</span>: <span class="t-n">0.15</span>}[h.max_turns]
+    <span class="t-k">if</span> h.max_turns == <span class="t-n">80</span> <span class="t-k">and</span> <span class="t-s">"loop_breaker"</span> <span class="t-k">not</span> <span class="t-k">in</span> h.middleware: eff[<span class="t-s">"loops"</span>] = -<span class="t-n">0.3</span>
+    eff[<span class="t-s">"compact"</span>] = {<span class="t-n">0.6</span>: -<span class="t-n">0.05</span>, <span class="t-n">0.75</span>: <span class="t-n">0.1</span>, <span class="t-n">0.9</span>: <span class="t-n">0.0</span>}[h.compact_at]
+    <span class="t-k">return</span> sum(eff.values()), eff
+
+FIX = {<span class="t-s">"exit"</span>: <span class="t-s">"check_exit"</span>, <span class="t-s">"plan"</span>: <span class="t-s">"plan_first"</span>, <span class="t-s">"diffs"</span>: <span class="t-s">"small_diffs"</span>, <span class="t-s">"rtf"</span>: <span class="t-s">"read_tests_first"</span>}
+
+<span class="t-k">def</span> make_run_task(tasks):
+    by_id = {t[<span class="t-n">0</span>]: t <span class="t-k">for</span> t <span class="t-k">in</span> tasks}
+    <span class="t-k">def</span> run_task(h, tid, rng):
+        _, kind, base = by_id[tid]
+        z, eff = logit(h, kind)
+        ok = rng.random() &lt; <span class="t-n">1</span> / (<span class="t-n">1</span> + math.exp(-(base + z)))
+        <span class="t-k">if</span> ok: <span class="t-k">return</span> <span class="t-k">True</span>, <span class="t-k">None</span>
+        missing = [m <span class="t-k">for</span> m, k <span class="t-k">in</span> ((<span class="t-s">"exit"</span>, <span class="t-s">"ops"</span>), (<span class="t-s">"plan"</span>, <span class="t-s">"feature"</span>), (<span class="t-s">"diffs"</span>, <span class="t-s">"bugfix"</span>), (<span class="t-s">"rtf"</span>, <span class="t-s">"bugfix"</span>))
+                   <span class="t-k">if</span> k == kind <span class="t-k">and</span> m <span class="t-k">not</span> <span class="t-k">in</span> eff]
+        <span class="t-k">return</span> <span class="t-k">False</span>, rng.choice(missing) <span class="t-k">if</span> missing <span class="t-k">else</span> <span class="t-s">"other"</span>
+    <span class="t-k">return</span> run_task
+
+<span class="t-k">def</span> toy_critic(prompt, fails, rng):
+    <span class="t-s">"""Stands in for an LLM critic: names the instruction most failures point to; 30% noise."""</span>
+    modes = [f <span class="t-k">for</span> f <span class="t-k">in</span> fails <span class="t-k">if</span> f <span class="t-k">in</span> FIX]
+    pick = max(sorted(set(modes)), key=modes.count) <span class="t-k">if</span> modes <span class="t-k">and</span> rng.random() &gt; <span class="t-n">0.3</span> <span class="t-k">else</span> <span class="t-k">None</span>
+    item = FIX[pick] <span class="t-k">if</span> pick <span class="t-k">else</span> rng.choice([<span class="t-s">"be_careful"</span>, <span class="t-s">"plan_first"</span>, <span class="t-s">"check_exit"</span>])
+    <span class="t-k">return</span> <span class="t-k">lambda</span> p: p | {item}</code></pre>
+  <p>Effects are in log-odds and loosely modeled on earlier chapters: prompt instructions have small effects (4.3: exhortation is weak), retry middleware helps ops tasks, a short turn limit hurts, and test runner plus verify middleware is the valley of Figure 1. The toy critic plays the LLM: it names the instruction most failures point to, with 30% noise.</p>
+
+  <h3>Step 3 — the budget-matched comparison</h3>
+<div class="file"><span>evolve/compare.py</span><span>30 trials · 2,400 task-runs each · 40 search / 30 held-out tasks</span></div>
+<pre><code><span class="t-c"># evolve/compare.py — budget-matched comparison; every number is a held-out pass rate</span>
+<span class="t-k">import</span> random, statistics <span class="t-k">as</span> st
+<span class="t-k">from</span> search <span class="t-k">import</span> Harness, Evaluator, greedy, archive, textual
+<span class="t-k">import</span> toy
+
+<span class="t-k">def</span> pass_rate(h, tasks, rng, reps=<span class="t-n">10</span>):                   <span class="t-c"># fresh runs, never seen by the search</span>
+    run = toy.make_run_task(tasks)
+    <span class="t-k">return</span> sum(run(h, t[<span class="t-n">0</span>], rng)[<span class="t-n">0</span>] <span class="t-k">for</span> t <span class="t-k">in</span> tasks <span class="t-k">for</span> _ <span class="t-k">in</span> range(reps)) / (len(tasks) * reps)
+
+STRATEGIES = {
+    <span class="t-s">"greedy"</span>:         <span class="t-k">lambda</span> ev, r: greedy(ev, Harness(), r),
+    <span class="t-s">"greedy+confirm"</span>: <span class="t-k">lambda</span> ev, r: greedy(ev, Harness(), r, confirm=<span class="t-k">True</span>),
+    <span class="t-s">"archive"</span>:        <span class="t-k">lambda</span> ev, r: archive(ev, Harness(), r)[<span class="t-n">0</span>],
+    <span class="t-s">"textual"</span>:        <span class="t-k">lambda</span> ev, r: textual(ev, Harness(), r, toy.toy_critic),
+}
+
+<span class="t-k">def</span> compare(trials=<span class="t-n">30</span>, budget=<span class="t-n">2400</span>):
+    held = {k: [] <span class="t-k">for</span> k <span class="t-k">in</span> STRATEGIES}
+    <span class="t-k">for</span> trial <span class="t-k">in</span> range(trials):
+        rng = random.Random(trial)
+        tasks = toy.make_tasks(<span class="t-n">70</span>, rng); rng.shuffle(tasks)
+        search, heldout = tasks[:<span class="t-n">40</span>], tasks[<span class="t-n">40</span>:]
+        <span class="t-k">for</span> i, (name, run) <span class="t-k">in</span> enumerate(STRATEGIES.items()):
+            ev = Evaluator(toy.make_run_task(search), [t[<span class="t-n">0</span>] <span class="t-k">for</span> t <span class="t-k">in</span> search], budget, seed=trial * <span class="t-n">7</span> + <span class="t-n">1</span>)
+            curve = run(ev, random.Random(trial * <span class="t-n">13</span> + i))
+            reported, best = curve[-<span class="t-n">1</span>][<span class="t-n">1</span>], curve[-<span class="t-n">1</span>][<span class="t-n">2</span>]
+            held[name].append((pass_rate(best, heldout, random.Random(<span class="t-n">999</span> + trial)), reported, best))
+    <span class="t-k">for</span> name, rows <span class="t-k">in</span> held.items():
+        h = [r[<span class="t-n">0</span>] <span class="t-k">for</span> r <span class="t-k">in</span> rows]
+        pair = sum(<span class="t-s">"test_runner"</span> <span class="t-k">in</span> b.tools <span class="t-k">and</span> <span class="t-s">"verify_before_done"</span> <span class="t-k">in</span> b.middleware <span class="t-k">for</span> _, _, b <span class="t-k">in</span> rows)
+        print(<span class="t-s">f"</span>{name:<span class="t-s">15s</span>}<span class="t-s"> held-out </span>{st.mean(h):<span class="t-s">.3f</span>}<span class="t-s">  reported </span>{st.mean(r[<span class="t-n">1</span>] <span class="t-k">for</span> r <span class="t-k">in</span> rows):<span class="t-s">.3f</span>}<span class="t-s">  </span><span class="t-s">"</span>
+              <span class="t-s">f"</span><span class="t-s">stepping-stone pair </span>{pair}<span class="t-s">/</span>{trials}<span class="t-s">"</span>)
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    compare()</code></pre>
+
+  <h3>What happened when we ran it</h3>
+  <p>We ran 30 independent trials per strategy at 2,400 task-runs each, on 2026-10-16. The seed harness scores about 0.27 held-out.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Strategy</th><th>Held-out pass rate</th><th>Score the search reported</th><th>Found test_runner + verify</th></tr></thead>
+    <tbody>
+      <tr><td colspan="4"><b>Landscape with the stepping stone</b></td></tr>
+      <tr><td>greedy</td><td>0.477</td><td>0.654</td><td>12 / 30</td></tr>
+      <tr><td>greedy + confirm</td><td>0.446</td><td>0.547</td><td>8 / 30</td></tr>
+      <tr><td><b>archive</b></td><td><b>0.603</b></td><td>0.699</td><td><b>25 / 30</b></td></tr>
+      <tr><td>textual (prompt only)</td><td>0.294</td><td>0.477</td><td>0 / 30</td></tr>
+      <tr><td colspan="4"><b>Control: same landscape made additive (test_runner and verify each +0.5 alone, no interaction)</b></td></tr>
+      <tr><td>greedy</td><td>0.502</td><td>0.677</td><td>20 / 30</td></tr>
+      <tr><td>greedy + confirm</td><td>0.517</td><td>0.632</td><td>22 / 30</td></tr>
+      <tr><td>archive</td><td>0.523</td><td>0.674</td><td>17 / 30</td></tr>
+      <tr><td>textual (prompt only)</td><td>0.294</td><td>0.477</td><td>0 / 30</td></tr>
+    </tbody>
+  </table></div>
+  <p>What the table shows:</p>
+  <ul>
+    <li><strong>On the valley landscape, archive wins clearly</strong> (beating plain greedy in 25 of 30 paired trials) and finds the test_runner + verify pair in 25 of 30 runs against greedy's 12.</li>
+    <li><strong>On the additive control, the advantage disappears.</strong> Archive and greedy+confirm are effectively tied (archive higher in only 14 of 30 paired trials). So the archive's win on the first landscape comes from the stepping stone, not from some general superiority, and the control is how you know.</li>
+    <li><strong>Confirmation fixes the winner's curse, not the valley.</strong> Re-running winners shrinks the reported-vs-true gap, but it can't make greedy cross a valley. On the valley landscape it's slightly worse, since confirmation spends budget.</li>
+    <li><strong>The reported score always overstates.</strong> Every strategy's own number is 0.10–0.18 higher than fresh runs. Re-running the final harnesses on the <em>same</em> search tasks gave nearly the held-out numbers (greedy 0.488, archive 0.599), so the gap is selection on noise, not task shift.</li>
+    <li><strong>Textual gradients barely moved the held-out score</strong> (0.27 → 0.29) while reporting 0.48. With small true effects, almost all of its apparent progress was ratcheting on noise. That's not a verdict on TextGrad. It's what happens when a prompt optimizer is pointed at a problem whose fixes are structural.</li>
+    <li><strong>Early in the budget, greedy is ahead or level</strong> (reported scores at 600 runs: 0.52 vs 0.51). Archives pay for exploration up front.</li>
+  </ul>
+  <div class="note warn"><span class="h">Don't over-learn from a toy</span><p>We planted the valley, so the archive's win on that landscape is designed in. What the toy actually establishes is narrower and more useful: your implementation <em>can</em> find a stepping stone, your accounting is correct, and the controls (additive landscape, fresh reruns) separate the effects. On your real component space, whether valleys exist is the empirical question.</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 4.4 — explain the stepping stone</span>
+    <p>At matched evaluation budget, your archive-based method beats greedy hill-climbing on held-out tasks, and you can <strong>explain the stepping stone that made the difference</strong>.</p>
+  </div>
+  <p>"Explain" means three pieces of evidence. First, the lineage: walk the archive's parent links from the winning harness back to the seed, and identify the ancestor that scored <em>worse</em> than its parent but sits on the path. Second, the counterfactual: evaluate that ancestor's change alone and the winning change alone on fresh seeds, and show each is weak or harmful by itself. Third, the control: show greedy+confirm doesn't close the gap, so the win isn't just the winner's curse. If the archive doesn't win on your real space, that's a valid result too: report the additive structure that explains it.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why should optimizers be compared at matched task-runs rather than matched iterations?</summary><div class="a"><p>Evaluation is the dominant cost, and methods spend it very differently per iteration (multiple seeds, screens, surrogates). Matched iterations would favor whichever method spends the most evaluations per step.</p></div></details>
+  <details class="q"><summary>What is the winner's curse here, and what are two defenses?</summary><div class="a"><p>Selecting the top scorer from noisy evaluations selects partly for luck, so the winner's reported score is biased upward. Defenses: confirm winners with fresh reruns before accepting, and report a held-out score the search never used.</p></div></details>
+  <details class="q"><summary>Why might aggressive early stopping hurt archive search specifically?</summary><div class="a"><p>Stepping stones often look slightly worse on their own. A tight screen stops them after a few tasks, so they never enter the archive at full value, which removes exactly the candidates the archive exists to keep.</p></div></details>
+  <details class="q"><summary>In Meta-Harness's ablation, what did LLM summaries of traces add over scores alone?</summary><div class="a"><p>Nothing. Median accuracy was 34.9 vs 34.6, and best accuracy dropped from 41.3 to 38.7. Raw traces lifted the median to 50.0 and best to 56.7. Summaries discarded the details needed to diagnose why a harness failed.</p></div></details>
+  <details class="q"><summary>Which component types suit textual gradients, and which don't?</summary><div class="a"><p>Prompt wording, instructions, and tool descriptions suit them, since critiques map directly to edits. Tool sets, middleware, and control flow don't: textual gradients tune text inside a fixed structure and can't add the executable components that structural fixes need.</p></div></details>
+  <details class="q"><summary>What is AutoHarness's general lesson, stated as a design rule?</summary><div class="a"><p>When a failure is a violation of a checkable rule, encode the rule as code in the harness (a filter or verifier) instead of hoping the model follows it. A smaller model with the check can beat a larger model without it.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Design space</dt><dd>All harnesses expressible by varying the declared components.</dd>
+    <dt>Pareto frontier</dt><dd>Candidates not beaten on every objective at once by any other candidate.</dd>
+    <dt>Thompson sampling</dt><dd>Choose what to try next by sampling from your uncertainty about each option's value.</dd>
+    <dt>Archive</dt><dd>A store of all (or many) evaluated candidates, any of which can be built on later.</dd>
+    <dt>Stepping stone</dt><dd>A candidate that's not better itself but enables a better descendant.</dd>
+    <dt>Successive halving</dt><dd>Evaluate many candidates cheaply, keep the best fraction, evaluate those more, and repeat.</dd>
+    <dt>Winner's curse</dt><dd>Upward bias in the measured score of whichever candidate was selected for scoring highest.</dd>
+    <dt>Textual gradient</dt><dd>Natural-language criticism of a text variable, used to direct its revision.</dd>
+    <dt>Signature (DSPy)</dt><dd>A declared input→output contract for an LLM call, separate from its prompt.</dd>
+    <dt>Operator (AFlow)</dt><dd>A reusable combination of LLM calls, such as Ensemble or Review &amp; Revise.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>AutoHarness, Meta-Harness, ADAS, AFlow, AgentSquare, DSPy, and TextGrad were read from arXiv full text. GEPA's figures come from its arXiv abstract (v2, accepted at ICLR 2026) via search, without a full-text read: <a href="https://arxiv.org/abs/2507.19457">arxiv.org/abs/2507.19457</a>. The curriculum's AutoHarness summary is accurate. The "smaller model outperforms larger" result comes from a 32-game evaluation subset of the 145. Meta-Harness's Terminal-Bench result is a same-set discovery result (§04). DGM's parent-selection weights, used in the lab's archive, are from its appendix (λ = 10, midpoint 0.5) and covered in Chapter 4.5. The lab's search, toy landscape, and comparison code were run on 2026-10-16. The table reports those runs, and the landscape's effect sizes are invented for teaching, not measured.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-3-weakness-mining.html"><span>← Previous</span>4.3 Weakness mining</a>
+  <a class="next" href="4-5-source-level-self-evolution.html"><span>Next →</span>4.5 Source-level self-evolution</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.4 · Part IV · Self-Evolving Harnesses.</p></footer>
+</main>
+</div>
+</body>
+</html>

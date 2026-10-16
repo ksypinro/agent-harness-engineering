@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.7 The Science of Harness Effects — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.7: doing harness research properly. Harness-updating versus harness-benefit, matched-budget baselines and held-out evaluation (Rethinking the Evaluation of Harness Evolution), who gains most from a harness, general versus model-specific edits, harness-versus-model variance, benchmark design for harness effects, and a lab that decomposes evolved edits by ablation across model families and writes it up for hostile review.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.7</div>
+  <nav id="toc">
+    <a href="#science"><span class="n">01</span><span>From building to science</span><i class="lv dot1"></i></a>
+    <a href="#updating"><span class="n">02</span><span>Updating vs benefit</span><i class="lv dot1"></i></a>
+    <a href="#rethinking"><span class="n">03</span><span>The matched-budget test</span><i class="lv dot2"></i></a>
+    <a href="#who"><span class="n">04</span><span>Who gains most?</span><i class="lv dot3"></i></a>
+    <a href="#variance"><span class="n">05</span><span>Harness vs model variance</span><i class="lv dot3"></i></a>
+    <a href="#transfer"><span class="n">06</span><span>General or model-specific?</span><i class="lv dot3"></i></a>
+    <a href="#benchmarks"><span class="n">07</span><span>Benchmarks for harness effects</span><i class="lv dot2"></i></a>
+    <a href="#posttraining"><span class="n">08</span><span>Harness meets training</span><i class="lv dot4"></i></a>
+    <a href="#review"><span class="n">09</span><span>Surviving hostile review</span><i class="lv dot3"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 4.7</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-6-learnable-harness-controllers.html"><b>← Previous</b>4.6 Learnable harness controllers</a>
+    <a href="4-8-open-problems.html"><b>Next →</b>4.8 Open problems</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 13</div>
+  <span class="badge">Chapter 4.7 · Weeks 30–31</span>
+  <h1>The Science of Harness Effects</h1>
+  <p class="standfirst">This is where you stop building and start doing science. The question is no longer "can I make the number go up?" (optimization always can) but "is the harness I ended up with actually better, for whom, and how sure am I?" A careful 2026 re-evaluation found that, on Terminal-Bench, published-style harness evolution didn't beat simple test-time scaling at matched budget, and that its gains vanished on held-out tasks. The same paper found large, real gains in a different setting. This chapter teaches the distinctions that separate those outcomes, then has you run a transfer study of your own evolved harness and write it up for a skeptical reader.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P13 · weeks 30–31</dd></div>
+    <div><dt>Lab output</dt><dd>A short paper + <code>study/transfer.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>3.6, 4.2, 4.3, 4.4</dd></div>
+    <div><dt>Reading time</dt><dd>~70 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Optimizing a metric is not improving a system.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Matched budgets, held-out tasks, benchmark design.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Ablations, transfer, variance decomposition.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Who benefits, and why, is contested.</div>
+  </div>
+</header>
+
+<section id="science" class="measure">
+  <h2><span class="hn">01</span>From building to science <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A student who memorizes last year's exam will score well on last year's exam. Whether they learned the subject is a different question, and you can only answer it with questions they haven't seen. Every self-improving harness is that student.</p>
+  <p>Part IV has given you machinery that reliably raises a number: mining (4.3), search (4.4), self-modification (4.5), learned control (4.6). Because they're optimizers, they'll raise whatever number you point them at. That's what optimization does. The scientific questions are different:</p>
+  <ul>
+    <li>Would the same compute spent <em>without</em> evolving the harness have done just as well?</li>
+    <li>Does the improvement hold on tasks the loop never touched?</li>
+    <li>On other models? On another benchmark?</li>
+    <li>Which edits caused it, and do they help everywhere or only here?</li>
+  </ul>
+</section>
+
+<section id="updating" class="measure">
+  <h2><span class="hn">02</span>Harness-updating vs harness-benefit <span class="lvl l1">Foundations</span></h2>
+  <p>The curriculum names the distinction that the literature routinely blurs:</p>
+  <div class="compare">
+    <div><h4>Harness-updating</h4><p>Did the evolution procedure change the harness in a way that improves the metric it optimized? Almost always yes. Reporting only this, the curriculum says, "is reporting that gradient descent descends."</p></div>
+    <div><h4>Harness-benefit</h4><p>Does the resulting harness help on tasks, models, and distributions it wasn't tuned on, compared with the best alternative use of the same compute? Often much less clear, and the only question a user of the harness cares about.</p></div>
+  </div>
+  <p>Two controls turn the first into the second. A <strong>held-out split</strong>, never used for search <em>or</em> selection (4.3's three-split rule), measures generalization. A <strong>matched-budget baseline</strong> asks whether the gain came from the harness or just from spending more compute on the same tasks.</p>
+  <div class="note errata"><span class="h">Terminology</span><p>"Harness-updating vs harness-benefit" is the curriculum's framing. The paper it points to ("Rethinking the Evaluation of Harness Evolution") doesn't use those words. It frames the same concern as separating "reusable harness improvement" from "test-time discovery over the evaluated tasks," and fixes it with matched-budget baselines and held-out evaluation. The idea is the same; the vocabulary is the course's.</p></div>
+</section>
+
+<section id="rethinking" class="measure">
+  <h2><span class="hn">03</span>The matched-budget test <span class="lvl l2">Working knowledge</span></h2>
+  <p>"Rethinking the Evaluation of Harness Evolution" (Wang, Zhu, et al., with Hajishirzi and Tsvetkov) identifies two flaws in how prior work evaluated harness evolution: no comparison with simple <strong>task-level search</strong> at the same budget, and search guided by unit tests from <strong>the same benchmark</strong> used to report results. It then puts four ways of spending a budget of K = 5 attempts side by side:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Method</th><th>Spends budget on</th><th>Produces a reusable harness?</th></tr></thead>
+    <tbody>
+      <tr><td>Parallel sampling</td><td>K independent attempts; pick one (self-judge, or tests if available)</td><td>No</td></tr>
+      <tr><td>Sequential refinement</td><td>K revisions of one attempt</td><td>No</td></tr>
+      <tr><td>Harness evolution (AHE-style)</td><td>Shared harness edits across a task batch</td><td>Yes</td></tr>
+      <tr><td>Harness scaling</td><td>Per-task harness edits during that task</td><td>No (instance-specific)</td></tr>
+    </tbody>
+  </table></div>
+  <p>On Terminal-Bench 2.1 (a repaired 2.0, with 28 of 89 tasks fixed) with Claude Opus 4.6, GPT-5.4, and GPT-5.4 mini, averaged over two runs:</p>
+  <ul>
+    <li><strong>Without unit tests</strong>, parallel sampling was the most consistent method (average 68.2 → 72.3). Harness evolution didn't beat direct sampling on average and <em>dropped</em> GPT-5.4 from 75.3 to 69.7. When revision is guided only by the agent's own judgment, it can hurt a strong model.</li>
+    <li><strong>With unit tests</strong>, everything improved, but the simple methods won: parallel sampling had the best pass@1 (82.0), sequential refinement the best pass@5 (87.1, vs 79.0 for harness evolution). Gains that show up only when you can pick among several attempts come from the extra attempts, not a better harness.</li>
+    <li><strong>On held-out tasks</strong> (45 train, 10 validation, 34 test), the evolved harness's test pass@1 was 64.5 (+1.2), 72.1 (+0.0), and 53.0 (−1.4): exactly flat on average. The authors conclude the revisions "encode task-specific shortcuts."</li>
+  </ul>
+  <p>Then the twist. On <strong>long-horizon games</strong> (ARC-AGI-3 and EdgeBench's interactive simulators), which have real headroom, out-of-distribution dynamics, and fine-grained feedback, per-task harness scaling beat sequential refinement at matched budget. It went from 43.3 to 77.5 on ARC-AGI-3 with Claude Opus 4.8 (+79% relative) and improved EdgeBench by 13.3% and 8.5% for the two models. Agents wrote tools like <code>frame_diff</code> and <code>route_markers</code> that unlocked games nothing else solved.</p>
+  <div class="note key"><span class="h">What to take from it</span><p>The paper doesn't show harness evolution is useless. It shows Terminal-Bench, where a minimal shell-plus-prompt harness already covers most solvable tasks, is a poor place to demonstrate it, and that evidence from the search set is not evidence. Harness adaptation paid off where the harness was the bottleneck. Notice the positive result was <em>per-task</em> adaptation, a form of test-time compute, not a reusable harness that transferred.</p></div>
+</section>
+
+<section id="who" class="measure">
+  <h2><span class="hn">04</span>Who gains most from a harness? <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum's hypothesis: mid-tier models gain most, because a harness supplies structure (verification, constraints, memory, retry discipline) that stronger weights already provide internally. That predicts <em>diminishing harness returns as models improve</em>. The evidence is genuinely mixed:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Source</th><th>Finding</th><th>Direction</th></tr></thead>
+    <tbody>
+      <tr><td>Harness-Bench (4.1)</td><td>Weaker backends show higher cross-harness variance; stronger ones score higher and vary less</td><td>Supports: strong models less harness-sensitive</td></tr>
+      <tr><td>Rethinking (§03)</td><td>Terminal-Bench is near-saturated for frontier models; evolution hurt GPT-5.4 without tests</td><td>Supports: little headroom at the top</td></tr>
+      <tr><td>Self-Harness (4.3)</td><td>Largest relative gain for the weakest model (Qwen 15.1 → 36.0 held-in)</td><td>Supports</td></tr>
+      <tr><td>Interplay (§08)</td><td>In ALFWorld, gains from a more informative harness <em>scale with model capacity</em>: GPT-5 Mini gained most; small open models stayed at 0 on the hardest task type at every harness level</td><td>Opposes: weak models can't use the structure</td></tr>
+    </tbody>
+  </table></div>
+  <p>A reconciling hypothesis is an <strong>inverted U</strong>. Gain needs both <em>headroom</em> (the model isn't already doing it) and <em>capacity to use the structure</em> (the model can follow a richer interface). Very weak models lack the second, very strong models lack the first, and the middle has both. That's testable: plot harness gain against base score across many models on one benchmark. The curriculum calls the claim "currently contested," and that's accurate.</p>
+</section>
+
+<section id="variance" class="measure">
+  <h2><span class="hn">05</span>Harness variance vs model variance <span class="lvl l3">Production depth</span></h2>
+  <p>Two published claims seem to collide:</p>
+  <ul>
+    <li><strong>Terminal-Bench</strong>: Codex CLI's resolution rate rose 52% going from GPT-5-Nano to GPT-5.2, while Gemini 2.5 Pro gained 17% switching from OpenHands to Terminus 2, "implying that model selection is usually more important than agent scaffold."</li>
+    <li><strong>Stop Comparing</strong> (3.6): in a controlled 3×3 study (three comparable frontier models × three harnesses, 100 SWE-bench Verified tasks), harness changes moved scores 8.5–13 points and model changes 2.5–5. Harness variance averaged 7.8× model variance, with 6 of 9 ranking reversals.</li>
+  </ul>
+  <p>Both are right about their own comparisons. Comparing a nano model with a frontier one makes model variance huge, while comparing three frontier models of similar strength makes it small, so the harness dominates. The scientific answer is a <strong>variance decomposition over a declared design</strong>: which models, which harnesses, which tasks. A claim of the form "X matters more than Y" without that design is not a finding. The lab's <code>variance_split</code> gives a range-based version for your own grid.</p>
+</section>
+
+<section id="transfer" class="measure">
+  <h2><span class="hn">06</span>General or model-specific? <span class="lvl l3">Production depth</span></h2>
+  <p>AHE (4.2) reports frozen harnesses transferring across benchmarks and model families. Self-Harness (4.3) emphasizes model-specific edits. The curriculum's resolution: both happen. <strong>General</strong> edits fix the interface for everyone: clearer error messages, verification gates, artifact checks. <strong>Model-specific</strong> edits compensate for one model's habit, such as GLM-5's lost environment variables. "Learning to predict which category an edit falls into is a genuinely open skill."</p>
+  <p>Measuring it takes an ablation design, because edits interact (4.2). For each accepted edit, estimate its effect two ways on each model:</p>
+  <ul>
+    <li><strong>Add-one-in:</strong> seed + edit vs seed. Does it help on its own?</li>
+    <li><strong>Leave-one-out:</strong> evolved vs evolved − edit. Does the final harness still need it?</li>
+  </ul>
+  <p>Call an edit general only if both estimates clear zero on its origin model <em>and</em> at least one other family. Call it model-specific if it helps only the origin model. Flag it <em>harmful elsewhere</em> if it reliably hurts another model.</p>
+  <div class="note danger"><span class="h">The trap: absence of transfer evidence is not evidence of specificity</span><p>In the lab's synthetic test, with ground truth known, a study with 120 tasks × 3 seeds classified all four edits correctly. With 40 tasks × 2 seeds (a typical student budget), it labeled a <em>truly general</em> edit "model-specific," because the effect on other models didn't clear zero, and it missed the harmful-elsewhere edit entirely. Underpowered transfer studies systematically overstate model-specificity. Report confidence intervals, and call an edit specific only when the interval on other models is tight around zero, not merely touching it.</p></div>
+</section>
+
+<section id="benchmarks" class="measure">
+  <h2><span class="hn">07</span>Benchmarks that can see harness effects <span class="lvl l2">Working knowledge</span></h2>
+  <p>A benchmark measures harness effects only if the harness has something to do. Two current standards:</p>
+  <div class="compare">
+    <div><h4>Terminal-Bench 2.0</h4><p>89 tasks (from 229 submissions by 93 contributors), each a Docker image, an instruction, a human-written oracle solution, and tests run against the <em>final container state</em>. Each task needs about 3 reviewer-hours, checking specificity, solvability, and integrity. A do-nothing agent must fail, and an adversarial exploit agent probes for shortcuts. The authors built a neutral one-tool scaffold, Terminus 2, so models can be compared under the same harness.</p></div>
+    <div><h4>Harness-Bench</h4><p>106 sandboxed offline tasks across eight workflow categories, run under six configurable harnesses × eight backends (5,194 trajectories). It's built for configuration-level variation: the harness is the experimental factor. The score multiplies a security gate × completion × process quality (robustness, tool use, consistency). Harness gaps reached 23.8 points between harnesses averaged over models.</p></div>
+  </div>
+  <h3>Why isolated final-answer benchmarks can't measure harness effects</h3>
+  <ul>
+    <li><strong>No surface.</strong> A one-shot question has no tool calls, no loop, no context to manage, so the "harness" collapses to prompt formatting. You'd be measuring prompt sensitivity, not harness design.</li>
+    <li><strong>No process signal.</strong> The harness acts on <em>how</em> the agent gets there: recovery, verification, efficiency. A single final string scores none of it, and two harnesses with very different costs and reliabilities can tie.</li>
+    <li><strong>No state.</strong> Harness failures are often about state: wrong files, half-applied changes, leftover processes. Checking the container's end state (Terminal-Bench) or artifacts (Harness-Bench) is what exposes them.</li>
+  </ul>
+</section>
+
+<section id="posttraining" class="measure">
+  <h2><span class="hn">08</span>When harness meets training <span class="lvl l4">Research frontier</span></h2>
+  <p>"The Interplay of Harness Design and Post-Training" extends ALFWorld to make the harness a controlled variable. Three levels of informativeness: <code>h-low</code> (one-line tool descriptions, raw observations), <code>h-mid</code> (plus the currently valid tools), <code>h-high</code> (plus rich tool descriptions and what the agent is carrying). Then it post-trains models with GRPO and GiGPO under each. Findings:</p>
+  <ul>
+    <li>Harness informativeness improves performance monotonically, before and after post-training. A 3B model trained with GRPO under <code>h-high</code> beat a 7B model trained under <code>h-low</code> by 14.1 points.</li>
+    <li><strong>Post-hoc harnessing recovers little.</strong> Training under <code>h-low</code> and adding a better harness only at evaluation trailed training with it in place by up to 22.5 points. A short adaptation with 20% of the training budget closed part of the gap, not all.</li>
+    <li>Under stronger tool-environment shifts at deployment, agents post-trained with a minimal harness dropped sharply.</li>
+  </ul>
+  <p>The authors also flag something easy to miss: most prior ALFWorld work gives agents the full set of feasible actions at every step, an oracle-style harness that is "rarely flagged as an assumption." Undisclosed harness choices are a confound in <em>training</em> results too. That is Part V's opening problem.</p>
+</section>
+
+<section id="review" class="measure">
+  <h2><span class="hn">09</span>Surviving hostile review <span class="lvl l3">Production depth</span></h2>
+  <p>Before anyone else reads your study, run it past this checklist. Each item is a question a skeptical reviewer will ask.</p>
+  <ol class="steps">
+    <li><strong>Matched budget.</strong> Did a parallel-sampling or refinement baseline get the same task-runs your evolution used, including the runs spent during search?</li>
+    <li><strong>Held-out, really.</strong> Were test tasks unused for both search and selection? Is there contamination through shared repositories, templates, or near-duplicate tasks?</li>
+    <li><strong>Seeds and intervals.</strong> Paired comparisons with bootstrap CIs (3.6). With many edits × models, Holm-correct the tests.</li>
+    <li><strong>Power.</strong> What's your minimum detectable effect? An "unresolved" or "model-specific" label from an underpowered design is a hypothesis, not a finding (§06).</li>
+    <li><strong>Harness disclosure.</strong> A Harness Card (Stop Comparing) for every configuration: tools, context policy, verification, budgets, versions.</li>
+    <li><strong>Verifier integrity.</strong> Tamper scans (3.5) and an audit for task-specific strings in evolved code (4.4).</li>
+    <li><strong>Cost.</strong> Tokens and dollars next to every accuracy number. A gain bought with 3× spend is a different claim.</li>
+    <li><strong>Interactions.</strong> Does the sum of single-edit effects match the full harness's effect? Interactions need much larger samples than main effects to detect, so say what you could and couldn't see.</li>
+    <li><strong>Negative results.</strong> Which edits didn't transfer, which models got worse, which prediction failed? Leave them in.</li>
+  </ol>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-rethinking">
+    <div class="ph">
+      <div class="kind">Methodology paper · read it slowly <span class="verified">verified (arXiv full text, v4)</span></div>
+      <h3>Rethinking the Evaluation of Harness Evolution for Agents</h3>
+      <div class="by">Yike Wang, Huaisheng Zhu, Zhengyu Hu, Yige Yuan, Zhengyu Chen, Shakti Senthil, Hannaneh Hajishirzi, Yulia Tsvetkov · arXiv:2607.12227 (v4, October 2026) · <a href="https://arxiv.org/abs/2607.12227">arxiv.org/abs/2607.12227</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> at matched budget and on held-out tasks, Terminal-Bench harness evolution doesn't beat simple test-time scaling, but per-task harness adaptation wins big on long-horizon games where the harness is the bottleneck.</div>
+      <p>The appendix titled "Rational harness edits but marginal gains" is the most useful part for practitioners. The meta-agent's edits across prompt, middleware, and tool layers were well-motivated, yet a stable core of hard tasks never moved. Sensible edits aren't evidence of benefit.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Two runs per configuration, K = 5, and a 34-task test split make the held-out comparison low-powered: "flat" means no detectable effect at this size. The game results compare against sequential refinement only, under per-task adaptation.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tb">
+    <div class="ph">
+      <div class="kind">Benchmark paper <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces</h3>
+      <div class="by">Mike A. Merrill, et al. · Laude Institute, Anthropic, and others · arXiv:2601.11868 (January 2026) · <a href="https://arxiv.org/abs/2601.11868">arxiv.org/abs/2601.11868</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> 89 verified, containerized command-line tasks with oracle solutions and end-state tests, plus a neutral scaffold for comparing models.</div>
+      <p>Across 32,155 trials (6 agents × 16 models), the best average was 63% (Codex CLI + GPT-5.2). The authors found essentially no correlation between turns or tokens and success. Command errors ran 9.2–26.7% of commands, and about a quarter of command failures were "executable not installed." Those are environment-handling problems, which is to say harness problems.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-hb">
+    <div class="ph">
+      <div class="kind">Benchmark paper · harness as the factor <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Harness-Bench: Measuring Harness Effects across Models in Realistic Agent Workflows</h3>
+      <div class="by">Yilun Yao, Xinyu Tan, Chao-Hsuan Liu, et al. · arXiv:2605.27922 (May 2026) · <a href="https://arxiv.org/abs/2605.27922">arxiv.org/abs/2605.27922</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> six harnesses × eight models over 106 realistic workflows, showing harness choice moves scores substantially and weaker models depend on it more.</div>
+      <p>Failures broke down as contract or format violations (36.4%), tool use and recovery (24.6%), evidence and grounding (14.6%), artifact commitment (11.1%), and state continuation (9.3%). Several of these are interface problems a harness can fix. The authors present the results as configuration-level diagnostics, not causal estimates.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-interplay">
+    <div class="ph">
+      <div class="kind">Research paper · harness × post-training <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>The Interplay of Harness Design and Post-Training in LLM Agents</h3>
+      <div class="by">Kyungmin Kim, Youngbin Choi, Seoyeon Lee, Suhyeon Jun, et al. · arXiv:2606.25447 (v2, September 2026) · <a href="https://arxiv.org/abs/2606.25447">arxiv.org/abs/2606.25447</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> train with the harness you'll deploy, because harness gains carry through post-training but a harness bolted on afterward recovers little of them.</div>
+      <p>The authors acknowledge that the richer harnesses expose environment-derived, partly oracle information (valid tools come from the simulator). Treat <code>h-high</code> as "what exploration could buy you," not a free lunch.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-stop">
+    <div class="ph">
+      <div class="kind">Position paper · disclosure <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Stop Comparing LLM Agents Without Disclosing the Harness</h3>
+      <div class="by">Yunbei Zhang, Janet Wang, Yingqiang Ge, Weijie Xu, Jihun Hamm, Chandan K. Reddy · arXiv:2605.23950 (May 2026) · <a href="https://arxiv.org/abs/2605.23950">arxiv.org/abs/2605.23950</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> for comparable frontier models on long-horizon tasks, the harness can matter more than the model, so every agent result must disclose its harness. Full treatment in <a href="3-6-harness-evals.html">Chapter 3.6</a>.</div>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 4.7 — a real study <span class="lvl l2">Working knowledge</span></h2>
+  <p>Take your evolved harness from 4.3 and evaluate it on (a) the model it evolved on, (b) two other model families, and (c) a held-out benchmark it never saw. Decompose the accepted edits into "general" and "model-specific" by ablation. Write it up as a short paper with methods, results, threats to validity, and honest negative results.</p>
+  <h3>The analysis toolkit</h3>
+<div class="file"><span>study/transfer.py</span><span>edit effects · classification · interactions · variance split</span></div>
+<pre><code><span class="t-c"># study/transfer.py — which accepted edits are general, which are model-specific?</span>
+<span class="t-k">import</span> random, statistics <span class="t-k">as</span> st
+<span class="t-k">from</span> collections <span class="t-k">import</span> defaultdict
+
+<span class="t-k">def</span> paired_ci(a: dict, b: dict, n_boot=<span class="t-n">2000</span>, seed=<span class="t-n">0</span>):
+    <span class="t-s">"""a, b: {task: mean pass over seeds}. Bootstrap over tasks of mean(a - b)."""</span>
+    tasks = sorted(set(a) &amp; set(b))
+    d = [a[t] - b[t] <span class="t-k">for</span> t <span class="t-k">in</span> tasks]
+    rng = random.Random(seed)
+    boots = sorted(st.mean(rng.choices(d, k=len(d))) <span class="t-k">for</span> _ <span class="t-k">in</span> range(n_boot))
+    <span class="t-k">return</span> st.mean(d), boots[int(<span class="t-n">0.025</span> * n_boot)], boots[int(<span class="t-n">0.975</span> * n_boot) - <span class="t-n">1</span>]
+
+<span class="t-k">def</span> by_task(rows, model, bench, variant):
+    acc = defaultdict(list)
+    <span class="t-k">for</span> r <span class="t-k">in</span> rows:
+        <span class="t-k">if</span> (r[<span class="t-s">"model"</span>], r[<span class="t-s">"bench"</span>], r[<span class="t-s">"variant"</span>]) == (model, bench, variant):
+            acc[r[<span class="t-s">"task"</span>]].append(r[<span class="t-s">"passed"</span>])
+    <span class="t-k">return</span> {t: st.mean(v) <span class="t-k">for</span> t, v <span class="t-k">in</span> acc.items()}
+
+<span class="t-k">def</span> edit_effects(rows, edits, models, bench):
+    <span class="t-s">"""Two estimates per edit and model: add-one-in (seed+e vs seed), leave-one-out (all vs all-e)."""</span>
+    out = {}
+    <span class="t-k">for</span> m <span class="t-k">in</span> models:
+        seed, full = by_task(rows, m, bench, <span class="t-s">"seed"</span>), by_task(rows, m, bench, <span class="t-s">"evolved"</span>)
+        <span class="t-k">for</span> e <span class="t-k">in</span> edits:
+            out[(e, m)] = {<span class="t-s">"add"</span>: paired_ci(by_task(rows, m, bench, <span class="t-s">f"</span><span class="t-s">seed+</span>{e}<span class="t-s">"</span>), seed),
+                           <span class="t-s">"loo"</span>: paired_ci(full, by_task(rows, m, bench, <span class="t-s">f"</span><span class="t-s">evolved-</span>{e}<span class="t-s">"</span>))}
+    <span class="t-k">return</span> out
+
+<span class="t-k">def</span> classify(effects, edit, origin, models):
+    <span class="t-s">"""general: helps the origin AND another family; specific: origin only; harmful: hurts elsewhere."""</span>
+    <span class="t-k">def</span> sign(m):
+        lo_a, hi_a = effects[(edit, m)][<span class="t-s">"add"</span>][<span class="t-n">1</span>:]
+        lo_l, hi_l = effects[(edit, m)][<span class="t-s">"loo"</span>][<span class="t-n">1</span>:]
+        <span class="t-k">if</span> lo_a &gt; <span class="t-n">0</span> <span class="t-k">and</span> lo_l &gt; <span class="t-n">0</span>: <span class="t-k">return</span> +<span class="t-n">1</span>                    <span class="t-c"># both estimates clear zero</span>
+        <span class="t-k">if</span> hi_a &lt; <span class="t-n">0</span> <span class="t-k">and</span> hi_l &lt; <span class="t-n">0</span>: <span class="t-k">return</span> -<span class="t-n">1</span>
+        <span class="t-k">return</span> <span class="t-n">0</span>
+    s = {m: sign(m) <span class="t-k">for</span> m <span class="t-k">in</span> models}
+    others = [m <span class="t-k">for</span> m <span class="t-k">in</span> models <span class="t-k">if</span> m != origin]
+    <span class="t-k">if</span> any(s[m] &lt; <span class="t-n">0</span> <span class="t-k">for</span> m <span class="t-k">in</span> others): <span class="t-k">return</span> <span class="t-s">"harmful-elsewhere"</span>, s
+    <span class="t-k">if</span> s[origin] &gt; <span class="t-n">0</span> <span class="t-k">and</span> any(s[m] &gt; <span class="t-n">0</span> <span class="t-k">for</span> m <span class="t-k">in</span> others): <span class="t-k">return</span> <span class="t-s">"general"</span>, s
+    <span class="t-k">if</span> s[origin] &gt; <span class="t-n">0</span>: <span class="t-k">return</span> <span class="t-s">"model-specific"</span>, s
+    <span class="t-k">if</span> any(s[m] &gt; <span class="t-n">0</span> <span class="t-k">for</span> m <span class="t-k">in</span> others): <span class="t-k">return</span> <span class="t-s">"helps-elsewhere-only"</span>, s
+    <span class="t-k">return</span> <span class="t-s">"unresolved"</span>, s
+
+<span class="t-k">def</span> interaction_gap(rows, edits, model, bench):
+    <span class="t-s">"""Evolved-minus-seed vs the sum of single-edit effects: non-zero means the edits interact."""</span>
+    seed = by_task(rows, model, bench, <span class="t-s">"seed"</span>)
+    total = paired_ci(by_task(rows, model, bench, <span class="t-s">"evolved"</span>), seed)[<span class="t-n">0</span>]
+    parts = sum(paired_ci(by_task(rows, model, bench, <span class="t-s">f"</span><span class="t-s">seed+</span>{e}<span class="t-s">"</span>), seed)[<span class="t-n">0</span>] <span class="t-k">for</span> e <span class="t-k">in</span> edits)
+    <span class="t-k">return</span> total, parts, total - parts
+
+<span class="t-k">def</span> variance_split(table: dict):
+    <span class="t-s">"""table[(harness, model)] = score. Harness vs model variance and ranking reversals (Stop Comparing)."""</span>
+    hs = sorted({h <span class="t-k">for</span> h, _ <span class="t-k">in</span> table}); ms = sorted({m <span class="t-k">for</span> _, m <span class="t-k">in</span> table})
+    hv = st.mean(max(table[(h, m)] <span class="t-k">for</span> h <span class="t-k">in</span> hs) - min(table[(h, m)] <span class="t-k">for</span> h <span class="t-k">in</span> hs) <span class="t-k">for</span> m <span class="t-k">in</span> ms)
+    mv = st.mean(max(table[(h, m)] <span class="t-k">for</span> m <span class="t-k">in</span> ms) - min(table[(h, m)] <span class="t-k">for</span> m <span class="t-k">in</span> ms) <span class="t-k">for</span> h <span class="t-k">in</span> hs)
+    rank = <span class="t-k">lambda</span> h: tuple(sorted(ms, key=<span class="t-k">lambda</span> m: -table[(h, m)]))
+    reversals = sum(rank(a) != rank(b) <span class="t-k">for</span> i, a <span class="t-k">in</span> enumerate(hs) <span class="t-k">for</span> b <span class="t-k">in</span> hs[i + <span class="t-n">1</span>:])
+    <span class="t-k">return</span> {<span class="t-s">"harness_range"</span>: hv, <span class="t-s">"model_range"</span>: mv, <span class="t-s">"ratio"</span>: hv / mv <span class="t-k">if</span> mv <span class="t-k">else</span> float(<span class="t-s">"inf"</span>),
+            <span class="t-s">"ranking_changes"</span>: reversals}</code></pre>
+  <h3>The run matrix</h3>
+  <p>For E accepted edits and M models, each benchmark needs 2 + 2E harness variants per model: seed, evolved, seed+eᵢ, evolved−eᵢ. With E = 5, M = 3, and 40 tasks × 3 seeds, that's 12 × 3 × 120 = 4,320 runs per benchmark. Budget for it before you start. If it doesn't fit, cut edits (test the five largest), not seeds or tasks. §06 showed what an underpowered design does to your conclusions.</p>
+  <h3>How we tested the toolkit</h3>
+  <p>On 2026-10-16 we generated synthetic results with a known ground truth: edit A general (helps all three models), B specific to the origin model, C helps the origin but hurts a third model, D no effect, plus a planted A×B synergy on the origin. With 120 tasks × 3 seeds, <code>classify</code> recovered all four labels exactly. With 40 tasks × 2 seeds it called A "model-specific" and C "unresolved," the failure described in §06. The planted synergy didn't show up in <code>interaction_gap</code> at either size. It was defined in log-odds and partly cancelled by ceiling effects on the pass-rate scale. That's a reminder that "additive" depends on the scale you measure on, so state which one you used.</p>
+  <h3>The paper's skeleton</h3>
+  <ol class="steps">
+    <li><strong>Question and hypotheses</strong>, stated before running: which edits you predict are general, and why.</li>
+    <li><strong>Methods:</strong> Harness Cards, models and versions, task splits and how they were built, budget accounting, statistics.</li>
+    <li><strong>Results:</strong> the transfer table (model × benchmark), the edit-classification table with CIs, the cost curve.</li>
+    <li><strong>Threats to validity:</strong> the §09 checklist, answered honestly.</li>
+    <li><strong>Negative results:</strong> what didn't transfer, what got worse, which predictions failed.</li>
+  </ol>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 4.7 — a study that survives a skeptic</span>
+    <p>Your write-up <strong>quantifies the general/model-specific split of your edits</strong> and <strong>survives a hostile methodological review by a peer</strong>.</p>
+  </div>
+  <p>Give your reviewer the §09 checklist and ask them to attack. "Survives" doesn't mean the reviewer found nothing. It means every objection is either answered by evidence already in the paper or acknowledged in its threats section. A classification table where most edits are "unresolved" can pass, if the power analysis says why.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>What two controls turn "the harness got better on the metric" into "the harness is better"?</summary><div class="a"><p>A matched-budget baseline (the same compute spent on parallel sampling or refinement without harness edits) and a held-out split used for neither search nor selection.</p></div></details>
+  <details class="q"><summary>On Terminal-Bench 2.1 with unit tests, why did harness evolution's advantage appear at pass@5 but not pass@1?</summary><div class="a"><p>Gains that appear only when you can select among several attempts come from the extra attempts, not from a better harness. A better harness should raise the single-attempt pass rate.</p></div></details>
+  <details class="q"><summary>Terminal-Bench says the model matters more than the scaffold; Stop Comparing says the opposite. How can both be true?</summary><div class="a"><p>They compare different things. Model variance is large across capability tiers (nano vs frontier) and small among comparable frontier models, where harness variance dominates. The answer depends on the declared design.</p></div></details>
+  <details class="q"><summary>Why does an underpowered study overstate model-specificity?</summary><div class="a"><p>An edit is labeled model-specific when its effect clears zero on the origin model but not elsewhere. With few tasks and seeds, real effects on other models don't clear zero, so general edits get misclassified.</p></div></details>
+  <details class="q"><summary>Give two reasons an isolated final-answer benchmark can't measure harness effects.</summary><div class="a"><p>There's no harness surface (no tools, loop, or context management), and final-answer scoring ignores process and state, where harness differences show up.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Harness-updating</dt><dd>Improvement on the metric the evolution optimized.</dd>
+    <dt>Harness-benefit</dt><dd>Improvement on unseen tasks, models, or distributions versus the best equal-compute alternative.</dd>
+    <dt>Matched budget</dt><dd>Comparing methods at the same number of task-runs or tokens, including search costs.</dd>
+    <dt>Harness scaling</dt><dd>Per-task harness adaptation during the task. A form of test-time compute, not a reusable artifact.</dd>
+    <dt>Add-one-in / leave-one-out</dt><dd>Two ablation estimates of an edit's effect: alone on the seed, and removed from the full harness.</dd>
+    <dt>Harness Card</dt><dd>A structured disclosure of every harness configuration used in a result.</dd>
+    <dt>Post-hoc harnessing</dt><dd>Adding a harness only at evaluation time to a model trained without it.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All five papers were read from arXiv full text. "Harness-updating vs harness-benefit" is the curriculum's terminology, not the Rethinking paper's (§02). The curriculum's "mid-tier models gain most" claim is contested in the literature (§04): Interplay finds gains scaling <em>with</em> capacity in its setting. Harness-Bench's 106 tasks and eight categories match the curriculum. The toolkit was exercised on synthetic data on 2026-10-16 as described in §11.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-6-learnable-harness-controllers.html"><span>← Previous</span>4.6 Learnable harness controllers</a>
+  <a class="next" href="4-8-open-problems.html"><span>Next →</span>4.8 Open problems</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.7 · Part IV · Self-Evolving Harnesses.</p></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Appendix C · Weekly Cadence — Agent Harness Engineering</title>
+<meta name="description" content="Appendix C: how to run a week of the course (theory and papers, lab, gate and module note), the four-weekly full regression run and why it's non-optional, a 37-week calendar with checkpoints and regression weeks, and a template for the one-page module note.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Appendix C</div>
+  <nav id="toc">
+    <a href="#week"><span class="n">01</span><span>A week of the course</span><i class="lv dot1"></i></a>
+    <a href="#regression"><span class="n">02</span><span>The regression run</span><i class="lv dot2"></i></a>
+    <a href="#calendar"><span class="n">03</span><span>The 37-week calendar</span><i class="lv dot1"></i></a>
+    <a href="#note"><span class="n">04</span><span>The module note</span><i class="lv dot2"></i></a>
+    <a href="#pace"><span class="n">05</span><span>When you fall behind</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="appendix-b-metrics-and-glossary.html"><b>← Previous</b>Appendix B · Metrics</a>
+    <a href="index.html"><b>Contents</b>Back to the book</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Appendices</div>
+  <span class="badge">Appendix C</span>
+  <h1>Weekly Cadence</h1>
+  <p class="standfirst">The course runs about 37 weeks at 10–12 hours a week. This appendix turns that into a routine: what to do on which days, the regression run every fourth week that the curriculum calls non-optional, a full calendar, and a one-page note template that turns each module into something you can reread and argue with later.</p>
+</header>
+
+<section id="week" class="measure">
+  <h2><span class="hn">01</span>A week of the course <span class="lvl l1">Foundations</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Days</th><th>Activity</th><th>Hours</th><th>In the book</th></tr></thead>
+    <tbody>
+      <tr><td>Mon–Tue</td><td>Theory + papers for the current subtopic</td><td>~4</td><td>Read the chapter through its deep dives; read at least the primary paper itself</td></tr>
+      <tr><td>Wed–Fri</td><td>Lab implementation</td><td>~6</td><td>The Lab section: start from its code, adapt it to <code>hx</code>, run it, record what happened</td></tr>
+      <tr><td>Sat</td><td>Mastery gate + one-page module note</td><td>~2</td><td>Pass the gate (or write down why not), answer "Check yourself," write the note (§04)</td></tr>
+    </tbody>
+  </table></div>
+  <p>The proportions follow the five-block unit: about half the time goes into the lab. Reading without building leaves you able to talk about harnesses but not to change one safely, and changing one safely is the skill this course teaches.</p>
+</section>
+
+<section id="regression" class="measure">
+  <h2><span class="hn">02</span>The regression run, every fourth week <span class="lvl l2">Working knowledge</span></h2>
+  <p>Every fourth week, run the <strong>full</strong> <code>evals/</code> suite against everything built so far. The curriculum marks this non-optional: "this is how you learn that harness changes have non-local effects." A change to compaction in week 5 can break a skill's activation in week 11. Only a full run shows it.</p>
+  <ol class="steps">
+    <li><strong>Run every eval</strong>, not just the current module's, with the seeds and repeats from 3.6.</li>
+    <li><strong>Compare with the last regression run</strong> using paired differences and intervals. Flag any task that passed then and fails now, which is a regression-budget violation (4.3).</li>
+    <li><strong>Bisect what broke</strong> with git (3.3), using the failing eval as the test.</li>
+    <li><strong>Record cost</strong> beside pass rates. A harness that got 30% more expensive per task over four weeks has regressed even if every test passes.</li>
+    <li><strong>Write it down</strong> in the week's module note: what regressed, why, and what you changed.</li>
+  </ol>
+</section>
+
+<section id="calendar" class="measure">
+  <h2><span class="hn">03</span>The 37-week calendar <span class="lvl l1">Foundations</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Weeks</th><th>Phase</th><th>Chapters</th><th>Milestones</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>P0</td><td><a href="0-1-what-a-harness-is.html">0.1</a>–<a href="0-2-anatomy-of-a-harness.html">0.2</a></td><td>Taxonomy sheet, annotated trace</td></tr>
+      <tr><td>2–3</td><td>P1</td><td><a href="1-1-the-agentic-loop.html">1.1</a>–<a href="1-2-the-model-interface.html">1.2</a></td><td></td></tr>
+      <tr><td>4–5</td><td>P2</td><td><a href="1-3-context-assembly-and-memory.html">1.3</a>–<a href="1-4-context-engineering-under-pressure.html">1.4</a></td><td>Regression run (week 4)</td></tr>
+      <tr><td>6–7</td><td>P3</td><td><a href="1-5-the-tool-layer.html">1.5</a>–<a href="1-6-the-execution-environment.html">1.6</a></td><td></td></tr>
+      <tr><td>8–9</td><td>P4</td><td><a href="1-7-the-policy-engine.html">1.7</a>–<a href="1-8-the-observability-plane.html">1.8</a></td><td>Regression run (week 8) · <b>Checkpoint A</b></td></tr>
+      <tr><td>10–11</td><td>P5</td><td><a href="2-1-hooks.html">2.1</a>–<a href="2-3-skills.html">2.3</a></td><td></td></tr>
+      <tr><td>12–13</td><td>P6</td><td><a href="2-4-subagents.html">2.4</a>–<a href="2-5-agent-teams.html">2.5</a></td><td>Regression run (week 12)</td></tr>
+      <tr><td>14–16</td><td>P7</td><td><a href="2-6-mcp-and-connectors.html">2.6</a>–<a href="2-8-the-agent-sdk.html">2.8</a></td><td>Regression run (week 16) · <b>Checkpoint B</b></td></tr>
+      <tr><td>17–18</td><td>P8</td><td><a href="3-1-the-multi-context-window-problem.html">3.1</a>–<a href="3-3-state-artifacts-and-commit-discipline.html">3.3</a></td><td></td></tr>
+      <tr><td>19–20</td><td>P9</td><td><a href="3-4-continuous-iteration-loops.html">3.4</a>–<a href="3-5-planner-generator-evaluator.html">3.5</a></td><td>Regression run (week 20)</td></tr>
+      <tr><td>21–23</td><td>P10</td><td><a href="3-6-harness-evals.html">3.6</a>–<a href="3-7-harness-security.html">3.7</a></td><td><b>Checkpoint C</b></td></tr>
+      <tr><td>24–26</td><td>P11</td><td><a href="4-1-the-case-for-evolution.html">4.1</a>–<a href="4-3-weakness-mining.html">4.3</a></td><td>Regression run (week 24)</td></tr>
+      <tr><td>27–29</td><td>P12</td><td><a href="4-4-harness-as-optimization.html">4.4</a>–<a href="4-6-learnable-harness-controllers.html">4.6</a></td><td>Regression run (week 28)</td></tr>
+      <tr><td>30–31</td><td>P13</td><td><a href="4-7-the-science-of-harness-effects.html">4.7</a>–<a href="4-8-open-problems.html">4.8</a></td><td><b>Checkpoint D</b></td></tr>
+      <tr><td>32–34</td><td>P14</td><td><a href="5-1-the-train-deploy-mismatch.html">5.1</a>–<a href="5-3-black-box-trajectory-capture.html">5.3</a></td><td>Regression run (week 32)</td></tr>
+      <tr><td>35–37</td><td>P15</td><td><a href="5-4-data-flywheels.html">5.4</a>–<a href="5-5-continual-learning-benchmarks.html">5.5</a></td><td>Regression run (week 36) · <b>Capstone</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>Phases with three chapters in two weeks (P5, P8) are tighter. If one runs long, let the regression run absorb a day rather than skipping it.</p>
+</section>
+
+<section id="note" class="measure">
+  <h2><span class="hn">04</span>The one-page module note <span class="lvl l2">Working knowledge</span></h2>
+  <p>One page per module, written on Saturday. Its purpose is to make next month's you, and any reviewer, able to see what you built, what you believe, and why. A template:</p>
+<pre class="solo"><code><span class="t-c"># Module X.Y: &lt;title&gt;            week N · gate: passed | not yet (why)</span>
+<span class="t-k">Built:</span>       what changed in hx, with commit range and the files touched
+<span class="t-k">Measured:</span>    the numbers, with intervals and the eval command that produced them
+<span class="t-k">Surprised:</span>   one thing that didn't go as the chapter or the paper predicted
+<span class="t-k">Believe:</span>     one claim from the papers you now accept, and the evidence that convinced you
+<span class="t-k">Doubt:</span>       one claim you don't accept yet, and what result would change your mind
+<span class="t-k">Regressions:</span> anything the full eval run flagged (regression weeks), and its fix
+<span class="t-k">Next:</span>        what the next module will need from this one</code></pre>
+  <p>"Surprised" and "Doubt" are the most valuable lines. Over 37 weeks they become your own list of open problems, which is where the capstone comes from.</p>
+</section>
+
+<section id="pace" class="measure">
+  <h2><span class="hn">05</span>When you fall behind <span class="lvl l1">Foundations</span></h2>
+  <ul>
+    <li><strong>Protect the lab, trim the reading.</strong> Read the primary paper and the chapter's deep dives. Leave secondary sources for later.</li>
+    <li><strong>Don't skip gates.</strong> A gate you can't pass is information. Write down why and continue. The curriculum's rule is not to advance, but the practical version is not to <em>pretend</em> you advanced.</li>
+    <li><strong>Don't skip regression runs.</strong> They're cheapest when they're routine.</li>
+    <li><strong>Use the compressed track.</strong> The curriculum's ~20-week compressed track reads Parts IV–V without their labs. You lose the ability to run the experiments, not the ability to evaluate them.</li>
+  </ul>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="appendix-b-metrics-and-glossary.html"><span>← Previous</span>Appendix B · Metrics &amp; glossary</a>
+  <a class="next" href="index.html"><span>Contents →</span>Back to the book</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Appendix C.</p></footer>
+</main>
+</div>
+</body>
+</html>

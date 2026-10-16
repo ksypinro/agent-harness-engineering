@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5.2 Harness-Native RL — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 5.2: training agents inside their real production harness. OpenForge RL's recording proxy and Kubernetes orchestrator, what its results do and don't show about sample efficiency, the RL substrate (HybridFlow/veRL), and the engineering realities: asynchronous rollouts, prewarming, timeouts, failure handling and verifier discipline. Lab: a staged rollout pool reaching 84% utilization in simulation.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 5.2</div>
+  <nav id="toc">
+    <a href="#idea"><span class="n">01</span><span>Train where you deploy</span><i class="lv dot1"></i></a>
+    <a href="#arch"><span class="n">02</span><span>Proxy + orchestrator</span><i class="lv dot2"></i></a>
+    <a href="#results"><span class="n">03</span><span>What it achieved</span><i class="lv dot2"></i></a>
+    <a href="#efficiency"><span class="n">04</span><span>The efficiency claim</span><i class="lv dot3"></i></a>
+    <a href="#verl"><span class="n">05</span><span>The RL substrate</span><i class="lv dot3"></i></a>
+    <a href="#realities"><span class="n">06</span><span>Engineering realities</span><i class="lv dot3"></i></a>
+    <a href="#learned"><span class="n">07</span><span>What RL taught</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">08</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">09</span><span>Lab 5.2</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">10</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">11</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">12</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-1-the-train-deploy-mismatch.html"><b>← Previous</b>5.1 The train–deploy mismatch</a>
+    <a href="5-3-black-box-trajectory-capture.html"><b>Next →</b>5.3 Black-box trajectory capture</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part V — Harnesses That Train Models / Phase 14</div>
+  <span class="badge">Chapter 5.2 · Weeks 32–34</span>
+  <h1>Harness-Native RL</h1>
+  <p class="standfirst">The fix for the train–deploy mismatch is simple to state: train inside the production harness itself, not a reimplementation of it. OpenForge RL does this with two light components, a proxy that sits between the harness and the inference server and records every model call as training data, and a container orchestrator that gives each rollout its own sandbox. The hard part is engineering: agent episodes take minutes, not milliseconds, so the rollout system dominates cost. This chapter covers the design, what the results do and don't prove, and builds the rollout infrastructure: staged, prewarmed, fault-tolerant, and measured.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P14 · weeks 32–34</dd></div>
+    <div><dt>Lab output</dt><dd><code>train/rollout.py</code> + utilization report</dd></div>
+    <div><dt>Builds on</dt><dd>1.6, 3.5, 5.1</dd></div>
+    <div><dt>Reading time</dt><dd>~60 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Point the real harness at a recording endpoint.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Orchestration, timeouts, discarding failures.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Utilization: stages, prewarming, sizing.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>What RL in the real harness actually teaches.</div>
+  </div>
+</header>
+
+<section id="idea" class="measure">
+  <h2><span class="hn">01</span>Train where you deploy <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Driving lessons happen in real cars on real roads, not in a cardboard mock-up with the steering wheel drawn on. The mock-up would be cheaper and faster to set up, and students would learn the wrong things.</p>
+  <p>The key insight is that the harness doesn't need to know it's being trained. Every harness, whether Claude Code, Codex, OpenClaw, or your <code>hx</code>, gets its model through an HTTP endpoint set by a base URL. Point that URL at a <strong>proxy</strong> that forwards calls to your own inference server <em>and records them</em>, and the unmodified harness now produces training data. Its compaction, subagents, hooks, and policy gates all run for real, because it <em>is</em> the real harness.</p>
+</section>
+
+<section id="arch" class="measure">
+  <h2><span class="hn">02</span>The architecture: proxy + orchestrator <span class="lvl l2">Working knowledge</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 230" role="img" aria-label="OpenForge RL architecture. A Kubernetes orchestrator launches many remote sandbox containers. Inside each, an unmodified harness runs against an environment. The harness's model calls go to a proxy, which forwards them to the inference servers of an RL framework such as veRL and records prompt-response pairs. When a rollout ends, the proxy collects the terminal reward and reconstructs training samples that the trainer consumes. The trainer updates weights and syncs them back to the inference servers.">
+    <defs><marker id="a52" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <rect x="15" y="20" width="250" height="190" rx="12" fill="none" stroke="var(--teal)" stroke-width="2"/>
+    <text x="140" y="40" text-anchor="middle" font-size="11" fill="var(--teal)" font-weight="700">orchestrator · one container per rollout</text>
+    <g font-size="10" text-anchor="middle">
+      <rect x="35" y="55" width="210" height="40" rx="7" fill="var(--surface-2)" stroke="var(--rule)"/><text x="140" y="79" fill="var(--ink-2)">harness (unmodified) ↔ environment</text>
+      <rect x="35" y="105" width="210" height="40" rx="7" fill="var(--surface-2)" stroke="var(--rule)"/><text x="140" y="129" fill="var(--ink-2)">harness (unmodified) ↔ environment</text>
+      <text x="140" y="170" fill="var(--ink-3)">… × hundreds</text>
+    </g>
+    <rect x="320" y="75" width="130" height="70" rx="10" fill="var(--accent)"/><text x="385" y="105" text-anchor="middle" font-size="12" fill="var(--surface)" font-weight="700">proxy</text><text x="385" y="122" text-anchor="middle" font-size="10" fill="var(--surface)">forward + record</text>
+    <rect x="510" y="30" width="190" height="60" rx="10" fill="var(--violet)"/><text x="605" y="56" text-anchor="middle" font-size="11.5" fill="var(--surface)" font-weight="700">inference servers</text><text x="605" y="73" text-anchor="middle" font-size="10" fill="var(--surface)">vLLM / SGLang, current policy</text>
+    <rect x="510" y="130" width="190" height="60" rx="10" fill="var(--warn)"/><text x="605" y="156" text-anchor="middle" font-size="11.5" fill="var(--surface)" font-weight="700">trainer (veRL)</text><text x="605" y="173" text-anchor="middle" font-size="10" fill="var(--surface)">GRPO on reconstructed samples</text>
+    <path d="M247 85 L316 100" stroke="var(--ink-3)" marker-end="url(#a52)"/><path d="M247 125 L316 118" stroke="var(--ink-3)" marker-end="url(#a52)"/>
+    <path d="M452 95 L506 70" stroke="var(--ink-3)" marker-end="url(#a52)"/>
+    <path d="M452 125 L506 152" stroke="var(--pass)" marker-end="url(#a52)"/><text x="470" y="152" font-size="9.5" fill="var(--pass)">samples + reward</text>
+    <path d="M605 128 L605 94" stroke="var(--ink-3)" marker-end="url(#a52)"/><text x="612" y="115" font-size="9.5" fill="var(--ink-3)">weight sync</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Supporting a new harness or environment changes only what runs in the sandbox. The proxy and trainer don't care what's inside.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>The proxy</strong> wraps the inference server, intercepts every generation request from the containers, and records prompt–response pairs. When a rollout finishes, it collects the terminal reward (usually task success) and reconstructs training samples. With GRPO, advantages compare average rewards across trajectories in the same group.</li>
+    <li><strong>The orchestrator</strong>, built on Kubernetes following the Orchard environment framework (Peng et al., 2026), creates, allocates, and deletes rollout pods on a cloud provider, scaling concurrent environments elastically <em>off</em> the training nodes. Agent environments need dedicated CPU and memory that can't share machines with GPU training.</li>
+  </ul>
+</section>
+
+<section id="results" class="measure">
+  <h2><span class="hn">03</span>What it achieved <span class="lvl l2">Working knowledge</span></h2>
+  <div class="compare">
+    <div><h4>OpenForge-Claw (tool use)</h4><p>Qwen3-30B-A3B-Thinking. SFT distilled from a stronger teacher (MiniMax-M2.5; 3 rollouts per task, successes only), then GRPO, with rollouts across four harnesses (ReAct, ZeroClaw, OpenClaw, Codex). Reached <strong>31.7 pass³ / 55.9 pass@3 on ClawEval</strong>, 33.7 on QwenClawBench, and 28.1 on MCPAtlas.</p></div>
+    <div><h4>OpenForge-GUI (browser and computer use)</h4><p>8B model trained in modified Kimi-Agent and Molmo-Web harnesses. Reached <strong>37.7 on OSWorld-Verified, 63.0 on Online-Mind2Web, 72.3 on WebVoyager</strong>, beating similar-size computer-use models (OpenCUA, UI-TARS, MolmoWeb) on nearly all benchmarks and matching some several times larger.</p></div>
+  </div>
+  <p>Tasks came from a synthesis pipeline that mimics human curation. Agents propose realistic instructions, prune duplicates, build an executable environment and a <em>verifier script</em> for each task, test it by rolling out a separate model, and patch defects until the task passes all checks. Each environment is a Dockerfile, so the same pipeline produces CLI tasks and GUI tasks with virtual displays, with harnesses pre-installed.</p>
+</section>
+
+<section id="efficiency" class="measure">
+  <h2><span class="hn">04</span>The efficiency claim, read carefully <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum asks you to internalize this result: OpenForge-GUI used <strong>about 2.5k tasks yet outperformed MolmoWeb, which was trained on over 200k</strong>, on Online-Mind2Web, while staying competitive on WebVoyager. That's in the paper. The 2.5k is the SFT task pool, plus 900 separate RL tasks.</p>
+  <p>The curriculum's explanation is that training in the real harness is dramatically more sample-efficient than training in a simplified proxy "because every sample is on-distribution." That's plausible, and it's the hypothesis of this whole Part, but this comparison doesn't isolate it. The two systems also differ in base model, teacher distillation, task synthesis and verification, and training recipe.</p>
+  <div class="note errata"><span class="h">What would establish it</span><p>Same base model, same tasks, same algorithm, same budget, trained (a) inside the deployment harness and (b) inside a simplified reimplementation, both evaluated in the deployment harness. OpenForge's own harness-transfer experiment (§07) is the closest controlled evidence. Treat "two orders of magnitude fewer tasks" as a striking data point, not a measured effect size of harness-nativeness.</p></div>
+</section>
+
+<section id="verl" class="measure">
+  <h2><span class="hn">05</span>The RL substrate: HybridFlow / veRL <span class="lvl l3">Production depth</span></h2>
+  <p>The proxy hands samples to a standard RL codebase. The common one is <strong>veRL</strong>, the open-source implementation of HybridFlow (ByteDance and HKU, EuroSys 2025). An LLM RL step is a dataflow of several large models: the actor generates, and the actor (plus critic or reference model for PPO) computes log-probs and trains. Each node is itself a distributed program. HybridFlow combines a single controller (simple to program the algorithm) with multi-controller execution inside each node (efficient distributed compute). Its <strong>3D-HybridEngine</strong> reshards the actor's weights between the training layout and the generation layout with zero memory redundancy. The authors report 1.53–20.57× throughput over prior RLHF systems.</p>
+  <p>For harness engineers, the useful mental model is this: the trainer is a data-hungry consumer that expects batches of (prompt tokens, response tokens, loss mask, reward). Everything in Part V is about producing those batches from real harness sessions, fast enough and accurately enough that the GPUs never wait.</p>
+</section>
+
+<section id="realities" class="measure">
+  <h2><span class="hn">06</span>Engineering realities <span class="lvl l3">Production depth</span></h2>
+  <ul>
+    <li><strong>Rollout latency dominates.</strong> An episode takes minutes, sometimes an hour. Synchronous collection, where every rollout finishes before training continues, leaves GPUs idle behind the slowest rollout. Collect <strong>asynchronously</strong> and decouple the trainer: it steps when a batch of finished groups is ready, while inference continues with the current policy (tolerating slight staleness).</li>
+    <li><strong>Use wall-clock timeouts, not turn caps.</strong> OpenForge found turn limits unreliable because some harnesses (Codex) don't expose one and "a turn" means different things in different harnesses. A generous wall-clock timeout per rollout, with an error signal on expiry, keeps one stuck rollout from blocking a batch.</li>
+    <li><strong>Discard infrastructure failures.</strong> Network errors, harness crashes, and timeouts say nothing about the policy. Following DAPO, OpenForge discards every sample from an errored trajectory, since a partial rollout can carry a correct prefix with a negative reward.</li>
+    <li><strong>Prewarm containers.</strong> Environment setup (image start, repo checkout, dependency install) can rival the episode itself. Polar (5.3) separates stages: <em>INIT</em> workers prepare runtimes into a bounded <em>READY</em> buffer, <em>RUNNING</em> slots only run harnesses, and <em>POSTRUN</em> workers verify and tear down. A freed run slot is refilled immediately with a ready container.</li>
+    <li><strong>Verifier discipline.</strong> Rewards come from the 3.5 verifier on the final container state. Copy tests in <em>after</em> the agent finishes (Terminal-Bench's practice) so the agent can't read or edit them, and never take the agent's word for success. A training loop that pays for claimed success will learn to claim it.</li>
+  </ul>
+</section>
+
+<section id="learned" class="measure">
+  <h2><span class="hn">07</span>What RL in the real harness taught <span class="lvl l4">Research frontier</span></h2>
+  <p>Training in deployment harnesses lets OpenForge ask questions simplified setups can't:</p>
+  <ul>
+    <li><strong>Some harnesses are harder to learn.</strong> Harnesses that registered task tools directly reached the highest scores. OpenClaw gained least from SFT+RL while consuming far longer prompts. Simpler, better-aligned tools and control flow make learning easier.</li>
+    <li><strong>Training transfers, and diversity helps.</strong> ZeroClaw-only training improved unseen OpenClaw (+3.3) and Codex (+4.6). Training on all three harnesses gave the largest gains (+9.5 and +20.3) and beat ZeroClaw-only training even on ZeroClaw.</li>
+    <li><strong>What RL added over SFT:</strong> calls shifted from the generic shell tool to dedicated service tools, and self-verification, tool coverage, and multi-step plan completion improved. <strong>Error recovery stayed weak.</strong> That's a known blind spot to design for, and a reason harness-side recovery (4.3's executable fixes) still matters after training.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">08</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-openforge">
+    <div class="ph">
+      <div class="kind">Framework + empirical study <span class="verified">verified (arXiv full text, v3)</span></div>
+      <h3>OpenForge RL: Train Harness-native Agents in Any Environment</h3>
+      <div class="by">Xiao Yu, Baolin Peng, Ruize Xu, Hao Zou, et al. · Microsoft Research · arXiv:2607.21557 (v3, August 2026) · <a href="https://arxiv.org/abs/2607.21557">arxiv.org/abs/2607.21557</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a recording proxy plus a Kubernetes orchestrator lets standard RL codebases train models inside real harnesses (Codex, OpenClaw, GUI agents) in remote containers, at scale.</div>
+      <p>Strengths: open, algorithm-agnostic, and a real study of harness effects on learning, not just a system. The task-synthesis pipeline (propose → prune → build environment and verifier → test → refine) is a reusable recipe for data-scarce domains.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The headline sample-efficiency comparison is across systems, not a controlled ablation (§04). Benchmark-adjacent synthetic tasks could inflate in-domain scores. The authors' own harness analysis uses ClawEval only.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-hybridflow">
+    <div class="ph">
+      <div class="kind">Systems paper · RL substrate <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>HybridFlow: A Flexible and Efficient RLHF Framework (veRL)</h3>
+      <div class="by">Guangming Sheng, Chi Zhang, Zilingfeng Ye, et al. · The University of Hong Kong, ByteDance · arXiv:2409.19256 (EuroSys 2025) · <a href="https://arxiv.org/abs/2409.19256">arxiv.org/abs/2409.19256</a> · <a href="https://github.com/volcengine/verl">code</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> express RL training as a hybrid of single-controller algorithm code and multi-controller distributed execution, and reshard the actor efficiently between training and generation.</div>
+      <p>Read it for the architecture vocabulary (actor, critic, reference, rollout; resharding; placement), not the RLHF-era benchmarks. Agentic RL adds an outer layer HybridFlow didn't need: rollouts that live outside the trainer, which is why proxies and orchestrators exist.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">09</span>Lab 5.2 — real rollout infrastructure <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build <code>train/rollout.py</code>: containerized rollout execution with prewarming, parallel collection, per-rollout trace capture, and reward computation from your 3.5 verifiers. Target: <strong>100 parallel rollouts with &gt;70% compute utilization</strong>. You don't need to train a model to pass this lab. The rollout infrastructure has to be real.</p>
+
+  <h3>Step 1 — the staged pool</h3>
+<div class="file"><span>train/rollout.py</span><span>INIT → READY → RUN → POST · timeouts · discard on error</span></div>
+<pre><code><span class="t-c"># train/rollout.py — containerized rollouts: prewarm, run in parallel, capture, reward</span>
+<span class="t-k">import</span> asyncio, json, time
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, asdict
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+<span class="t-k">from</span> typing <span class="t-k">import</span> Protocol
+
+<span class="t-k">class</span> Backend(Protocol):
+    <span class="t-k">async</span> <span class="t-k">def</span> create(self, task: dict) -&gt; str: ...                   <span class="t-c"># start a fresh container</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> prepare(self, cid: str, task: dict) -&gt; <span class="t-k">None</span>: ...       <span class="t-c"># checkout, deps, fixtures</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> run(self, cid: str, task: dict, model_url: str, seed: int, trace_dir: Path) -&gt; <span class="t-k">None</span>: ...
+    <span class="t-k">async</span> <span class="t-k">def</span> verify(self, cid: str, task: dict) -&gt; float: ...       <span class="t-c"># 3.5 verifier on final state</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> destroy(self, cid: str) -&gt; <span class="t-k">None</span>: ...
+
+@dataclass
+<span class="t-k">class</span> Result:
+    task_id: str
+    attempt: int
+    seed: int
+    reward: float | <span class="t-k">None</span>          <span class="t-c"># None = infrastructure failure: discarded, never scored</span>
+    status: str                   <span class="t-c"># ok | timeout | error</span>
+    run_s: float
+    trace_dir: str
+
+<span class="t-k">class</span> RolloutPool:
+    <span class="t-s">"""Stages as in Polar: INIT workers fill a READY buffer so a run slot never waits for setup."""</span>
+    <span class="t-k">def</span> __init__(self, backend: Backend, model_url: str, out: Path, run_slots=<span class="t-n">100</span>,
+                 ready_buffer=<span class="t-n">30</span>, init_workers=<span class="t-n">150</span>, timeout_s=<span class="t-n">1800.0</span>, prewarm=<span class="t-k">True</span>):
+        self.b, self.url, self.out = backend, model_url, out
+        self.run_slots, self.ready_n, self.init_n, self.timeout = run_slots, ready_buffer, init_workers, timeout_s
+        self.prewarm = prewarm
+        self.busy_s = <span class="t-n">0.0</span>                                            <span class="t-c"># slot-seconds spent in productive runs</span>
+
+    <span class="t-k">async</span> <span class="t-k">def</span> _init(self, todo: asyncio.Queue, ready: asyncio.Queue, results: list):
+        <span class="t-k">while</span> <span class="t-k">True</span>:
+            job = <span class="t-k">await</span> todo.get()
+            <span class="t-k">if</span> job <span class="t-k">is</span> <span class="t-k">None</span>:
+                <span class="t-k">return</span>
+            task, attempt, seed = job
+            <span class="t-k">try</span>:
+                cid = <span class="t-k">await</span> self.b.create(task)
+                <span class="t-k">await</span> self.b.prepare(cid, task)
+                <span class="t-k">await</span> ready.put((task, attempt, seed, cid))         <span class="t-c"># blocks when the buffer is full</span>
+            <span class="t-k">except</span> Exception <span class="t-k">as</span> e:
+                results.append(Result(task[<span class="t-s">"id"</span>], attempt, seed, <span class="t-k">None</span>, <span class="t-s">f"</span><span class="t-s">error:init:</span>{type(e).__name__}<span class="t-s">"</span>, <span class="t-n">0.0</span>, <span class="t-s">""</span>))
+
+    <span class="t-k">async</span> <span class="t-k">def</span> _run(self, ready: asyncio.Queue, results: list, post: set):
+        <span class="t-k">while</span> <span class="t-k">True</span>:
+            item = <span class="t-k">await</span> ready.get()
+            <span class="t-k">if</span> item <span class="t-k">is</span> <span class="t-k">None</span>:
+                <span class="t-k">return</span>
+            <span class="t-k">if</span> len(item) == <span class="t-n">3</span>:                                       <span class="t-c"># not prewarmed: set up while holding the slot</span>
+                task, attempt, seed = item
+                <span class="t-k">try</span>:
+                    cid = <span class="t-k">await</span> self.b.create(task); <span class="t-k">await</span> self.b.prepare(cid, task)
+                <span class="t-k">except</span> Exception <span class="t-k">as</span> e:
+                    results.append(Result(task[<span class="t-s">"id"</span>], attempt, seed, <span class="t-k">None</span>, <span class="t-s">f"</span><span class="t-s">error:init:</span>{type(e).__name__}<span class="t-s">"</span>, <span class="t-n">0.0</span>, <span class="t-s">""</span>))
+                    <span class="t-k">continue</span>
+            <span class="t-k">else</span>:
+                task, attempt, seed, cid = item
+            tdir = self.out / task[<span class="t-s">"id"</span>] / <span class="t-s">f"</span>{attempt:<span class="t-s">02d</span>}<span class="t-s">"</span>
+            tdir.mkdir(parents=<span class="t-k">True</span>, exist_ok=<span class="t-k">True</span>)
+            t0 = time.monotonic()
+            status = <span class="t-s">"ok"</span>
+            <span class="t-k">try</span>:                                                     <span class="t-c"># wall-clock timeout, not a turn cap</span>
+                <span class="t-k">await</span> asyncio.wait_for(self.b.run(cid, task, self.url, seed, tdir), self.timeout)
+            <span class="t-k">except</span> asyncio.TimeoutError:
+                status = <span class="t-s">"timeout"</span>
+            <span class="t-k">except</span> Exception <span class="t-k">as</span> e:
+                status = <span class="t-s">f"</span><span class="t-s">error:run:</span>{type(e).__name__}<span class="t-s">"</span>
+            <span class="t-k">if</span> status == <span class="t-s">"ok"</span>:
+                self.busy_s += time.monotonic() - t0                 <span class="t-c"># hung or crashed runs are not useful work</span>
+            p = asyncio.create_task(self._post(task, attempt, seed, cid, status, time.monotonic() - t0, tdir, results))
+            post.add(p); p.add_done_callback(post.discard)          <span class="t-c"># verification never holds a run slot</span>
+
+    <span class="t-k">async</span> <span class="t-k">def</span> _post(self, task, attempt, seed, cid, status, run_s, tdir, results):
+        reward = <span class="t-k">None</span>
+        <span class="t-k">try</span>:
+            <span class="t-k">if</span> status == <span class="t-s">"ok"</span>:
+                reward = <span class="t-k">await</span> self.b.verify(cid, task)
+        <span class="t-k">except</span> Exception <span class="t-k">as</span> e:
+            status = <span class="t-s">f"</span><span class="t-s">error:verify:</span>{type(e).__name__}<span class="t-s">"</span>
+        <span class="t-k">finally</span>:
+            <span class="t-k">await</span> self.b.destroy(cid)
+        r = Result(task[<span class="t-s">"id"</span>], attempt, seed, reward, status, round(run_s, <span class="t-n">3</span>), str(tdir))
+        (tdir / <span class="t-s">"result.json"</span>).write_text(json.dumps(asdict(r)))
+        results.append(r)
+
+    <span class="t-k">async</span> <span class="t-k">def</span> collect(self, tasks: list[dict], attempts: int = <span class="t-n">1</span>, base_seed: int = <span class="t-n">0</span>) -&gt; tuple[list[Result], dict]:
+        todo, ready = asyncio.Queue(), asyncio.Queue(maxsize=max(self.ready_n, <span class="t-n">1</span>))
+        <span class="t-k">for</span> i, t <span class="t-k">in</span> enumerate(tasks):
+            <span class="t-k">for</span> a <span class="t-k">in</span> range(attempts):
+                todo.put_nowait((t, a, base_seed + <span class="t-n">1000</span> * i + a))       <span class="t-c"># seeds fixed by position: reproducible</span>
+        results, post = [], set()
+        <span class="t-k">if</span> <span class="t-k">not</span> self.prewarm:                                         <span class="t-c"># run slots pull raw jobs directly</span>
+            ready, todo = todo, asyncio.Queue()
+        n_init = self.init_n <span class="t-k">if</span> self.prewarm <span class="t-k">else</span> <span class="t-n">0</span>
+        <span class="t-k">for</span> _ <span class="t-k">in</span> range(n_init):
+            todo.put_nowait(<span class="t-k">None</span>)
+        t0 = time.monotonic()
+        inits = [asyncio.create_task(self._init(todo, ready, results)) <span class="t-k">for</span> _ <span class="t-k">in</span> range(n_init)]
+        runs = [asyncio.create_task(self._run(ready, results, post)) <span class="t-k">for</span> _ <span class="t-k">in</span> range(self.run_slots)]
+        <span class="t-k">await</span> asyncio.gather(*inits)
+        <span class="t-k">for</span> _ <span class="t-k">in</span> range(self.run_slots):
+            <span class="t-k">await</span> ready.put(<span class="t-k">None</span>)
+        <span class="t-k">await</span> asyncio.gather(*runs)
+        <span class="t-k">while</span> post:
+            <span class="t-k">await</span> asyncio.gather(*list(post))
+        wall = time.monotonic() - t0
+        stats = {<span class="t-s">"wall_s"</span>: round(wall, <span class="t-n">2</span>), <span class="t-s">"utilization"</span>: round(self.busy_s / (self.run_slots * wall), <span class="t-n">3</span>),
+                 <span class="t-s">"ok"</span>: sum(r.status == <span class="t-s">"ok"</span> <span class="t-k">for</span> r <span class="t-k">in</span> results), <span class="t-s">"discarded"</span>: sum(r.reward <span class="t-k">is</span> <span class="t-k">None</span> <span class="t-k">for</span> r <span class="t-k">in</span> results)}
+        <span class="t-k">return</span> sorted(results, key=<span class="t-k">lambda</span> r: (r.task_id, r.attempt)), stats</code></pre>
+  <p>Design points: run slots never do setup or verification when prewarming is on. Seeds are fixed by task position, so reruns get identical assignments. Only <em>productive</em> run time counts as utilization, since a hung harness holding a slot isn't useful work. Every rollout writes <code>result.json</code> next to its trace, and errored rollouts get <code>reward=None</code> so the trainer can't mistake them for failures of the policy.</p>
+
+  <h3>Step 2 — the real backend</h3>
+<div class="file"><span>train/docker_backend.py</span><span>one container per rollout; verifier copied in at the end</span></div>
+<pre><code><span class="t-c"># train/docker_backend.py — the real backend: one container per rollout, tests copied in only at verify time</span>
+<span class="t-k">import</span> asyncio
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">class</span> DockerBackend:
+    <span class="t-k">def</span> __init__(self, image: str, network=<span class="t-s">"hx-egress"</span>, cpus=<span class="t-s">"2"</span>, memory=<span class="t-s">"4g"</span>):
+        self.image, self.network, self.cpus, self.memory = image, network, cpus, memory
+
+    <span class="t-k">async</span> <span class="t-k">def</span> _sh(self, *args: str) -&gt; str:
+        p = <span class="t-k">await</span> asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = <span class="t-k">await</span> p.communicate()
+        <span class="t-k">if</span> p.returncode:
+            <span class="t-k">raise</span> RuntimeError(<span class="t-s">f"</span>{args[:<span class="t-n">3</span>]}<span class="t-s"> -&gt; </span>{p.returncode}<span class="t-s">: </span>{err.decode()[-<span class="t-n">400</span>:]}<span class="t-s">"</span>)
+        <span class="t-k">return</span> out.decode()
+
+    <span class="t-k">async</span> <span class="t-k">def</span> create(self, task: dict) -&gt; str:
+        <span class="t-k">return</span> (<span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"run"</span>, <span class="t-s">"-d"</span>, <span class="t-s">"--network"</span>, self.network, <span class="t-s">"--cpus"</span>, self.cpus,
+                               <span class="t-s">"--memory"</span>, self.memory, <span class="t-s">"--pids-limit"</span>, <span class="t-s">"512"</span>, self.image, <span class="t-s">"sleep"</span>, <span class="t-s">"infinity"</span>)).strip()
+
+    <span class="t-k">async</span> <span class="t-k">def</span> prepare(self, cid: str, task: dict) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"exec"</span>, cid, <span class="t-s">"bash"</span>, <span class="t-s">"-lc"</span>, task[<span class="t-s">"setup"</span>])           <span class="t-c"># checkout, deps</span>
+
+    <span class="t-k">async</span> <span class="t-k">def</span> run(self, cid: str, task: dict, model_url: str, seed: int, trace_dir: Path) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">try</span>:
+            <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"exec"</span>, <span class="t-s">"-e"</span>, <span class="t-s">f"</span><span class="t-s">OPENAI_BASE_URL=</span>{model_url}<span class="t-s">"</span>, <span class="t-s">"-e"</span>, <span class="t-s">f"</span><span class="t-s">HX_SEED=</span>{seed}<span class="t-s">"</span>,
+                           cid, <span class="t-s">"hx"</span>, <span class="t-s">"run"</span>, <span class="t-s">"--task"</span>, task[<span class="t-s">"instruction_path"</span>], <span class="t-s">"--trace"</span>, <span class="t-s">"/tmp/trace.jsonl"</span>)
+        <span class="t-k">finally</span>:                                                                       <span class="t-c"># keep partial traces too</span>
+            <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"cp"</span>, <span class="t-s">f"</span>{cid}<span class="t-s">:/tmp/trace.jsonl</span><span class="t-s">"</span>, str(trace_dir / <span class="t-s">"trace.jsonl"</span>))
+
+    <span class="t-k">async</span> <span class="t-k">def</span> verify(self, cid: str, task: dict) -&gt; float:
+        <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"cp"</span>, task[<span class="t-s">"tests_dir"</span>], <span class="t-s">f"</span>{cid}<span class="t-s">:/verifier</span><span class="t-s">"</span>)         <span class="t-c"># never visible to the agent</span>
+        out = <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"exec"</span>, cid, <span class="t-s">"bash"</span>, <span class="t-s">"-lc"</span>, <span class="t-s">"cd /verifier &amp;&amp; ./run.sh"</span>)
+        <span class="t-k">return</span> float(out.strip().splitlines()[-<span class="t-n">1</span>])
+
+    <span class="t-k">async</span> <span class="t-k">def</span> destroy(self, cid: str) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">await</span> self._sh(<span class="t-s">"docker"</span>, <span class="t-s">"rm"</span>, <span class="t-s">"-f"</span>, cid)</code></pre>
+  <p>Swap in Kubernetes when one machine isn't enough. The interface stays the same. The <code>--network hx-egress</code> network is 1.6's egress-controlled network, whose only route out is the proxy and your package mirrors.</p>
+
+  <h3>Step 3 — measure, with a simulated backend first</h3>
+  <p>Before burning GPU hours, test the pool against a fake backend that sleeps for realistic durations: setup 60–210 units, runs 60–240, verification 20–60, plus 2% crashes and 1% hangs. We ran it on 2026-10-16 with 100 run slots, 500 tasks × 5 attempts (2,500 rollouts), and a timeout of four times the median run:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Configuration</th><th>Utilization</th><th>Wall time (scaled)</th><th>Rollouts kept / discarded</th></tr></thead>
+    <tbody>
+      <tr><td>No prewarming (each slot sets up its own container)</td><td>47.6%</td><td>7.69</td><td>2,435 / 65</td></tr>
+      <tr><td>Prewarming, 60 init workers</td><td>57.9%</td><td>6.32</td><td>2,435 / 65</td></tr>
+      <tr><td><b>Prewarming, 150 init workers</b></td><td><b>83.8%</b></td><td><b>4.36</b></td><td>2,435 / 65</td></tr>
+      <tr><td>Same, second run</td><td>83.7%</td><td>4.36</td><td>identical results</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two lessons. <strong>Prewarming only helps if setup can keep up.</strong> With 60 init workers the READY buffer ran dry and most of the benefit vanished. A sizing rule: init workers ≳ run slots × (setup time ÷ run time), plus margin. Here that's 100 × 135/150 ≈ 90, so 150 has headroom. <strong>Short runs understate utilization.</strong> An earlier 400-rollout test peaked around 35–41%, because ramp-up and the final wave dominate a short job. Measure at the scale you'll train at.</p>
+  <div class="note warn"><span class="h">Reproducibility, honestly</span><p>Against the fake backend, two runs produced <em>identical</em> results. With real models, batched GPU inference is generally not bit-deterministic, so "reproducible across two runs" should mean identical task, seed, and container assignments, identical environment snapshots, and outcome rates that agree within confidence intervals (3.6). State which one you achieved.</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">10</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 5.2 — rollouts at scale</span>
+    <p><strong>100 parallel containerized rollouts</strong> with reward labels, <strong>&gt;70% utilization</strong>, <strong>full trace capture</strong>, and <strong>reproducible results across two runs</strong>.</p>
+  </div>
+  <p>Report utilization as productive run-time over slot-time, measured on a job at least ten waves deep, with the configuration (slots, init workers, buffer, timeout). Show the trace directory for one rollout of each status (ok, timeout, error), and the reproducibility comparison with its definition.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">11</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why can an unmodified harness produce training data?</summary><div class="a"><p>It reaches the model through a configurable endpoint. Pointing that endpoint at a recording proxy in front of your inference server captures every call while the harness runs exactly as deployed.</p></div></details>
+  <details class="q"><summary>Why use wall-clock timeouts rather than turn limits?</summary><div class="a"><p>Some harnesses don't expose a turn limit, and "turn" is defined differently across harnesses. A wall-clock limit works uniformly and keeps one stuck rollout from blocking a batch.</p></div></details>
+  <details class="q"><summary>Why discard, rather than score as failures, rollouts that ended in infrastructure errors?</summary><div class="a"><p>They carry no information about the policy, and a correct partial trajectory scored negative would push training the wrong way.</p></div></details>
+  <details class="q"><summary>Does the 2.5k-vs-200k-task result show that harness-native training is more sample-efficient?</summary><div class="a"><p>It's consistent with that, but it doesn't isolate it. The systems differ in base model, teacher, task synthesis, and recipe. A controlled comparison would train the same model on the same tasks in the real vs a simplified harness.</p></div></details>
+  <details class="q"><summary>Prewarming with 60 init workers barely helped. Why?</summary><div class="a"><p>Setup throughput couldn't keep the READY buffer full, so run slots still waited. Init capacity must scale with run slots × setup-to-run time ratio.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">12</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Harness-native training</dt><dd>Generating training rollouts with the actual deployment harness.</dd>
+    <dt>Recording proxy</dt><dd>An API-compatible endpoint that forwards model calls and stores them as training data.</dd>
+    <dt>Orchestrator</dt><dd>Creates and manages rollout containers, typically on Kubernetes.</dd>
+    <dt>Prewarming</dt><dd>Preparing containers ahead of need so run slots never wait for setup.</dd>
+    <dt>Utilization</dt><dd>Fraction of slot-time spent in productive rollouts, a proxy for inference GPU busyness.</dd>
+    <dt>Asynchronous RL</dt><dd>Training on finished rollouts while new ones continue with slightly stale weights.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>OpenForge RL (v3) and HybridFlow were read from arXiv full text. The curriculum's "~2.5k vs 200k+ tasks" statement matches the paper (MolmoWeb is the 200k+ baseline). Its causal explanation is an inference the comparison doesn't isolate (§04). The rollout pool was exercised on 2026-10-16 against a simulated backend as reported. The Docker backend was syntax-checked but not run in that test.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-1-the-train-deploy-mismatch.html"><span>← Previous</span>5.1 The train–deploy mismatch</a>
+  <a class="next" href="5-3-black-box-trajectory-capture.html"><span>Next →</span>5.3 Black-box trajectory capture</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 5.2 · Part V · Harnesses That Train Models.</p></footer>
+</main>
+</div>
+</body>
+</html>

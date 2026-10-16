@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5.5 Continual Learning Benchmarks — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 5.5 and the Capstone: evaluating systems that change over time. Why static benchmarks fail for evolving agents, SEAGym's record set and SEA-Eval's sequential streams, the five metrics every evolving system must report (retention, transfer, evolution efficiency, stability, cost curve), a records module that computes them, and the four capstone options with what done looks like.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 5.5</div>
+  <nav id="toc">
+    <a href="#different"><span class="n">01</span><span>A different measurement problem</span><i class="lv dot1"></i></a>
+    <a href="#seagym"><span class="n">02</span><span>SEAGym's record set</span><i class="lv dot2"></i></a>
+    <a href="#seaeval"><span class="n">03</span><span>SEA-Eval's streams</span><i class="lv dot2"></i></a>
+    <a href="#five"><span class="n">04</span><span>The five metrics</span><i class="lv dot2"></i></a>
+    <a href="#stability"><span class="n">05</span><span>Stability, honestly</span><i class="lv dot3"></i></a>
+    <a href="#survive"><span class="n">06</span><span>What won't survive</span><i class="lv dot3"></i></a>
+    <a href="#papers"><span class="n">07</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">08</span><span>Lab 5.5</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">09</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#capstone"><span class="n">10</span><span>Capstone</span><i class="lv dot4"></i></a>
+    <a href="#quiz"><span class="n">11</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">12</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-4-data-flywheels.html"><b>← Previous</b>5.4 Data flywheels</a>
+    <a href="appendix-a-reading-list.html"><b>Next →</b>Appendix A · Reading list</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part V — Harnesses That Train Models / Phase 15</div>
+  <span class="badge">Chapter 5.5 · Weeks 35–37 · Capstone</span>
+  <h1>Continual Learning &amp; Self-Evolution Benchmarks</h1>
+  <p class="standfirst">A static benchmark asks "how good is this system?" An evolving system needs different questions. Is it still good at what it used to do? Does what it learned carry over to new tasks? How much did the improvement cost? Would it happen again if you reran the evolution? This last chapter turns those into five metrics you must report for anything that changes over time, builds the record-keeping that computes them, and closes with the capstone. The lab comes with a warning built in: re-run your Checkpoint D study under this protocol and expect at least one earlier conclusion not to survive.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P15 · weeks 35–37</dd></div>
+    <div><dt>Lab output</dt><dd><code>evolve/records.py</code> + re-run study</dd></div>
+    <div><dt>Builds on</dt><dd>3.1, 3.6, 4.7, 4.8, 5.4</dd></div>
+    <div><dt>Reading time</dt><dd>~55 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Evolving systems need time-aware evaluation.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Views, snapshots, replay, cost records.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Five metrics, and how much to trust three runs.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Your capstone.</div>
+  </div>
+</header>
+
+<section id="different" class="measure">
+  <h2><span class="hn">01</span>A different measurement problem <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A school report card that only shows this term's grades can't tell you whether the student forgot last year's material, whether the improvement came from a tutor who'll leave, or whether a different teacher would have gotten the same result. To judge learning, you need the history.</p>
+  <p>Static benchmarks evaluate one fixed system once. An evolving system, whether a harness under Part IV's loop or a model under Part V's flywheel, is a sequence of systems. A single before/after number hides almost everything that matters. SEAGym's replay grid (4.8) showed it: an initial-versus-final comparison of AHE would have missed a mid-run collapse from 34 to 6 of 80 tasks, and the fix/forget churn behind the final net gain.</p>
+</section>
+
+<section id="seagym" class="measure">
+  <h2><span class="hn">02</span>SEAGym: the record set is the contribution <span class="lvl l2">Working knowledge</span></h2>
+  <p>SEAGym (covered in depth in <a href="4-8-open-problems.html#seagym">4.8</a>) turns Harbor-compatible benchmarks into self-evolution environments with five kinds of records:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Record</th><th>What it is</th><th>What it protects against</th></tr></thead>
+    <tbody>
+      <tr><td>Train batches</td><td>Tasks the evolution loop learns from</td><td>(the input)</td></tr>
+      <tr><td><b>Frozen update-validation</b></td><td>A fixed set scored after every update, used for selection</td><td>Choosing snapshots on noise or on the test set</td></tr>
+      <tr><td>Held-out ID and OOD tests</td><td>In-distribution and shifted tasks, never used for selection</td><td>Mistaking fit to the training source for generalization</td></tr>
+      <tr><td>Replay</td><td>Earlier training tasks re-run at each snapshot</td><td>Missing forgetting and intermediate collapses</td></tr>
+      <tr><td><b>Cost</b></td><td>Tokens for updates and for rollouts</td><td>Calling purchased performance "improvement"</td></tr>
+    </tbody>
+  </table></div>
+  <p>Note the last row. Cost is a first-class axis, because "improvement" bought with five times the tokens isn't improvement, or at least isn't the same claim.</p>
+</section>
+
+<section id="seaeval" class="measure">
+  <h2><span class="hn">03</span>SEA-Eval: sequential streams <span class="lvl l2">Working knowledge</span></h2>
+  <p>SEA-Eval (deep dive in <a href="3-1-the-multi-context-window-problem.html">3.1</a>) evaluates agents on ordered <em>streams</em> of tasks (repeats, variants with different operands, unrelated tasks) with persistent memory, tracking success rate <em>and</em> token consumption along the stream. Its framing names the two ways an agent can appear to evolve without evolving: <strong>distillation failure</strong> (what it stores doesn't generalize beyond the instance) and <strong>retrieval failure</strong> (it can't recognize that a new task resembles a remembered one). Its striking finding: agents with comparable success rates differed by up to 31.2× in tokens per task. Only the token curve revealed which ones were accumulating experience. GenericAgent's median token use fell 78% from the first to the third repetition of a task.</p>
+  <p>The lesson for your own systems: plot cost over the sequence, not just success. Real learning shows up first as getting <em>cheaper</em> at things you've seen.</p>
+</section>
+
+<section id="five" class="measure">
+  <h2><span class="hn">04</span>The five metrics you must report <span class="lvl l2">Working knowledge</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Question</th><th>How the lab computes it</th></tr></thead>
+    <tbody>
+      <tr><td><b>Retention</b></td><td>Does it still solve what it used to?</td><td>1 − forgotten ÷ initially solved, on replay tasks; with fixed and forgotten counts</td></tr>
+      <tr><td><b>Transfer</b></td><td>Does the evolved artifact generalize?</td><td>ID gain and OOD gain of the best-validation snapshot over the initial one</td></tr>
+      <tr><td><b>Evolution efficiency</b></td><td>How much improvement per unit spent evolving?</td><td>Held-out points per 1M tokens spent on evolution (Appendix B)</td></tr>
+      <tr><td><b>Stability</b></td><td>Would it happen again?</td><td>SD and range of final held-out performance across ≥3 runs from the same seed</td></tr>
+      <tr><td><b>Cost curve</b></td><td>Is it getting cheaper or pricier to succeed?</td><td>Deployment tokens per solved task at every snapshot</td></tr>
+    </tbody>
+  </table></div>
+  <p>Retention is the harness analogue of <em>catastrophic forgetting</em> in neural networks: new learning overwriting old. In harnesses it happens through edits that change shared execution paths. SEAGym traced one AHE collapse to an evolved message-construction bug in the middleware contract.</p>
+</section>
+
+<section id="stability" class="measure">
+  <h2><span class="hn">05</span>Stability, honestly <span class="lvl l3">Production depth</span></h2>
+  <p>"High variance means you got lucky, not good." If three evolution runs from the same seed harness end at 68%, 85%, and 68%, the headline "85%" is one draw from a wide distribution. Report the distribution.</p>
+  <p>Be honest about what three runs can tell you. A standard deviation from n = 3 is itself very uncertain: its 95% interval spans roughly 0.5× to 6× the estimate. Three runs is the gate's minimum because it's the least that can reveal instability, not because it measures stability precisely. If runs disagree in <em>sign</em> (one improves OOD, another hurts it), that's the finding. If the decision matters, run more.</p>
+</section>
+
+<section id="survive" class="measure">
+  <h2><span class="hn">06</span>Which conclusions won't survive <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum promises that re-running Checkpoint D under this protocol will overturn at least one earlier conclusion. The usual suspects, from Part IV's evidence:</p>
+  <ul>
+    <li><strong>"It generalizes."</strong> ID gains often shrink a lot out of distribution. SEAGym's GPT-5.4-evolved harness gained +5.5 ID and lost 7.5 OOD.</li>
+    <li><strong>"It only improved."</strong> Replay usually shows forgetting behind a net gain (SEAGym: 13 fixed, 4 forgotten).</li>
+    <li><strong>"Evolution beat the baseline."</strong> Not always at matched budget (4.7: parallel sampling matched harness evolution on Terminal-Bench).</li>
+    <li><strong>"Our best run is our result."</strong> Stability across runs changes the claim from a number to a range.</li>
+    <li><strong>"It's better."</strong> Per-task deployment cost can rise as the harness accumulates steps. The cost curve decides whether "better" is a free lunch or a trade.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">07</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <article class="paper" id="p-seagym5">
+    <div class="ph">
+      <div class="kind">Evaluation environment · see 4.8</div>
+      <h3>SEAGym: An Evaluation Environment for Self-Evolving LLM Agents</h3>
+      <div class="by">Congjie Zheng, et al. · Tsinghua University · arXiv:2606.17546 · <a href="4-8-open-problems.html#p-seagym">full treatment in 4.8</a></div>
+    </div>
+    <div class="pb"><p>For this chapter: its metric definitions are the template for the lab. Update-validation gain against the previous and initial snapshot, ID gain, OOD gain, forgetting rate on replay, macro-averaged across domains so large task groups don't dominate, and computed from saved records so they can be recomputed without rerunning environments.</p></div>
+  </article>
+  <article class="paper" id="p-seaeval5">
+    <div class="ph">
+      <div class="kind">Benchmark · see 3.1</div>
+      <h3>SEA-Eval: A Benchmark for Evaluating Self-Evolving Agents Beyond Episodic Assessment</h3>
+      <div class="by">Sihang Jiang, et al. · Fudan University · arXiv:2604.08988 · <a href="3-1-the-multi-context-window-problem.html">full treatment in 3.1</a></div>
+    </div>
+    <div class="pb"><p>For this chapter: success rate plus token consumption over sequences, and rate-of-change metrics (an efficiency evolution rate, an SR growth slope) that measure evolution directly rather than its end state.</p></div>
+  </article>
+  <article class="paper" id="p-rethinking5">
+    <div class="ph">
+      <div class="kind">Methodology · see 4.7</div>
+      <h3>Rethinking the Evaluation of Harness Evolution for Agents</h3>
+      <div class="by">arXiv:2607.12227 · <a href="4-7-the-science-of-harness-effects.html#p-rethinking">full treatment in 4.7</a></div>
+    </div>
+    <div class="pb"><p>For this chapter: matched budgets and held-out splits are preconditions for every metric above. Efficiency without a matched baseline has nothing to be efficient relative to.</p></div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">08</span>Lab 5.5 — re-run your study under the protocol <span class="lvl l2">Working knowledge</span></h2>
+  <p>Wire your Phase 11–13 evolution loop into SEAGym-style record keeping (train, validation, test, replay, and cost records), with snapshot management and the five metrics. Re-run your Checkpoint D study under this protocol. <strong>Expect at least one earlier conclusion not to survive.</strong> That's the point of the module.</p>
+<div class="file"><span>evolve/records.py</span><span>append-only snapshots · five metrics from records</span></div>
+<pre><code><span class="t-c"># evolve/records.py — SEAGym-style records for an evolving system, and the five metrics to report</span>
+<span class="t-k">import</span> json, statistics <span class="t-k">as</span> st
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field, asdict
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+VIEWS = (<span class="t-s">"val"</span>, <span class="t-s">"id_test"</span>, <span class="t-s">"ood_test"</span>, <span class="t-s">"replay"</span>)     <span class="t-c"># val: selection only; tests: never used to select</span>
+
+@dataclass
+<span class="t-k">class</span> Snapshot:
+    run: str
+    index: int
+    harness_hash: str
+    evolve_tokens: int                               <span class="t-c"># cumulative tokens spent evolving up to this snapshot</span>
+    results: dict = field(default_factory=dict)      <span class="t-c"># view -&gt; {task_id: passed}</span>
+    deploy_tokens: dict = field(default_factory=dict)  <span class="t-c"># view -&gt; tokens used while solving that view</span>
+
+<span class="t-k">class</span> Recorder:
+    <span class="t-s">"""Append-only: every snapshot of every run, every view, every task. Metrics are computed from records,
+    so they can be recomputed later without rerunning anything."""</span>
+    <span class="t-k">def</span> __init__(self, path: Path):
+        self.path = path
+    <span class="t-k">def</span> add(self, s: Snapshot):
+        <span class="t-k">with</span> open(self.path, <span class="t-s">"a"</span>) <span class="t-k">as</span> f:
+            f.write(json.dumps(asdict(s)) + <span class="t-s">"\n"</span>)
+    <span class="t-k">def</span> runs(self) -&gt; dict[str, list[Snapshot]]:
+        out: dict[str, list[Snapshot]] = {}
+        <span class="t-k">for</span> line <span class="t-k">in</span> open(self.path):
+            s = Snapshot(**json.loads(line)); out.setdefault(s.run, []).append(s)
+        <span class="t-k">return</span> {r: sorted(v, key=<span class="t-k">lambda</span> s: s.index) <span class="t-k">for</span> r, v <span class="t-k">in</span> out.items()}
+
+<span class="t-k">def</span> rate(s: Snapshot, view: str) -&gt; float:
+    r = s.results[view]; <span class="t-k">return</span> sum(r.values()) / len(r)
+
+<span class="t-k">def</span> best_val(snaps: list[Snapshot]) -&gt; Snapshot:
+    <span class="t-k">return</span> max(snaps, key=<span class="t-k">lambda</span> s: (rate(s, <span class="t-s">"val"</span>), -s.index))         <span class="t-c"># ties -&gt; earliest</span>
+
+<span class="t-k">def</span> run_metrics(snaps: list[Snapshot]) -&gt; dict:
+    s0, sb = snaps[<span class="t-n">0</span>], best_val(snaps)
+    solved0 = {t <span class="t-k">for</span> t, ok <span class="t-k">in</span> s0.results[<span class="t-s">"replay"</span>].items() <span class="t-k">if</span> ok}
+    fixed = sum(<span class="t-n">1</span> <span class="t-k">for</span> t, ok <span class="t-k">in</span> sb.results[<span class="t-s">"replay"</span>].items() <span class="t-k">if</span> ok <span class="t-k">and</span> t <span class="t-k">not</span> <span class="t-k">in</span> solved0)
+    forgot = sum(<span class="t-n">1</span> <span class="t-k">for</span> t <span class="t-k">in</span> solved0 <span class="t-k">if</span> <span class="t-k">not</span> sb.results[<span class="t-s">"replay"</span>][t])
+    id_gain = rate(sb, <span class="t-s">"id_test"</span>) - rate(s0, <span class="t-s">"id_test"</span>)
+    spent_m = max(sb.evolve_tokens, <span class="t-n">1</span>) / <span class="t-n">1e6</span>
+    <span class="t-k">def</span> tok_per_solve(s):                                                 <span class="t-c"># deployment cost per solved test task</span>
+        solved = sum(s.results[<span class="t-s">"id_test"</span>].values())
+        <span class="t-k">return</span> s.deploy_tokens[<span class="t-s">"id_test"</span>] / max(solved, <span class="t-n">1</span>)
+    <span class="t-k">return</span> {
+        <span class="t-s">"selected_snapshot"</span>: sb.index,
+        <span class="t-s">"retention"</span>: <span class="t-n">1</span> - forgot / max(len(solved0), <span class="t-n">1</span>), <span class="t-s">"fixed"</span>: fixed, <span class="t-s">"forgot"</span>: forgot,
+        <span class="t-s">"id_gain"</span>: id_gain, <span class="t-s">"ood_gain"</span>: rate(sb, <span class="t-s">"ood_test"</span>) - rate(s0, <span class="t-s">"ood_test"</span>),
+        <span class="t-s">"efficiency_pts_per_1M"</span>: <span class="t-n">100</span> * id_gain / spent_m,             <span class="t-c"># held-out points per 1M evolve tokens</span>
+        <span class="t-s">"cost_curve"</span>: [round(tok_per_solve(s)) <span class="t-k">for</span> s <span class="t-k">in</span> snaps],
+        <span class="t-s">"final_id"</span>: rate(sb, <span class="t-s">"id_test"</span>),
+        <span class="t-s">"min_replay_along_run"</span>: min(rate(s, <span class="t-s">"replay"</span>) <span class="t-k">for</span> s <span class="t-k">in</span> snaps),   <span class="t-c"># intermediate collapses</span>
+    }
+
+<span class="t-k">def</span> report(rec: Recorder) -&gt; dict:
+    per_run = {r: run_metrics(s) <span class="t-k">for</span> r, s <span class="t-k">in</span> rec.runs().items()}
+    finals = [m[<span class="t-s">"final_id"</span>] <span class="t-k">for</span> m <span class="t-k">in</span> per_run.values()]
+    gains = [m[<span class="t-s">"id_gain"</span>] <span class="t-k">for</span> m <span class="t-k">in</span> per_run.values()]
+    <span class="t-k">return</span> {<span class="t-s">"runs"</span>: per_run,
+            <span class="t-s">"stability"</span>: {<span class="t-s">"n_runs"</span>: len(finals), <span class="t-s">"final_id_sd"</span>: st.stdev(finals) <span class="t-k">if</span> len(finals) &gt; <span class="t-n">1</span> <span class="t-k">else</span> <span class="t-k">None</span>,
+                          <span class="t-s">"id_gain_range"</span>: (min(gains), max(gains))}}</code></pre>
+  <p>Hook it into 4.3's loop: after every accepted edit (and at the seed), evaluate the snapshot on all four views and call <code>Recorder.add</code>. Snapshot selection uses <code>val</code> only. Tests and replay are reported, never optimized. Tokens come from the 1.8 traces and the proxy's records (5.3).</p>
+  <h3>How we tested it</h3>
+  <p>On 2026-10-16 we drove the module with a simulator: three evolution runs from the same seed harness, 10 updates each, about 3–4M tokens per update (SEAGym's observed range). Only part of each gain was general (it transferred to OOD), some edits broke replay tasks, and the harness grew more expensive per task over time. The records produced:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Run</th><th>ID gain</th><th>OOD gain</th><th>Retention (fixed / forgot)</th><th>Efficiency (pts / 1M tok)</th><th>Final ID</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>+31.7</td><td>+10.0</td><td>77% (28 / 7)</td><td>0.99</td><td>68.3%</td></tr>
+      <tr><td>2</td><td>+50.0</td><td>+11.7</td><td>95% (37 / 2)</td><td>1.44</td><td>85.0%</td></tr>
+      <tr><td>3</td><td>+33.3</td><td>+8.3</td><td>63% (28 / 11)</td><td>1.16</td><td>68.3%</td></tr>
+    </tbody>
+  </table></div>
+  <p>Across runs, final ID performance had SD 9.6 points (range of gains +31.7 to +50.0), and tokens per solved task fell over each run as success outpaced the growing harness. Run 2 alone would have supported "+50 points, 95% retention, generalizes." The full protocol supports something narrower: "+32 to +50 in distribution, about a quarter of that out of distribution, with forgetting of 5–37% of previously solved tasks." That's the module's point in one simulated example. The simulator's parameters are ours. Your runs will have their own numbers, and your own conclusion that doesn't survive.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">09</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 5.5 — all five, across runs</span>
+    <p><strong>All five metrics reported</strong>, with <strong>stability measured across ≥3 independent evolution runs</strong> from the same seed.</p>
+  </div>
+  <p>Include the replay grid for at least one run (tasks × snapshots) so collapses are visible, the cost curve beside the accuracy curve, and a short section titled "What didn't survive" comparing your Checkpoint D conclusions with this protocol's.</p>
+</section>
+
+<section id="capstone" class="measure">
+  <h2><span class="hn">10</span>🎓 Capstone — choose one <span class="lvl l4">Research frontier</span></h2>
+  <p>The capstone integrates the course. Each option leans on different parts. All of them must meet the measurement standard of 4.7 and this chapter.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Option</th><th>The work</th><th>Deliverable</th><th>Draws on</th></tr></thead>
+    <tbody>
+      <tr><td><b>A. The evolving production harness</b></td><td>Take <code>hx</code> to a real workload for 30 days with the evolution loop live. Report the accuracy curve, the cost curve, every regression, every reverted edit, and the governance process you used.</td><td>A system plus an operations write-up</td><td>Parts I–IV; 4.5 safety; 4.8 governance; this chapter's records</td></tr>
+      <tr><td><b>B. The harness-effect study</b></td><td>Extend Phase 13 into a publishable result: how much of end-task performance is harness vs model, across ≥3 model tiers and ≥2 benchmarks, with a decomposition of which harness components carry the effect.</td><td>A paper with reproducible artifacts</td><td>3.6, 4.2, 4.7 (ablation design, variance decomposition, hostile-review checklist)</td></tr>
+      <tr><td><b>C. Harness-native training</b></td><td>Post-train a small open model inside <code>hx</code> and show the harness-native-trained model beats a generically trained one <em>in your harness</em>.</td><td>Model, training code, and an eval of the harness-specific gain</td><td>5.1–5.4; the controlled comparison §04 of 5.2 says is missing from the literature</td></tr>
+      <tr><td><b>D. An open problem from 4.8</b></td><td>Regression foresight and verifier robustness have the highest ratio of importance to current attention.</td><td>A method with preliminary evidence, plus an honest account of what didn't work</td><td>4.8 starter measurements; 4.5 red-teaming; 5.4 verifier checks</td></tr>
+    </tbody>
+  </table></div>
+  <h3>What "done" looks like, whichever you choose</h3>
+  <ol class="steps">
+    <li><strong>A question stated before the work</strong>, with the result that would change your mind.</li>
+    <li><strong>Matched baselines and held-out evaluation</strong> (4.7), with the budget accounting written down.</li>
+    <li><strong>The five metrics</strong> wherever something evolves or trains, with stability across runs.</li>
+    <li><strong>Harness Cards</strong> for every configuration you report (Stop Comparing, 3.6).</li>
+    <li><strong>Containment evidence</strong> wherever something modifies itself: guard logs, incident reports (4.5).</li>
+    <li><strong>A threats-to-validity section</strong> and a "what didn't work" section, both substantive.</li>
+    <li><strong>Reproducible artifacts:</strong> code, configs, seeds, records, and the exact model versions.</li>
+  </ol>
+  <p>Option C fills a specific gap: as of this writing, no paper we read cleanly isolates training in the deployment harness versus a simplified one with everything else held fixed. A careful small-scale version of that comparison would be a real contribution.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">11</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why does an evolving system need a frozen update-validation set separate from its test sets?</summary><div class="a"><p>Snapshot selection must use some set. If it uses a test set, that set's scores become biased upward (selection on noise), so the validation set absorbs selection and the test sets stay unbiased.</p></div></details>
+  <details class="q"><summary>What does replay measure that before/after test scores miss?</summary><div class="a"><p>Forgetting (previously solved tasks now failing), the fix/forget churn behind a net gain, and intermediate collapses between snapshots.</p></div></details>
+  <details class="q"><summary>Why can't three runs pin down stability precisely, and why require them anyway?</summary><div class="a"><p>An SD from n = 3 has a very wide confidence interval. Three runs are the minimum that can reveal instability, such as sign disagreements or wide ranges, which is often the decisive finding.</p></div></details>
+  <details class="q"><summary>SEA-Eval found 31.2× token differences at comparable success. What does that imply for evaluating learning?</summary><div class="a"><p>Success rate alone can't distinguish genuine accumulation from rediscovery. Track cost along task sequences, because real learning shows up as getting cheaper at familiar tasks.</p></div></details>
+  <details class="q"><summary>Define evolution efficiency and name the baseline it needs.</summary><div class="a"><p>Held-out improvement per 1M tokens spent evolving. It needs a matched-budget baseline (the same tokens spent on test-time scaling), or it has nothing to be efficient relative to.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">12</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Retention</dt><dd>Share of previously solved replay tasks still solved.</dd>
+    <dt>Transfer (ID / OOD)</dt><dd>Gain of the evolved artifact on held-out in-distribution and shifted tasks.</dd>
+    <dt>Evolution efficiency</dt><dd>Held-out improvement per 1M tokens spent evolving.</dd>
+    <dt>Stability</dt><dd>Spread of final held-out performance across evolution runs from one seed.</dd>
+    <dt>Cost curve</dt><dd>Deployment tokens per solved task over evolution time.</dd>
+    <dt>Catastrophic forgetting</dt><dd>New learning overwriting old capability; for harnesses, via shared execution paths.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>SEAGym and SEA-Eval were read from arXiv full text (covered in 4.8 and 3.1). The five metrics and the capstone options are the curriculum's. The n = 3 confidence-interval statement is the standard chi-square interval for a standard deviation. The records module was exercised on 2026-10-16 with a simulator whose parameters are ours, as described in §08.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-4-data-flywheels.html"><span>← Previous</span>5.4 Data flywheels</a>
+  <a class="next" href="appendix-a-reading-list.html"><span>Next →</span>Appendix A · Reading list</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 5.5 · Part V · Harnesses That Train Models · Capstone.</p></footer>
+</main>
+</div>
+</body>
+</html>

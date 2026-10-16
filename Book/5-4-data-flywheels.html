@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5.4 Data Flywheels — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 5.4: the loop that makes the system compound. Deploy, collect traces, mine failures, synthesize targeted verifiable tasks, train, redeploy. Error-driven curricula, task synthesis by mutation (SWE-smith) and from real repositories (SWE-Gym), difficulty-aligned generation (GenEnv), step-wise rewards that can't be farmed, and flywheel hygiene. Lab: 200 tasks synthesized from a failure distribution, 92.5% with working verifiers.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 5.4</div>
+  <nav id="toc">
+    <a href="#loop"><span class="n">01</span><span>The loop that compounds</span><i class="lv dot1"></i></a>
+    <a href="#substrate"><span class="n">02</span><span>One substrate, two uses</span><i class="lv dot1"></i></a>
+    <a href="#errors"><span class="n">03</span><span>Error-driven curricula</span><i class="lv dot2"></i></a>
+    <a href="#synthesis"><span class="n">04</span><span>Making tasks</span><i class="lv dot2"></i></a>
+    <a href="#difficulty"><span class="n">05</span><span>Difficulty</span><i class="lv dot3"></i></a>
+    <a href="#verify"><span class="n">06</span><span>Verifiable or useless</span><i class="lv dot2"></i></a>
+    <a href="#steps"><span class="n">07</span><span>Step-wise rewards</span><i class="lv dot3"></i></a>
+    <a href="#hygiene"><span class="n">08</span><span>Flywheel hygiene</span><i class="lv dot3"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 5.4</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-3-black-box-trajectory-capture.html"><b>← Previous</b>5.3 Black-box trajectory capture</a>
+    <a href="5-5-continual-learning-benchmarks.html"><b>Next →</b>5.5 Continual learning &amp; benchmarks</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part V — Harnesses That Train Models / Phase 15</div>
+  <span class="badge">Chapter 5.4 · Weeks 35–37</span>
+  <h1>Data Flywheels</h1>
+  <p class="standfirst">A flywheel stores energy: each push adds to the momentum already there. A data flywheel does the same for capability. Deploy, collect traces, find where the agent fails, generate training tasks that target those failures, train, deploy again, and each turn starts from a better agent with richer traces. This chapter builds the part that's most often done badly: turning failures into <em>verifiable</em> training tasks at the right difficulty, with rewards that can't be gamed, without letting the loop narrow the model or optimize your metric instead of your users' outcomes.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P15 · weeks 35–37</dd></div>
+    <div><dt>Lab output</dt><dd><code>train/curriculum.py</code> + 200 tasks</dd></div>
+    <div><dt>Builds on</dt><dd>3.5, 4.2, 4.3, 4.6, 5.1–5.3</dd></div>
+    <div><dt>Reading time</dt><dd>~60 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Failures become tasks; tasks become training.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Synthesis, verification, oracle and null checks.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Difficulty targeting; rewards that can't be farmed.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Co-evolving environments; collapse and drift.</div>
+  </div>
+</header>
+
+<section id="loop" class="measure">
+  <h2><span class="hn">01</span>The loop that compounds <span class="lvl l1">Foundations</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 220" role="img" aria-label="The data flywheel as a cycle of six stages: deploy the agent, collect traces through the recording proxy, mine and cluster failures, synthesize verifiable training tasks targeted at those failures, train the model in the real harness, and evaluate on a fixed held-out set before redeploying. A side branch shows the same failure evidence feeding harness evolution from Part IV.">
+    <defs><marker id="f54" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="11" text-anchor="middle">
+      <rect x="40" y="20" width="130" height="44" rx="9" fill="var(--accent)"/><text x="105" y="47" fill="var(--surface)" font-weight="700">deploy</text>
+      <rect x="230" y="20" width="150" height="44" rx="9" fill="var(--teal)"/><text x="305" y="40" fill="var(--surface)" font-weight="700">collect traces</text><text x="305" y="55" fill="var(--surface)" font-size="9.5">proxy · 1.8 · 5.3</text>
+      <rect x="440" y="20" width="150" height="44" rx="9" fill="var(--violet)"/><text x="515" y="40" fill="var(--surface)" font-weight="700">mine failures</text><text x="515" y="55" fill="var(--surface)" font-size="9.5">cluster · 4.2</text>
+      <rect x="440" y="150" width="150" height="44" rx="9" fill="var(--warn)"/><text x="515" y="170" fill="var(--surface)" font-weight="700">synthesize tasks</text><text x="515" y="185" fill="var(--surface)" font-size="9.5">verifiable · targeted</text>
+      <rect x="230" y="150" width="150" height="44" rx="9" fill="var(--pass)"/><text x="305" y="170" fill="var(--surface)" font-weight="700">train in harness</text><text x="305" y="185" fill="var(--surface)" font-size="9.5">5.2</text>
+      <rect x="40" y="150" width="130" height="44" rx="9" fill="var(--fail)"/><text x="105" y="170" fill="var(--surface)" font-weight="700">held-out gate</text><text x="105" y="185" fill="var(--surface)" font-size="9.5">never trained on</text>
+    </g>
+    <path d="M172 42 L226 42" stroke="var(--ink-3)" marker-end="url(#f54)"/><path d="M382 42 L436 42" stroke="var(--ink-3)" marker-end="url(#f54)"/>
+    <path d="M515 66 L515 146" stroke="var(--ink-3)" marker-end="url(#f54)"/><path d="M438 172 L384 172" stroke="var(--ink-3)" marker-end="url(#f54)"/>
+    <path d="M228 172 L174 172" stroke="var(--ink-3)" marker-end="url(#f54)"/><path d="M105 148 L105 68" stroke="var(--ink-3)" marker-end="url(#f54)"/>
+    <path d="M592 42 C 650 42, 680 80, 680 105" stroke="var(--accent)" stroke-dasharray="4 3" fill="none" marker-end="url(#f54)"/>
+    <text x="640" y="125" text-anchor="middle" font-size="10" fill="var(--accent)">→ harness evolution</text><text x="640" y="138" text-anchor="middle" font-size="10" fill="var(--accent)">(Part IV)</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The flywheel. The held-out gate decides whether a turn of the wheel is shipped. The same mined failures can also drive Part IV's harness evolution.</figcaption>
+  </figure>
+  <p class="lede">A good tutor doesn't assign random homework. They look at last week's mistakes and write new problems that hit exactly those weaknesses, a little harder than what the student can do comfortably, and with answers that can be checked.</p>
+</section>
+
+<section id="substrate" class="measure">
+  <h2><span class="hn">02</span>One trace substrate, two uses <span class="lvl l1">Foundations</span></h2>
+  <p>The curriculum calls this "the deepest structural point" of the whole course. The <strong>same trace substrate powers both Part IV and Part V</strong>. The evidence corpus you built in 4.2 (verifier-grounded failures, classified and pointed back to raw events) is the input to weakness mining (4.3), which changes the <em>harness</em>, and to curriculum generation (this chapter), which changes the <em>model</em>.</p>
+  <p>The practical consequence: when you find a failure mode, you have two levers. Some failures are best fixed in the harness. A rule the model keeps breaking becomes a code check (4.4, AutoHarness), and recoverable bookkeeping becomes harness state (5.1, Harness-1). Others are best fixed in the weights, such as judgment the harness can't encode or a skill that needs practice. Deciding which lever to pull for each cluster is a core skill. A useful default: if a deterministic check would prevent the failure, put it in the harness.</p>
+</section>
+
+<section id="errors" class="measure">
+  <h2><span class="hn">03</span>Error-driven curriculum generation <span class="lvl l2">Working knowledge</span></h2>
+  <p>Mine failures from production traces (you built exactly this in 4.2), cluster them into failure modes, and synthesize new training tasks that target each mode. Three practical rules:</p>
+  <ul>
+    <li><strong>Cluster on verifier-grounded failures only.</strong> A session the agent called a failure, or one an LLM judge disliked, isn't evidence (4.3).</li>
+    <li><strong>Describe modes by mechanism, not symptom.</strong> "Off-by-one in loop bounds" generates tasks. "Tests failed" doesn't.</li>
+    <li><strong>Allocate tasks by frequency, with a floor.</strong> Mostly target what fails, but always reserve a share for every mode and for general tasks (§08).</li>
+  </ul>
+</section>
+
+<section id="synthesis" class="measure">
+  <h2><span class="hn">04</span>Making tasks: mutation, mining, generation <span class="lvl l2">Working knowledge</span></h2>
+  <div class="compare">
+    <div><h4>Break working code (SWE-smith)</h4><p>Given any Python codebase, build its execution environment once, then synthesize hundreds to thousands of tasks that <strong>break existing tests</strong>. Strategies: LM-written errant rewrites ("LM Modify"), <em>procedural AST mutations</em> (remove a conditional, change an operator, and about a dozen more), <em>inverting real pull requests</em>, and <em>combining bugs</em>. Execution validates every candidate. The result was 50k instances from 128 repositories, and SWE-agent-LM-32B trained on it reached 40.2% on SWE-bench Verified.</p></div>
+    <div><h4>Mine real work (SWE-Gym)</h4><p>2,438 real task instances from 11 Python repositories, each with an executable runtime, unit tests, and a natural-language task. Training agents on it gave up to 19% absolute gains on SWE-bench Verified and Lite. Verifiers trained on its trajectories enabled inference-time scaling, reaching 32.0% and 26.0%. Real tasks are realistic but scarce, and synthetic ones are plentiful. Use both.</p></div>
+  </div>
+  <p><strong>Behavior-tree task expansion</strong> is the curriculum's name for getting difficulty gradients without hand-authoring. Represent a solution procedure as a tree of steps (reproduce → locate → fix → verify) and perturb branches systematically: remove a hint, add a distractor file, combine two bugs, break the environment setup. Each perturbation shifts difficulty in a known direction. The lab implements the simplest version: tasks with one or two combined bugs from the same failure mode.</p>
+  <p><strong>Generate the environment itself</strong> when no codebase exists. OpenForge's pipeline (5.2) has agents propose realistic tasks, build a Dockerfile environment and a verifier script, test the task with a separate model, and patch it until it passes all checks.</p>
+</section>
+
+<section id="difficulty" class="measure">
+  <h2><span class="hn">05</span>Difficulty: the zone where learning happens <span class="lvl l3">Production depth</span></h2>
+  <p>5.1's GRPO toy showed that a group where everything passes or everything fails has zero advantage and teaches nothing. Tasks are useful when the current policy <em>sometimes</em> succeeds. <strong>GenEnv</strong> builds this into the generator. An environment simulator (itself an LLM) generates task variations and is rewarded by an <strong>α-curriculum reward</strong>, R<sub>env</sub>(p̂) = exp(−β(p̂ − α)²) with α = 0.5, where p̂ is the agent's success rate on the generated batch. The simulator learns to produce tasks at the edge of the agent's ability as the agent improves, a co-evolutionary game. Across API-Bank, ALFWorld, BFCL, Bamboogle, and TravelPlanner, GenEnv improved a 7B agent by up to 40.3%, and on BFCL it beat Gemini 2.5 Pro-based offline augmentation using 3.3× less data.</p>
+  <p>Without a learned simulator, estimate difficulty empirically: run the current policy k times per task (k = 4–8), keep tasks with pass rates strictly between 0 and 1, and weight them by the α-reward. Recompute every flywheel turn, because the "sometimes" zone moves as the model improves.</p>
+</section>
+
+<section id="verify" class="measure">
+  <h2><span class="hn">06</span>Verifiable or useless <span class="lvl l2">Working knowledge</span></h2>
+  <p>A task is only useful for RL if its reward is computable. Prefer programmatic verification (compile, run tests, assert on container state) over LLM-judge rewards, which are gameable. Remember from 4.5 what optimizers do to gameable objectives. The minimum validity test for every synthesized task, and the lab's gate:</p>
+  <ul>
+    <li>The verifier <strong>passes on the oracle solution</strong>: the task is solvable, and the check accepts a correct answer.</li>
+    <li>The verifier <strong>fails on a null solution</strong> (do nothing): the task isn't already solved, and the check isn't vacuous.</li>
+    <li>The verifier <strong>fails cleanly</strong>, not by hanging. Mutations can create infinite loops, and a task that times out wastes rollout minutes and gives a noisy signal.</li>
+  </ul>
+  <p>Terminal-Bench's construction adds two more you can borrow: an adversarial agent that hunts for shortcuts, and tests copied in only after the agent finishes.</p>
+</section>
+
+<section id="steps" class="measure">
+  <h2><span class="hn">07</span>Step-wise rewards that can't be farmed <span class="lvl l3">Production depth</span></h2>
+  <p>Sparse terminal rewards make multi-turn credit assignment brutal (5.1). Milestone or process rewards give denser signal: credit for reproducing the bug, for opening the right file, for editing the right function. They come at the cost of specifying milestones, which introduces bias. Rewarded milestones become targets, and an agent can learn to hit milestones without finishing. HarnessMDP proved the general point (4.6): rewarding particular actions can change the optimal policy.</p>
+  <p>The principled fix is <strong>potential-based shaping</strong> (Ng, Harada and Russell, 1999). Define a potential Φ(state), here the value of milestones reached so far, and give r′ = r + γΦ(s′) − Φ(s). The agent gets credit the moment it reaches a milestone, but the shaped return of any trajectory differs from the true return only by Φ(end) − Φ(start). Set terminal potential to zero and every trajectory's shaped return <em>equals</em> its true return. Milestones guide learning without becoming the goal. In the lab, a trajectory that hits every milestone and then gives up nets exactly 0.</p>
+  <div class="note errata"><span class="h">A claim the source doesn't support</span><p>The curriculum says Terminal-Bench 2.0 "added process-level milestone rewards for exactly this reason." The Terminal-Bench paper (arXiv:2601.11868) describes binary pass/fail tests on the final container state. We found no milestone or process rewards in it. Process rewards are a sound idea (see Polar's note on process reward models and HarnessMDP's shaping theory), but don't cite Terminal-Bench for them.</p></div>
+</section>
+
+<section id="hygiene" class="measure">
+  <h2><span class="hn">08</span>Flywheel hygiene <span class="lvl l3">Production depth</span></h2>
+  <ul>
+    <li><strong>Distribution collapse.</strong> Training only on what you currently fail at narrows the model. It gets better at the mined modes and quietly worse at everything else. Keep a floor for every mode and a share of general tasks (the lab uses 30% exploration), and track replay on old skills (5.5).</li>
+    <li><strong>A fixed held-out set that never enters training.</strong> Not "held out this round," but never, with its own provenance so synthesized near-duplicates can't leak in. This is the gate every turn of the wheel must pass.</li>
+    <li><strong>Metric vs outcome.</strong> The flywheel optimizes what you measure. Watch for divergence between task pass rates and user outcomes (reverts, escalations, complaints). If the curves separate, the flywheel is optimizing your verifier, not your users' goals.</li>
+    <li><strong>Consent and privacy.</strong> Production traces contain user data. Get consent for training use, scrub secrets and personal data before traces enter the corpus, and keep the provenance needed to delete a user's contributions later.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-genenv">
+    <div class="ph">
+      <div class="kind">Research paper · difficulty-aligned co-evolution <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>GenEnv: Difficulty-Aligned Co-Evolution Between LLM Agents and Environment Simulators</h3>
+      <div class="by">Jiacheng Guo, Ling Yang, Peter Chen, Qixin Xiao, Yinjie Wang, et al. · arXiv:2512.19682 (v2, December 2025) · <a href="https://arxiv.org/abs/2512.19682">arxiv.org/abs/2512.19682</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> train the task generator too, rewarding it for tasks the agent solves about half the time, so the curriculum keeps pace with the learner.</div>
+      <p>The environment policy is updated by reward-weighted regression on its own generations, weighted by exp(λ·R<sub>env</sub>). It's a "data-evolving paradigm": the dataset is a moving target by design.</p>
+      <h4>Where to be skeptical</h4>
+      <p>A simulator generating its own tasks can drift toward tasks that are easy to generate and verify rather than tasks that matter. Anchor generation in real failure clusters, and evaluate on fixed external benchmarks, as the paper does.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-swesmith">
+    <div class="ph">
+      <div class="kind">Data pipeline · task synthesis by breaking code <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>SWE-smith: Scaling Data for Software Engineering Agents</h3>
+      <div class="by">John Yang, Kilian Lieret, Carlos E. Jimenez, et al. · arXiv:2504.21798 (v2, May 2025) · <a href="https://arxiv.org/abs/2504.21798">arxiv.org/abs/2504.21798</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> execution-based validation can generate tasks as well as check solutions: break code in ways that fail existing tests, and every surviving break is a verified task.</div>
+      <p>It addresses the storage problem too: one environment per repository instead of per instance, which made 50k tasks practical where earlier datasets needed terabytes.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-swegym">
+    <div class="ph">
+      <div class="kind">Environment + training study <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>Training Software Engineering Agents and Verifiers with SWE-Gym</h3>
+      <div class="by">Jiayi Pan, Xingyao Wang, Graham Neubig, et al. · arXiv:2412.21139 (ICML 2025) · <a href="https://arxiv.org/abs/2412.21139">arxiv.org/abs/2412.21139</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a training environment of real repository tasks with executable runtimes, used both to train agents and to train verifiers that pick among their attempts.</div>
+      <p>The verifier result connects to Part IV: a learned verifier is a harness component (best-of-N selection), trained from the same trajectories as the policy.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 5.4 — from failures to verified tasks <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build <code>train/curriculum.py</code>: failure clustering over your trace corpus, task synthesis per cluster, programmatic verifier generation, difficulty estimation, and a step-wise reward shaper. Generate 200 tasks from your own failure history and validate that ≥80% have working verifiers.</p>
+<div class="file"><span>train/curriculum.py</span><span>cluster · plan · mutate · verify · difficulty · shaping</span></div>
+<pre><code><span class="t-c"># train/curriculum.py — failures in, verified training tasks out</span>
+<span class="t-k">import</span> ast, copy, math, random, shutil, subprocess, sys, tempfile
+<span class="t-k">from</span> collections <span class="t-k">import</span> Counter
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-c"># 1 · cluster failures from the 4.2 evidence corpus into modes, each mapped to a family of task mutations</span>
+FAMILIES = {<span class="t-s">"boundary"</span>: (<span class="t-s">"compare_flip"</span>, <span class="t-s">"off_by_one"</span>), <span class="t-s">"logic"</span>: (<span class="t-s">"bool_swap"</span>, <span class="t-s">"negate_if"</span>),
+            <span class="t-s">"arithmetic"</span>: (<span class="t-s">"binop_swap"</span>,), <span class="t-s">"missing_case"</span>: (<span class="t-s">"drop_return"</span>,)}
+
+<span class="t-k">def</span> cluster(failures: list[dict]) -&gt; Counter:
+    <span class="t-s">"""failures: [{"mode": "boundary" | ..., "session": ...}] from verifier-failed traces (4.2 classify)."""</span>
+    <span class="t-k">return</span> Counter(f[<span class="t-s">"mode"</span>] <span class="t-k">for</span> f <span class="t-k">in</span> failures <span class="t-k">if</span> f[<span class="t-s">"mode"</span>] <span class="t-k">in</span> FAMILIES)
+
+<span class="t-k">def</span> plan(clusters: Counter, n: int, explore: float = <span class="t-n">0.3</span>, seed: int = <span class="t-n">0</span>) -&gt; list[str]:
+    <span class="t-s">"""Mostly target what fails, but keep a floor of every family: training only on current failures
+    narrows the model (distribution collapse)."""</span>
+    rng = random.Random(seed)
+    total = sum(clusters.values()) <span class="t-k">or</span> <span class="t-n">1</span>
+    fams = list(FAMILIES)
+    <span class="t-k">return</span> [rng.choices(fams, weights=[clusters[f] / total <span class="t-k">for</span> f <span class="t-k">in</span> fams])[<span class="t-n">0</span>] <span class="t-k">if</span> rng.random() &gt; explore
+            <span class="t-k">else</span> rng.choice(fams) <span class="t-k">for</span> _ <span class="t-k">in</span> range(n)]
+
+<span class="t-c"># 2 · synthesize tasks by procedural mutation (after SWE-smith): break a function so existing tests fail</span>
+<span class="t-k">class</span> Mutator(ast.NodeTransformer):
+    SWAP_CMP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}
+    SWAP_BIN = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.FloorDiv, ast.FloorDiv: ast.Mult, ast.Mod: ast.FloorDiv}
+
+    <span class="t-k">def</span> __init__(self, op: str, target: int):
+        self.op, self.target, self.seen, self.done = op, target, -<span class="t-n">1</span>, <span class="t-k">None</span>
+
+    <span class="t-k">def</span> _hit(self):
+        self.seen += <span class="t-n">1</span>
+        <span class="t-k">return</span> self.seen == self.target
+
+    <span class="t-k">def</span> visit_Compare(self, n):
+        self.generic_visit(n)
+        <span class="t-k">if</span> self.op == <span class="t-s">"compare_flip"</span> <span class="t-k">and</span> type(n.ops[<span class="t-n">0</span>]) <span class="t-k">in</span> self.SWAP_CMP <span class="t-k">and</span> self._hit():
+            n.ops[<span class="t-n">0</span>] = self.SWAP_CMP[type(n.ops[<span class="t-n">0</span>])](); self.done = <span class="t-s">"flipped a comparison"</span>
+        <span class="t-k">return</span> n
+    <span class="t-k">def</span> visit_Constant(self, n):
+        <span class="t-k">if</span> self.op == <span class="t-s">"off_by_one"</span> <span class="t-k">and</span> type(n.value) <span class="t-k">is</span> int <span class="t-k">and</span> self._hit():
+            self.done = <span class="t-s">f"</span><span class="t-s">changed </span>{n.value}<span class="t-s"> to </span>{n.value + <span class="t-n">1</span>}<span class="t-s">"</span>; <span class="t-k">return</span> ast.copy_location(ast.Constant(n.value + <span class="t-n">1</span>), n)
+        <span class="t-k">return</span> n
+    <span class="t-k">def</span> visit_BoolOp(self, n):
+        self.generic_visit(n)
+        <span class="t-k">if</span> self.op == <span class="t-s">"bool_swap"</span> <span class="t-k">and</span> self._hit():
+            n.op = ast.Or() <span class="t-k">if</span> isinstance(n.op, ast.And) <span class="t-k">else</span> ast.And(); self.done = <span class="t-s">"swapped and/or"</span>
+        <span class="t-k">return</span> n
+    <span class="t-k">def</span> visit_If(self, n):
+        self.generic_visit(n)
+        <span class="t-k">if</span> self.op == <span class="t-s">"negate_if"</span> <span class="t-k">and</span> self._hit():
+            n.test = ast.UnaryOp(ast.Not(), n.test); self.done = <span class="t-s">"negated a condition"</span>
+        <span class="t-k">return</span> n
+    <span class="t-k">def</span> visit_BinOp(self, n):
+        self.generic_visit(n)
+        <span class="t-k">if</span> self.op == <span class="t-s">"binop_swap"</span> <span class="t-k">and</span> type(n.op) <span class="t-k">in</span> self.SWAP_BIN <span class="t-k">and</span> self._hit():
+            n.op = self.SWAP_BIN[type(n.op)](); self.done = <span class="t-s">"swapped an arithmetic operator"</span>
+        <span class="t-k">return</span> n
+    <span class="t-k">def</span> visit_Return(self, n):
+        self.generic_visit(n)
+        <span class="t-k">if</span> self.op == <span class="t-s">"drop_return"</span> <span class="t-k">and</span> self._hit():
+            self.done = <span class="t-s">"returned None instead"</span>; <span class="t-k">return</span> ast.copy_location(ast.Return(ast.Constant(<span class="t-k">None</span>)), n)
+        <span class="t-k">return</span> n
+
+@dataclass
+<span class="t-k">class</span> Task:
+    id: str
+    family: str
+    depth: int
+    function: str
+    change: str
+    mutated_source: str        <span class="t-c"># the module the agent starts from</span>
+    instruction: str           <span class="t-c"># derived from the failing tests, never from the mutation itself</span>
+    failing_tests: list[str]
+    valid: bool = <span class="t-k">False</span>
+
+<span class="t-k">def</span> mutate(source: str, family: str, rng: random.Random, depth: int = <span class="t-n">1</span>) -&gt; tuple[str, str, str] | <span class="t-k">None</span>:
+    <span class="t-s">"""depth &gt; 1 combines bugs in different functions (SWE-smith's "combine"): harder variants of the same mode."""</span>
+    names, changes = [], []
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(depth):
+        m = _mutate_once(source, family, rng, avoid=names)
+        <span class="t-k">if</span> m <span class="t-k">is</span> <span class="t-k">None</span>:
+            <span class="t-k">return</span> <span class="t-k">None</span>
+        source, fn, change = m; names.append(fn); changes.append(<span class="t-s">f"</span>{fn}<span class="t-s">: </span>{change}<span class="t-s">"</span>)
+    <span class="t-k">return</span> source, <span class="t-s">","</span>.join(names), <span class="t-s">"; "</span>.join(changes)
+
+<span class="t-k">def</span> _mutate_once(source: str, family: str, rng: random.Random, avoid=()) -&gt; tuple[str, str, str] | <span class="t-k">None</span>:
+    tree = ast.parse(source)
+    funcs = [f <span class="t-k">for</span> f <span class="t-k">in</span> tree.body <span class="t-k">if</span> isinstance(f, ast.FunctionDef) <span class="t-k">and</span> f.name <span class="t-k">not</span> <span class="t-k">in</span> avoid]
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(<span class="t-n">20</span>):
+        fn = rng.choice(funcs); op = rng.choice(FAMILIES[family])
+        m = Mutator(op, rng.randrange(<span class="t-n">8</span>))
+        new_fn = m.visit(copy.deepcopy(fn))
+        <span class="t-k">if</span> m.done:
+            new_tree = copy.deepcopy(tree)
+            new_tree.body[tree.body.index(fn)] = new_fn
+            <span class="t-k">return</span> ast.unparse(new_tree), fn.name, m.done
+    <span class="t-k">return</span> <span class="t-k">None</span>
+
+<span class="t-c"># 3 · the verifier: the repo's own tests. A task is valid only if they pass on the oracle and fail on the null.</span>
+<span class="t-k">def</span> run_tests(src_dir: Path, module: str, source: str, tests: str, timeout: float = <span class="t-n">5.0</span>) -&gt; tuple[bool | <span class="t-k">None</span>, list[str]]:
+    <span class="t-s">"""True/False = suite passed/failed; None = it hung (mutants can create infinite loops)."""</span>
+    <span class="t-k">with</span> tempfile.TemporaryDirectory() <span class="t-k">as</span> d:
+        shutil.copy(src_dir / tests, d)
+        Path(d, module).write_text(source)
+        <span class="t-k">try</span>:
+            r = subprocess.run([sys.executable, <span class="t-s">"-m"</span>, <span class="t-s">"unittest"</span>, <span class="t-s">"-v"</span>, tests.removesuffix(<span class="t-s">".py"</span>)],
+                               cwd=d, capture_output=<span class="t-k">True</span>, text=<span class="t-k">True</span>, timeout=timeout)
+        <span class="t-k">except</span> subprocess.TimeoutExpired:
+            <span class="t-k">return</span> <span class="t-k">None</span>, []
+        failed = [l.split(<span class="t-s">" "</span>)[<span class="t-n">0</span>] <span class="t-k">for</span> l <span class="t-k">in</span> r.stderr.splitlines() <span class="t-k">if</span> l.endswith((<span class="t-s">"FAIL"</span>, <span class="t-s">"ERROR"</span>))]
+        <span class="t-k">return</span> r.returncode == <span class="t-n">0</span>, failed
+
+<span class="t-k">def</span> synthesize(src_dir: Path, module: str, tests: str, families: list[str], seed: int = <span class="t-n">0</span>,
+               p_combine: float = <span class="t-n">0.4</span>) -&gt; list[Task]:
+    rng, original, out = random.Random(seed), (src_dir / module).read_text(), []
+    oracle_ok, _ = run_tests(src_dir, module, original, tests)
+    <span class="t-k">assert</span> oracle_ok, <span class="t-s">"the oracle (original code) must pass its own tests"</span>
+    seen = set()
+    <span class="t-k">for</span> i, fam <span class="t-k">in</span> enumerate(families):
+        depth = <span class="t-n">2</span> <span class="t-k">if</span> rng.random() &lt; p_combine <span class="t-k">else</span> <span class="t-n">1</span>
+        m = mutate(original, fam, rng, depth)
+        <span class="t-k">if</span> m <span class="t-k">is</span> <span class="t-k">None</span> <span class="t-k">or</span> m[<span class="t-n">0</span>] <span class="t-k">in</span> seen:
+            <span class="t-k">continue</span>
+        seen.add(m[<span class="t-n">0</span>]); mutated, fn, change = m
+        null_ok, failed = run_tests(src_dir, module, mutated, tests)      <span class="t-c"># null solution = do nothing</span>
+        t = Task(<span class="t-s">f"</span>{module[:-<span class="t-n">3</span>]}<span class="t-s">-</span>{i:<span class="t-s">03d</span>}<span class="t-s">"</span>, fam, depth, fn, change, mutated,
+                 <span class="t-s">f"</span><span class="t-s">These tests fail: </span>{<span class="t-s">', '</span>.join(failed) <span class="t-k">or</span> <span class="t-s">'none'</span>}<span class="t-s">. Fix the code so the full suite passes.</span><span class="t-s">"</span>, failed)
+        t.valid = oracle_ok <span class="t-k">and</span> null_ok <span class="t-k">is</span> <span class="t-k">False</span> <span class="t-k">and</span> bool(failed)          <span class="t-c"># passes on oracle, fails cleanly on null</span>
+        out.append(t)
+    <span class="t-k">return</span> out
+
+<span class="t-c"># 4 · difficulty: keep tasks the current policy sometimes solves (GenEnv's alpha-curriculum reward)</span>
+<span class="t-k">def</span> alpha_reward(pass_rate: float, alpha: float = <span class="t-n">0.5</span>, beta: float = <span class="t-n">8.0</span>) -&gt; float:
+    <span class="t-k">return</span> math.exp(-beta * (pass_rate - alpha) ** <span class="t-n">2</span>)
+
+<span class="t-c"># 5 · step-wise rewards that cannot change the optimal policy: potential-based shaping</span>
+MILESTONES = {<span class="t-s">"reproduced_failure"</span>: <span class="t-n">0.1</span>, <span class="t-s">"opened_target_file"</span>: <span class="t-n">0.2</span>, <span class="t-s">"edited_target_function"</span>: <span class="t-n">0.3</span>}
+
+<span class="t-k">def</span> shaped_rewards(events: list[str], final_reward: float, gamma: float = <span class="t-n">1.0</span>) -&gt; list[float]:
+    <span class="t-s">"""r'_t = r_t + gamma*phi(s_t+1) - phi(s_t), where phi = milestones reached so far. Intermediate credit,
+    but the shaped return differs from the true return only by phi(end) - phi(start), the same for every
+    trajectory that reaches the same end state, so no milestone can be farmed."""</span>
+    phi, reached, out = [<span class="t-n">0.0</span>], set(), []
+    <span class="t-k">for</span> e <span class="t-k">in</span> events:
+        <span class="t-k">if</span> e <span class="t-k">in</span> MILESTONES: reached.add(e)
+        phi.append(sum(MILESTONES[m] <span class="t-k">for</span> m <span class="t-k">in</span> reached))
+    <span class="t-k">for</span> t <span class="t-k">in</span> range(len(events)):
+        r = final_reward <span class="t-k">if</span> t == len(events) - <span class="t-n">1</span> <span class="t-k">else</span> <span class="t-n">0.0</span>
+        out.append(r + gamma * phi[t + <span class="t-n">1</span>] - phi[t])
+    <span class="t-k">if</span> events:
+        out[-<span class="t-n">1</span>] -= gamma * phi[-<span class="t-n">1</span>]          <span class="t-c"># terminal potential is defined as 0: milestones alone earn nothing</span>
+    <span class="t-k">return</span> out</code></pre>
+  <p>Design points: task instructions come from <em>failing test names</em>, never from the mutation, so the task doesn't leak its answer. A task is valid only if the suite passes on the oracle, fails on the null, and fails <em>cleanly</em> rather than hanging. Combined bugs give a difficulty gradient within a failure mode. The shaper's terminal step returns all milestone potential, so milestones guide but never pay on their own.</p>
+  <h3>What happened when we ran it</h3>
+  <p>On 2026-10-16 we fed it 300 synthetic failure records (about half boundary errors, plus logic, arithmetic, and missing-case modes) and a small 10-function Python library with its unit tests:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Measure</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Tasks synthesized</td><td>200 (77 single-bug, 123 combined)</td></tr>
+      <tr><td><b>Working verifiers</b> (pass on oracle, fail cleanly on null)</td><td><b>185 / 200 (92.5%)</b></td></tr>
+      <tr><td>By mode: boundary · logic · arithmetic · missing case</td><td>94/100 · 27/27 · 28/36 · 36/37</td></tr>
+      <tr><td>Planned mix vs failure mix</td><td>Boundary 47% of plan vs about 54% of failures (30% exploration floor)</td></tr>
+      <tr><td>Shaped return: solved / milestones then quit</td><td>1.0 / 0.0, equal to the true returns</td></tr>
+    </tbody>
+  </table></div>
+  <p>The first version of the lab crashed on its first full run: a mutation turned a loop's increment into a decrement, and the test suite hung. Hence the timeout and the "fails cleanly" rule. The 15 invalid tasks are mostly <em>surviving mutants</em>, changes the tests don't detect. That's useful twice over: those tasks can't train anything, and they point at gaps in your test suite (this is mutation testing). Arithmetic mutations survived most often, which is where the library's tests are weakest.</p>
+  <div class="note warn"><span class="h">From toy to your traces</span><p>Real failure modes are messier than four labels. Use the 4.2 classifier plus an LLM pass to name clusters, then map each cluster to synthesis strategies: mutations for logic errors, environment perturbations for setup failures, distractor files for navigation failures. Keep the oracle/null check unchanged. It's what makes a task trustworthy regardless of how it was made.</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 5.4 — tasks you can trust</span>
+    <p><strong>200 synthesized tasks</strong> with <strong>≥80% having verifiers that pass on the oracle solution and fail on a null solution</strong>.</p>
+  </div>
+  <p>Report validity by cluster and by synthesis strategy, the planned versus observed failure mix, how the exploration floor was set, and an empirical difficulty estimate (pass rate over k ≥ 4 attempts of your current policy) for a sample of at least 30 tasks. Show that the held-out set's provenance is disjoint from every synthesized task.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>What two checks make a synthesized task's verifier trustworthy?</summary><div class="a"><p>It passes on the oracle (correct) solution and fails on the null (do-nothing) solution, and it should fail cleanly rather than by hanging.</p></div></details>
+  <details class="q"><summary>Why target tasks with roughly 50% pass rates?</summary><div class="a"><p>Tasks the policy always or never solves give zero group-relative advantage and no learning signal. GenEnv's α-curriculum reward peaks at the target success rate for this reason.</p></div></details>
+  <details class="q"><summary>Why can't an agent farm potential-based milestone rewards?</summary><div class="a"><p>Shaped rewards telescope. A trajectory's shaped return differs from its true return only by Φ(end) − Φ(start), so with zero terminal potential, milestones change when credit arrives but not how much any trajectory earns in total.</p></div></details>
+  <details class="q"><summary>What is distribution collapse in a flywheel, and one guard against it?</summary><div class="a"><p>Training only on current failures narrows the model and degrades skills it already had. Guard with an exploration floor across all modes and general tasks, plus replay evaluation on old skills.</p></div></details>
+  <details class="q"><summary>A failure cluster could be fixed in the harness or in the weights. What's a good default rule?</summary><div class="a"><p>If a deterministic check or harness-maintained state would prevent it, fix it in the harness, which is cheaper, auditable, and immediate. Train on what needs judgment or practice.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Data flywheel</dt><dd>Deploy → traces → failures → tasks → training → deploy, compounding each turn.</dd>
+    <dt>Oracle / null solution</dt><dd>A known-correct solution and a do-nothing solution, used to validate verifiers.</dd>
+    <dt>Surviving mutant</dt><dd>A code change the tests don't detect; an invalid task and a test-suite gap.</dd>
+    <dt>α-curriculum reward</dt><dd>GenEnv's reward for generating tasks near a target success rate.</dd>
+    <dt>Potential-based shaping</dt><dd>Intermediate rewards from potential differences, which preserve the optimal policy.</dd>
+    <dt>Distribution collapse</dt><dd>Narrowing of capability from training only on current failure modes.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>GenEnv, SWE-smith, and SWE-Gym were read from arXiv full text. The curriculum cites "SWE-smith / SWE-gym task-synthesis pipelines" without links. The arXiv IDs above are ours. The Terminal-Bench milestone-reward claim is not supported by the Terminal-Bench paper (§07). "Behavior-tree task expansion" is the curriculum's concept, and we found no single canonical paper for it. Potential-based shaping is Ng, Harada and Russell (ICML 1999). The lab was run on 2026-10-16 on a toy library as reported.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-3-black-box-trajectory-capture.html"><span>← Previous</span>5.3 Black-box trajectory capture</a>
+  <a class="next" href="5-5-continual-learning-benchmarks.html"><span>Next →</span>5.5 Continual learning &amp; benchmarks</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 5.4 · Part V · Harnesses That Train Models.</p></footer>
+</main>
+</div>
+</body>
+</html>

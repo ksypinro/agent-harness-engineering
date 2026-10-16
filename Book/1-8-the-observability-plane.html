@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.8 The Observability Plane — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 1.8: the trace as the substrate for everything after Part I — event schemas, content-addressed tool I/O, redaction, deterministic replay, telemetry and derived metrics, AHE's three observabilities, OpenTelemetry GenAI conventions, SEAGym's record set — and Checkpoint A.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 1.8</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The hinge of the course</span><i class="lv dot1"></i></a>
+    <a href="#trace"><span class="n">02</span><span>What a trace is</span><i class="lv dot1"></i></a>
+    <a href="#events"><span class="n">03</span><span>The event schema</span><i class="lv dot2"></i></a>
+    <a href="#io"><span class="n">04</span><span>Tool I/O, blobs, redaction</span><i class="lv dot2"></i></a>
+    <a href="#replay"><span class="n">05</span><span>Replay</span><i class="lv dot2"></i></a>
+    <a href="#metrics"><span class="n">06</span><span>Telemetry &amp; derived metrics</span><i class="lv dot3"></i></a>
+    <a href="#three"><span class="n">07</span><span>The three observabilities</span><i class="lv dot3"></i></a>
+    <a href="#scale"><span class="n">08</span><span>Traces at scale</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Traces as research objects</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Paper deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 1.8: core/trace.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#checkpoint"><span class="n">13</span><span>Checkpoint A</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="1-7-the-policy-engine.html"><b>← Previous</b>1.7 The policy engine</a>
+    <a href="2-1-hooks.html"><b>Next →</b>2.1 Hooks</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part I — The Core Runtime / Phase 4</div>
+  <span class="badge">Chapter 1.8 · Weeks 8–9 · Checkpoint A</span>
+  <h1>The observability plane</h1>
+  <p class="standfirst">This chapter is the hinge of the whole curriculum. Everything after Part I (evaluations, harness evolution, training models) consumes not your agent but your <em>traces</em>. Build them well and the later parts become possible; build them carelessly and those parts become toys. This chapter designs an append-only event log that is lossless yet small, safe to keep, replayable byte for byte, and rich enough to compute the metrics that actually predict quality.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P4 · weeks 8–9</dd></div>
+    <div><dt>Lab output</dt><dd><code>core/trace.py</code> + <code>hx trace</code> CLI</dd></div>
+    <div><dt>Builds on</dt><dd>All of Part I</dd></div>
+    <div><dt>Reading time</dt><dd>~75 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>The flight recorder, and what goes in it.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Events, blobs, redaction, replay.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Metrics, OpenTelemetry, retention, versions.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Component, experience, and decision observability.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>The hinge of the course <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Every commercial airliner carries a flight data recorder. It does not fly the plane. Its value comes after the flight: investigators replay what happened, find the cause, and change procedures or designs so that it never happens again. Aviation became safe largely because it recorded everything and learned from every failure.</p>
+  <p>Your harness needs the same instrument, and the stakes are higher than debugging. Look at what the rest of this book consumes:</p>
+  <figure>
+  <svg viewBox="0 0 720 220" role="img" aria-label="Traces at the center feed five consumers: debugging and incident analysis in Part I, regression evals and trace-based metrics in Chapter 3.6, the evidence corpus for harness evolution in Part IV, trajectories for reinforcement learning in Part V, and cost and quality dashboards in production.">
+    <defs><marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <rect x="270" y="80" width="180" height="60" rx="30" fill="var(--accent)"/>
+    <text x="360" y="106" text-anchor="middle" font-size="14" font-weight="700" fill="var(--surface)">traces/</text>
+    <text x="360" y="124" text-anchor="middle" font-size="11" fill="var(--surface)">append-only · versioned · replayable</text>
+    <g font-size="12" text-anchor="middle">
+      <rect x="20" y="16" width="190" height="46" rx="8" fill="var(--surface)" stroke="var(--rule-2)"/><text x="115" y="36" font-weight="700" fill="var(--ink)">debugging &amp; incidents</text><text x="115" y="52" font-size="10.5" fill="var(--ink-3)">Part I</text>
+      <rect x="20" y="158" width="190" height="46" rx="8" fill="var(--surface)" stroke="var(--rule-2)"/><text x="115" y="178" font-weight="700" fill="var(--ink)">regression evals &amp; probes</text><text x="115" y="194" font-size="10.5" fill="var(--ink-3)">Ch. 3.6</text>
+      <rect x="510" y="16" width="190" height="46" rx="8" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="605" y="36" font-weight="700" fill="var(--violet)">evidence for evolution</text><text x="605" y="52" font-size="10.5" fill="var(--violet)">Part IV</text>
+      <rect x="510" y="158" width="190" height="46" rx="8" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="605" y="178" font-weight="700" fill="var(--violet)">trajectories for RL</text><text x="605" y="194" font-size="10.5" fill="var(--violet)">Part V</text>
+      <rect x="265" y="170" width="190" height="40" rx="8" fill="var(--surface)" stroke="var(--rule-2)"/><text x="360" y="194" font-weight="700" fill="var(--ink)">cost &amp; quality dashboards</text>
+    </g>
+    <g stroke="var(--ink-3)" stroke-width="1.4"><line x1="272" y1="96" x2="212" y2="52" marker-end="url(#ta)"/><line x1="272" y1="124" x2="212" y2="168" marker-end="url(#ta)"/><line x1="448" y1="96" x2="508" y2="52" marker-end="url(#ta)"/><line x1="448" y1="124" x2="508" y2="168" marker-end="url(#ta)"/><line x1="360" y1="142" x2="360" y2="166" marker-end="url(#ta)"/></g>
+  </svg>
+  <figcaption><b>Figure 1.</b> Everything after Part I is a consumer of the observability plane. The course's first law, <em>everything is a trace</em>, follows directly: if a decision isn't in <code>traces/</code>, it didn't happen and can't be improved.</figcaption>
+  </figure>
+  <p>The curriculum's warning deserves to be quoted: <strong>under-build here and everything after Phase 10 becomes a toy.</strong> An evolution loop with no evidence corpus cannot tell why the agent failed. An RL pipeline whose trajectories are not token-faithful trains on noise. An eval suite that can only count pass/fail cannot tell you <em>which component</em> regressed. All three problems are trace-design problems, and they are cheap to solve now and very expensive to retrofit later.</p>
+</section>
+
+<section id="trace" class="measure">
+  <h2><span class="hn">02</span>What a trace is <span class="lvl l1">Foundations</span></h2>
+  <p>A trace is a <strong>structured, append-only event log</strong>: one record per thing that happened, in order, never edited after it is written. The simplest durable format is <strong>JSON Lines</strong>, one JSON object per line in a file per session. It is easy to append, easy to stream, robust to crashes (you lose at most the last partial line), and readable with standard tools.</p>
+<pre class="solo"><code>{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">0</span>,<span class="t-s">"type"</span>:<span class="t-s">"SessionStart"</span>,<span class="t-s">"session"</span>:<span class="t-s">"s_8f2"</span>,<span class="t-s">"model"</span>:<span class="t-s">"claude-sonnet-5-5"</span>,<span class="t-s">"harness_rev"</span>:<span class="t-s">"a41c9e0"</span>,<span class="t-s">"task"</span>:{<span class="t-s">"$blob"</span>:<span class="t-s">"sha256:3e1…"</span>}}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">1</span>,<span class="t-s">"type"</span>:<span class="t-s">"ContextAssembled"</span>,<span class="t-s">"step"</span>:<span class="t-n">1</span>,<span class="t-s">"prefix_hash"</span>:<span class="t-s">"9b0d…"</span>,<span class="t-s">"tokens_est"</span>:<span class="t-n">32104</span>}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">2</span>,<span class="t-s">"type"</span>:<span class="t-s">"ModelRequest"</span>,<span class="t-s">"step"</span>:<span class="t-n">1</span>,<span class="t-s">"route"</span>:<span class="t-s">"main_loop"</span>,<span class="t-s">"request_hash"</span>:<span class="t-s">"c77a…"</span>}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">3</span>,<span class="t-s">"type"</span>:<span class="t-s">"ModelResponse"</span>,<span class="t-s">"step"</span>:<span class="t-n">1</span>,<span class="t-s">"stop_reason"</span>:<span class="t-s">"tool_use"</span>,<span class="t-s">"usage"</span>:{<span class="t-s">"in"</span>:<span class="t-n">2</span>,<span class="t-s">"cache_w"</span>:<span class="t-n">10289</span>,<span class="t-s">"cache_r"</span>:<span class="t-n">22042</span>,<span class="t-s">"out"</span>:<span class="t-n">235</span>},<span class="t-s">"content"</span>:{<span class="t-s">"$blob"</span>:<span class="t-s">"sha256:51d…"</span>},<span class="t-s">"ttft_ms"</span>:<span class="t-n">812</span>}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">4</span>,<span class="t-s">"type"</span>:<span class="t-s">"PolicyDecision"</span>,<span class="t-s">"call_id"</span>:<span class="t-s">"toolu_01A"</span>,<span class="t-s">"decision"</span>:<span class="t-s">"allow"</span>,<span class="t-s">"rule"</span>:<span class="t-s">"allow-readonly"</span>}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">5</span>,<span class="t-s">"type"</span>:<span class="t-s">"ToolCallStart"</span>,<span class="t-s">"call_id"</span>:<span class="t-s">"toolu_01A"</span>,<span class="t-s">"tool"</span>:<span class="t-s">"read_file"</span>,<span class="t-s">"args"</span>:{<span class="t-s">"path"</span>:<span class="t-s">"src/parser.py"</span>}}
+{<span class="t-s">"v"</span>:<span class="t-s">"hx.trace/1"</span>,<span class="t-s">"seq"</span>:<span class="t-n">6</span>,<span class="t-s">"type"</span>:<span class="t-s">"ToolCallEnd"</span>,<span class="t-s">"call_id"</span>:<span class="t-s">"toolu_01A"</span>,<span class="t-s">"status"</span>:<span class="t-s">"ok"</span>,<span class="t-s">"ms"</span>:<span class="t-n">4</span>,<span class="t-s">"result"</span>:{<span class="t-s">"$blob"</span>:<span class="t-s">"sha256:0aa…"</span>,<span class="t-s">"len"</span>:<span class="t-n">18213</span>},<span class="t-s">"truncated"</span>:<span class="t-k">false</span>,<span class="t-s">"changed"</span>:<span class="t-k">false</span>}</code></pre>
+  <p>Three properties make this a trace rather than a log. Every line carries a <strong>schema version</strong> (<code>v</code>) and a <strong>sequence number</strong> (<code>seq</code>). Events reference each other by <strong>IDs</strong> (<code>step</code>, <code>call_id</code>), so a call's start, policy decision, and end can be joined. And bulky content is not inlined. It lives in a <strong>content-addressed blob store</strong> and is referenced by hash, so the log stays small while staying lossless (Section 04).</p>
+</section>
+
+<section id="events" class="measure">
+  <h2><span class="hn">03</span>The minimum event schema <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum names the minimum set. Each event exists because some later consumer needs it:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Event</th><th>Key fields</th><th>Who needs it</th></tr></thead>
+    <tbody>
+      <tr><td><code>SessionStart</code></td><td>model, harness revision, config hashes, task, environment snapshot</td><td>Everyone: what version produced this trace</td></tr>
+      <tr><td><code>ContextAssembled</code></td><td>step, <strong>exact rendered prefix hash</strong>, estimated tokens, memory sources</td><td>Cache diagnosis (1.2), assembler regressions (1.3)</td></tr>
+      <tr><td><code>ModelRequest</code></td><td>route, model, request hash, cache breakpoints</td><td>Replay matching, routing analysis</td></tr>
+      <tr><td><code>ModelResponse</code></td><td>content (blob), stop reason, usage incl. cache read/write, TTFT, attempts</td><td>Cost, cache hit rate, replay, RL (5.3)</td></tr>
+      <tr><td><code>PolicyDecision</code></td><td>call ID, outcome, matched rule, reason, provenance flags</td><td>Security audit, false-ask rate (1.7)</td></tr>
+      <tr><td><code>ToolCallStart</code></td><td>call ID, tool, arguments (canonical JSON)</td><td>Replay identity, attribution</td></tr>
+      <tr><td><code>ToolCallEnd</code></td><td>status, duration, result (blob), <strong>truncation flags</strong>, changed flag, error class</td><td>Error-recovery rate (1.5), no-progress (1.1)</td></tr>
+      <tr><td><code>CompactionEvent</code></td><td>strategy, before/after tokens, dropped-content digest</td><td>Post-compaction regression (1.4)</td></tr>
+      <tr><td><code>HookFired</code></td><td>hook point, script, decision, duration, output</td><td>Hook debugging, Stop-loop analysis (2.1)</td></tr>
+      <tr><td><code>SubagentSpawn</code> / <code>Return</code></td><td>child session ID, role, model, budget, returned summary</td><td>Cost attribution per subagent (2.4)</td></tr>
+      <tr><td><code>SessionEnd</code></td><td>stop reason, outcome (verified, if known), totals</td><td>Every metric's denominator</td></tr>
+    </tbody>
+  </table></div>
+  <p>Notice two subtle fields. <code>ContextAssembled.prefix_hash</code> is a hash of the exact bytes up to the cache breakpoint. When cache hit rate drops, you can find the first step where the hash changed and diff the two assembled contexts, a five-minute diagnosis instead of a day. <code>ToolCallEnd.truncated</code> records whether the model saw a partial result. Without it, you cannot distinguish "the model ignored the error" from "the error was cut off."</p>
+  <figure>
+  <svg viewBox="0 0 720 200" role="img" aria-label="Timeline of trace events for one step. ContextAssembled, then ModelRequest, then a long ModelResponse bar, then PolicyDecision events for two calls, then two ToolCall bars running in parallel, then HookFired, then the next ContextAssembled. Each tool call is joined to its policy decision by a call ID.">
+    <g font-size="11" font-family="ui-monospace,Menlo,monospace">
+      <line x1="20" y1="180" x2="700" y2="180" stroke="var(--rule-2)"/>
+      <text x="20" y="196" fill="var(--ink-3)">t →</text>
+      <rect x="20" y="20" width="70" height="20" rx="3" fill="var(--teal)"/><text x="25" y="34" fill="var(--surface)">Context</text>
+      <rect x="95" y="20" width="45" height="20" rx="3" fill="var(--ink-3)"/><text x="98" y="34" fill="var(--surface)">Req</text>
+      <rect x="140" y="46" width="230" height="20" rx="3" fill="var(--accent)"/><text x="148" y="60" fill="var(--surface)">ModelResponse (stream) · ttft·usage</text>
+      <rect x="374" y="72" width="40" height="20" rx="3" fill="var(--warn)"/><text x="377" y="86" fill="var(--surface)">Pol</text>
+      <rect x="374" y="96" width="40" height="20" rx="3" fill="var(--warn)"/><text x="377" y="110" fill="var(--surface)">Pol</text>
+      <rect x="418" y="72" width="80" height="20" rx="3" fill="var(--violet)"/><text x="423" y="86" fill="var(--surface)">read_file</text>
+      <rect x="418" y="96" width="150" height="20" rx="3" fill="var(--violet)"/><text x="423" y="110" fill="var(--surface)">grep</text>
+      <rect x="572" y="122" width="60" height="20" rx="3" fill="var(--pass)"/><text x="577" y="136" fill="var(--surface)">Hook</text>
+      <rect x="636" y="20" width="64" height="20" rx="3" fill="var(--teal)"/><text x="640" y="34" fill="var(--surface)">Context</text>
+    </g>
+    <g font-size="10.5" fill="var(--ink-2)"><text x="418" y="156">call_id joins Policy → Start → End</text><text x="140" y="156">one step = one model call + its tools</text></g>
+  </svg>
+  <figcaption><b>Figure 2.</b> One step of a session as trace events. The two tool calls ran in parallel (Chapter 1.1's read batch). IDs let any consumer reassemble causality: which response requested which call, which rule allowed it, what came back, and which hook fired after.</figcaption>
+  </figure>
+</section>
+
+<section id="io" class="measure">
+  <h2><span class="hn">04</span>Tool I/O capture, blobs, and redaction <span class="lvl l2">Working knowledge</span></h2>
+  <h3>Lossless but small: content-addressed storage</h3>
+  <p>Capture <strong>full</strong> tool inputs and outputs, untruncated, even when the model saw a truncated version, because Part IV's evidence distiller and Part V's trajectory reconstruction need the originals. Doing that inline would make traces enormous. Instead, store any payload above a few kilobytes in a <strong>content-addressed blob store</strong>: the file's name is the SHA-256 of its bytes. Identical payloads (the same file read 12 times, the same system prompt in 10,000 sessions) are stored once. Integrity is free, because a blob whose hash doesn't match its name is corrupt. The trace line holds only <code>{"$blob": "sha256:…", "len": …}</code>.</p>
+  <h3>Redaction at write time</h3>
+  <p>Traces will contain secrets: an API key in a config file the agent read, a token in an environment dump, a password in a test fixture. Redact <strong>when writing</strong>, not when reading. A trace that was ever written with a secret in it must be treated as a secret, and traces get copied, shared, and uploaded. Practical rules:</p>
+  <ul>
+    <li>Pattern-match known credential formats (cloud keys, Git tokens, private-key blocks, bearer tokens) and the values of variables in files like <code>.env</code>.</li>
+    <li>Replace with a typed placeholder that preserves <em>equality</em> without revealing the value, such as <code>[REDACTED:aws_key:hmac=3f2a…]</code>. Use a keyed hash (HMAC with a per-installation secret), not a plain hash: short secrets can be brute-forced from an unkeyed SHA-256.</li>
+    <li>Redact before hashing for the blob store, or redacted and unredacted copies of the same content will both exist.</li>
+    <li>Log that a redaction happened (count and type), so analyses know content was altered.</li>
+  </ul>
+</section>
+
+<section id="replay" class="measure">
+  <h2><span class="hn">05</span>Replay: re-running the past <span class="lvl l2">Working knowledge</span></h2>
+  <p><strong>Replay</strong> means re-executing a session from its trace with the model client stubbed: instead of calling the API, the stub returns the recorded responses in order. If the harness is deterministic given the model's outputs, which Chapter 0.1's LTS view required, replay reproduces the session exactly. Replay is how you:</p>
+  <ol>
+    <li><strong>Debug</strong>: step through a failed session locally, add logging, set breakpoints, at zero API cost.</li>
+    <li><strong>Run regression evals</strong> (3.6): after a harness change, replay recorded sessions and detect where behavior <em>diverges</em>. A new truncation rule changes a tool result, the stub's next recorded response no longer matches the new request, and you have found exactly the step where your change mattered.</li>
+    <li><strong>Generate the evidence corpus</strong> (4.2): rehydrate and re-analyze old sessions under new analysis tools.</li>
+    <li><strong>Reconstruct trajectories for RL</strong> (5.3): token-faithful sequences of what the model saw and produced.</li>
+  </ol>
+  <h3>Two replay modes</h3>
+  <div class="compare">
+    <div><h4>Record mode (hermetic)</h4><p>Serve recorded model responses <em>and</em> recorded tool results. Fully deterministic, needs no environment, fast. Tests the loop, assembler, policy, and hooks. Cannot test tool changes.</p></div>
+    <div><h4>Live-tools mode</h4><p>Serve recorded model responses, but re-execute tools in a fresh sandbox restored to the session's starting state (1.6). Tests tool and environment changes. Diverges if the environment isn't identical: clocks, network, randomness.</p></div>
+  </div>
+  <h3>Design for replay from day one</h3>
+  <p>Retrofitting replay is very expensive because nondeterminism hides everywhere. Sources to eliminate or record:</p>
+  <ul>
+    <li><strong>The clock.</strong> The assembler must not read it (1.3). Tools that need time take it from an injected clock that replay controls.</li>
+    <li><strong>Randomness.</strong> Seed every random generator from the session ID and record the seed.</li>
+    <li><strong>Ordering of parallel results.</strong> Append results in <em>emitted</em> order, never completion order (1.1).</li>
+    <li><strong>The environment.</strong> Snapshot the starting state (git commit + image digest) in <code>SessionStart</code>.</li>
+    <li><strong>Unrecorded inputs</strong>: user messages typed mid-turn (1.1's queue), hook outputs, MCP server responses. Everything that enters context must be an event.</li>
+  </ul>
+  <div class="note key"><span class="h">The test that proves you got it right</span><p>Replay a long session in record mode and assert that every <code>ToolCallStart</code> in the replay is <strong>byte-identical</strong>, in canonical JSON, to the original. Any difference means the harness's behavior depends on something the trace didn't capture. That is the gate for this chapter.</p></div>
+</section>
+
+<section id="metrics" class="measure">
+  <h2><span class="hn">06</span>Telemetry and the metrics that predict quality <span class="lvl l3">Production depth</span></h2>
+  <p><strong>Telemetry</strong> means tokens, cost, latency, and cache hit rate, attributed at four levels: per turn, per tool, per subagent, and per session. Every number should be computable from the trace alone. If you need another data source, the trace is incomplete.</p>
+  <p>Raw telemetry tells you what things cost. <strong>Derived metrics</strong> tell you whether the harness is any good, and the curriculum names the ones that actually predict quality:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Definition (computed from traces)</th><th>Diagnoses</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tool-error rate</b></td><td>ToolCallEnds with an error status ÷ all tool calls</td><td>Interface friction (1.5)</td></tr>
+      <tr><td><b>Error-recovery rate</b></td><td>Errors followed by goal progress within 2 steps ÷ errors</td><td>Error-message quality (1.5)</td></tr>
+      <tr><td><b>Post-compaction regression rate</b></td><td>On-track tasks that fail after a CompactionEvent ÷ tasks compacted</td><td>Compaction quality (1.4)</td></tr>
+      <tr><td><b>Turns-to-completion</b></td><td>Distribution of steps per <em>verified</em> success</td><td>Efficiency; flags thrash</td></tr>
+      <tr><td><b>Redundant-read ratio</b></td><td>Reads of a file with no write to it since the last read ÷ all reads</td><td>Forgetting, eviction, compaction damage</td></tr>
+      <tr><td><b>Policy-ask frequency</b></td><td>Ask decisions per session (and the false-ask subset)</td><td>Approval fatigue (1.7)</td></tr>
+      <tr><td><b>Cache hit rate</b></td><td>cache_read ÷ total input tokens</td><td>Prefix stability (1.2)</td></tr>
+      <tr><td><b>Context tax per tool</b></td><td>Tokens a tool's results cost across all later calls</td><td>Which tool is expensive (1.2)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two research proposals from Chapter 0.1 fit here and are worth computing from day one. From <em>Stop Comparing</em>: <strong>Recovery Rate RR(k)</strong>, the probability of returning from an anomaly to a task-advancing state within k steps, reported as a curve for k ∈ {1, 3, 5, 10}; and <strong>Control Lag</strong>, the steps between a detected anomaly and a corrective signal reaching the model. From the Effective Feedback Compute paper: count feedback that is <em>informative, valid, non-redundant, and retained</em>. Your redundant-read ratio is a crude inverse of the "non-redundant" part.</p>
+</section>
+
+<section id="three" class="measure">
+  <h2><span class="hn">07</span>The three observabilities <span class="lvl l3">Production depth</span></h2>
+  <p>AHE (Agentic Harness Engineering, Chapter 4.2) names three kinds of observability that an automatically evolving harness needs. Adopt the vocabulary now, because each one constrains a decision you make in Part I:</p>
+  <div class="cards">
+    <div class="card"><div class="k">1 · Component observability</div><p>Every editable harness component has a <strong>file-level representation</strong>, so the space of possible changes is explicit and every change is revertible. <em>Part I implication</em>: prompts, tool descriptions, policies, and routes live in files (1.3, 1.5, 1.7, 1.2), and <code>SessionStart</code> records their hashes, so every trace says exactly which components produced it.</p></div>
+    <div class="card"><div class="k">2 · Experience observability</div><p>Raw trajectories, millions of tokens, are <strong>distilled into a layered, drill-down evidence corpus</strong> a model can actually read: overviews first, details on demand, raw traces at the bottom. <em>Part I implication</em>: traces must be joinable, queryable, and lossless (blobs), with stable IDs to drill into.</p></div>
+    <div class="card"><div class="k">3 · Decision observability</div><p>Every change to the harness carries a <strong>self-declared, falsifiable prediction</strong> (which failures it fixes, which tasks it might break), checked against the next round's outcomes. <em>Part I implication</em>: harness revisions and per-task outcomes must be in the trace, so a prediction made at revision N can be scored with data from revision N+1.</p></div>
+  </div>
+  <p>Read the Part I implications again: none of them is expensive <em>now</em>. A config-hash field, blob references, and a harness-revision field are a few lines of code. Adding them after you have six months of traces is impossible, because the old traces will never have them.</p>
+</section>
+
+<section id="scale" class="measure">
+  <h2><span class="hn">08</span>Traces at scale <span class="lvl l3">Production depth</span></h2>
+  <ul>
+    <li><strong>Version the schema from event one.</strong> You <em>will</em> change it, and Part IV needs to read traces recorded months earlier. Every event carries <code>v</code>; readers dispatch on it; migrations are explicit functions from version N to N+1; old traces are never rewritten in place.</li>
+    <li><strong>Sampling policy.</strong> At production volume you may not keep every token of every session. Keep 100% of events and metadata, and sample <em>content blobs</em> by policy: always keep failures, policy denials, compactions, and anything flagged by a user; sample routine successes. Never sample in a way that biases later evaluation without recording the sampling rule.</li>
+    <li><strong>PII and retention.</strong> Traces contain user code, prompts, and sometimes personal data. Define retention per content class, honor deletion requests by deleting blobs, which is easy with content addressing, and keep redaction rules under review.</li>
+    <li><strong>Standards.</strong> Map your events onto the <strong>OpenTelemetry semantic conventions for generative AI</strong> so existing tracing backends and dashboards work. They define span operations (<code>chat</code>, <code>execute_tool</code>, <code>invoke_agent</code>, <code>create_agent</code>, and more), attributes (<code>gen_ai.operation.name</code>, <code>gen_ai.request.model</code>, <code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.cache_read.input_tokens</code>, <code>gen_ai.tool.call.id</code>, <code>gen_ai.conversation.id</code>), and metrics (<code>gen_ai.client.operation.duration</code>, token usage). Message contents are opt-in because they are sensitive. The conventions are still marked <em>development</em>, so expect churn. Keep your own JSONL as the source of truth and export to OpenTelemetry, rather than the reverse.</li>
+  </ul>
+  <p>Production harnesses follow this split. Claude Code writes full session transcripts as local JSONL (Chapter 0.2 parsed one) and separately exports operational metrics and events through OpenTelemetry for organizational monitoring.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Traces as research objects <span class="lvl l4">Research frontier</span></h2>
+  <p>Three research threads put traces at the center:</p>
+  <ul>
+    <li><strong>The evaluation interface as a first-class component.</strong> The Meng et al. survey found the "V" component (a standardized trajectory schema external evaluators can consume) partial or absent in 14 of 22 systems it rated. Operational logging is common; evaluation-grade traces are rare. That gap is why cross-harness comparisons (Chapter 3.6) are still hard.</li>
+    <li><strong>Trace-native failure diagnosis.</strong> The ETCLOVG survey lists it as an open problem: make traces the primary input for outcome scores, failure attribution, and regression tests. AHE's Agent Debugger is one answer. It lays out traces as a navigable file system (one message per file) and lets an agent explore them with shell tools, producing per-task root-cause reports. Terminal-Bench used LLM-assisted trace analysis to build its failure taxonomy. Traces designed to be read by <em>agents</em>, not only humans, are a new design target.</li>
+    <li><strong>Evolution records.</strong> SEAGym argues that evaluating a self-evolving agent requires saving, at every evaluation point, the snapshot of the harness, the metrics on several held-out views, the trajectory references, the update summaries and diffs, and the <em>cost</em>. Its record set is effectively a trace schema for the evolution loop itself. Chapter 5.5 adopts it.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Paper deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-ahe">
+    <div class="ph">
+      <div class="kind">Primary text for Part IV · read §3 now <span class="verified">verified on arXiv</span></div>
+      <h3>Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses</h3>
+      <div class="by">Jiahang Lin, Shichun Liu, Chengjun Pan, Lizhi Lin, Shihan Dou, Zhiheng Xi, Xuanjing Huang, Hang Yan, et al. · April 2026 · <a href="https://arxiv.org/abs/2604.25850">arXiv:2604.25850</a> · <a href="https://github.com/china-qijizhifeng/agentic-harness-engineering">code</a> · full treatment in Chapter 4.2</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> automatic harness evolution is bottlenecked by <em>observability</em>, not by the evolving agent's capability. Make components files, distill trajectories into layered evidence, and make every edit a falsifiable prediction, and a fixed model's Terminal-Bench 2 pass@1 rises from 69.7% to 77.0% over ten rounds.</div>
+      <h4>§3, the part to read now</h4>
+      <ul>
+        <li><strong>Component observability</strong> is implemented with a harness framework (NexAU) that exposes <strong>seven component types as files</strong> at fixed mount points: system prompt, tool description, tool implementation, middleware, skill, sub-agent configuration, and long-term memory. Each logical edit is one git commit, which gives "file-level diffs and rollback granularity for free." The seed harness is deliberately minimal (one shell tool), so that every added component must earn its place against measured rollouts.</li>
+        <li><strong>Experience observability</strong>: an "Agent Debugger" explores trajectories laid out as files, one message per file, using ordinary shell tools, and writes a root-cause analysis per task plus a benchmark-level overview. The raw and lightly cleaned traces remain available for verification. This is progressive disclosure applied to evidence.</li>
+        <li><strong>Decision observability</strong>: each edit's manifest entry records the failure evidence, the inferred root cause, the targeted fix, and a predicted impact, including <em>both expected fixes and at-risk regressions</em>. The next round intersects predictions with observed task deltas, and edits that didn't deliver are rolled back at file granularity.</li>
+        <li><strong>Controllability</strong>: the evolver may only write inside the harness workspace. The runs directory, tracer, verifier, and model configuration are read-only, and the seed prompt is non-deletable. These are exactly the immutable components from Chapter 0.2's mutability table.</li>
+      </ul>
+      <h4>Why it belongs in the observability chapter</h4>
+      <p>AHE's results, covered in Chapter 4.2, depend entirely on infrastructure this chapter builds: versioned, file-level components; joinable, lossless traces; outcome records per task per revision. Its most sobering finding also comes from trace analysis. The evolver's predictions of which tasks an edit would <em>fix</em> were about five times better than random, but its predictions of which tasks an edit would <em>break</em> were barely better than random ("regression blindness"). You can only measure that if your traces support it.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-seagym">
+    <div class="ph">
+      <div class="kind">Evaluation environment · records for evolution <span class="verified">verified on arXiv</span></div>
+      <h3>SEAGym: An Evaluation Environment for Self-Evolving LLM Agents</h3>
+      <div class="by">Congjie Zheng, Chuanyi Xue, Bin Liang, Jun Yang, Changshui Zhang · June 2026 · <a href="https://arxiv.org/abs/2606.17546">arXiv:2606.17546</a> · full treatment in Chapter 5.5</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> to tell whether a self-evolving agent really improves, record its harness at each evaluation point and measure it on separate views (training batches, frozen update-validation, held-out in-distribution and out-of-distribution tests, replay for forgetting) and on cost, with every metric recomputable from saved records.</div>
+      <h4>What records an evolution environment needs</h4>
+      <p>SEAGym models an agent snapshot as A<sub>t</sub> = (M, H<sub>t</sub>): a fixed base model plus a mutable harness. Its <strong>evaluation views</strong> each answer a different question: <em>update evidence</em> (which trajectories drove the update?), <em>update-validation</em> (does a frozen snapshot improve on tasks never used for updates?), <em>ID transfer</em>, <em>OOD transfer</em>, and <em>replay</em> (is earlier behavior preserved?). Metrics include validation gain relative to the previous and initial snapshots, ID and OOD gains, a <strong>forgetting rate</strong>, FR = max(0, Perf(A<sub>0</sub>, D<sub>R</sub>) − Perf(A<sub>T</sub>, D<sub>R</sub>)), and token, tool-call, and wall-clock cost. It also saves trajectory references, feedback, update summaries, and harness diffs for offline diagnosis, and treats those diagnostics as secondary to verified outcomes.</p>
+      <h4>Why read it now</h4>
+      <p>The curriculum's phrase is "what records an evolution environment needs (train/validation/test/replay/cost)." For Part I, the lesson is that your trace and metric records must support <em>re-computation</em>. Store verified per-task outcomes per harness revision, with costs, so any future analysis can be re-run without re-running agents. SEAGym's own experiments show why: frequent updates can fail to improve held-out performance, and useful intermediate snapshots can later collapse. Only saved records reveal that.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-otel">
+    <div class="ph">
+      <div class="kind">Standard · interoperability <span class="verified">read 2026-10-15</span></div>
+      <h3>OpenTelemetry Semantic Conventions for Generative AI</h3>
+      <div class="by">OpenTelemetry GenAI SIG · <a href="https://github.com/open-telemetry/semantic-conventions-genai">github.com/open-telemetry/semantic-conventions-genai</a> (moved from the main semantic-conventions repo) · status: Development</div>
+    </div>
+    <div class="pb">
+      <p>A vendor-neutral vocabulary for GenAI telemetry, covering spans, metrics, and events, with specific pages for agent spans, MCP, and several providers. Useful mappings for <code>hx</code>: your <code>ModelRequest/Response</code> pair becomes a span with operation <code>chat</code> and attributes such as <code>gen_ai.request.model</code>, <code>gen_ai.response.finish_reasons</code>, <code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.output_tokens</code>, and <code>gen_ai.usage.cache_read.input_tokens</code>. Each tool call becomes an <code>execute_tool</code> span with <code>gen_ai.tool.name</code> and <code>gen_ai.tool.call.id</code>. Subagents become <code>invoke_agent</code> spans, and sessions group under <code>gen_ai.conversation.id</code>. Message contents (<code>gen_ai.input.messages</code>, <code>gen_ai.output.messages</code>, <code>gen_ai.system_instructions</code>, tool arguments and results) are opt-in and flagged as potentially sensitive. The conventions are explicitly in development and changing; recent versions added skills, memory, and workflow operations. Align your names with them so off-the-shelf tracing backends can display your sessions, but don't let a moving standard dictate your replay-grade schema.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 1.8 — <code>core/trace.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build four things: a JSONL append-only writer with schema version, content-addressed blob store, and write-time redaction; a <code>replay(trace) → session</code> function with a stub model client; a CLI with <code>hx trace show|diff|stats &lt;session&gt;</code>; and a metrics extractor for the derived metrics in Section 06.</p>
+
+  <h3>The writer</h3>
+<pre class="solo"><code>SCHEMA = <span class="t-s">"hx.trace/1"</span>
+INLINE_MAX = <span class="t-n">4096</span>                                     <span class="t-c"># bytes; larger payloads go to blobs</span>
+
+<span class="t-k">class</span> TraceWriter:
+    <span class="t-k">def</span> __init__(self, root: Path, session_id: str, redactor: "Redactor"):
+        self.root, self.session, self.redactor, self.seq = root, session_id, redactor, <span class="t-n">0</span>
+        (root / <span class="t-s">"blobs"</span>).mkdir(parents=<span class="t-k">True</span>, exist_ok=<span class="t-k">True</span>)
+        self.f = open(root / <span class="t-s">f"{session_id}.jsonl"</span>, <span class="t-s">"a"</span>, encoding=<span class="t-s">"utf-8"</span>)
+
+    <span class="t-k">def</span> blob(self, data: bytes) -&gt; str:
+        h = hashlib.sha256(data).hexdigest()
+        p = self.root / <span class="t-s">"blobs"</span> / h[:<span class="t-n">2</span>] / h
+        <span class="t-k">if not</span> p.exists():
+            p.parent.mkdir(exist_ok=<span class="t-k">True</span>)
+            tmp = p.with_suffix(<span class="t-s">".tmp"</span>); tmp.write_bytes(data); os.replace(tmp, p)   <span class="t-c"># atomic</span>
+        <span class="t-k">return</span> <span class="t-s">f"sha256:{h}"</span>
+
+    <span class="t-k">def</span> _encode(self, v):
+        <span class="t-k">if</span> isinstance(v, str):
+            v = self.redactor.scrub(v)                                       <span class="t-c"># redact BEFORE hashing/storing</span>
+            b = v.encode()
+            <span class="t-k">return</span> v <span class="t-k">if</span> len(b) &lt;= INLINE_MAX <span class="t-k">else</span> {<span class="t-s">"$blob"</span>: self.blob(b), <span class="t-s">"len"</span>: len(b)}
+        <span class="t-k">if</span> isinstance(v, dict):  <span class="t-k">return</span> {k: self._encode(x) <span class="t-k">for</span> k, x <span class="t-k">in</span> v.items()}
+        <span class="t-k">if</span> isinstance(v, list):  <span class="t-k">return</span> [self._encode(x) <span class="t-k">for</span> x <span class="t-k">in</span> v]
+        <span class="t-k">return</span> v
+
+    <span class="t-k">def</span> emit(self, type_: str, **fields) -&gt; <span class="t-k">None</span>:
+        ev = {<span class="t-s">"v"</span>: SCHEMA, <span class="t-s">"seq"</span>: self.seq, <span class="t-s">"t"</span>: time.time(), <span class="t-s">"session"</span>: self.session,
+              <span class="t-s">"type"</span>: type_, **self._encode(fields)}
+        self.f.write(json.dumps(ev, sort_keys=<span class="t-k">True</span>, ensure_ascii=<span class="t-k">False</span>, separators=(<span class="t-s">","</span>, <span class="t-s">":"</span>)) + <span class="t-s">"\n"</span>)
+        self.f.flush()                                                       <span class="t-c"># a crash loses at most this line</span>
+        self.seq += <span class="t-n">1</span>
+
+<span class="t-k">class</span> Redactor:
+    PATTERNS = {
+        <span class="t-s">"aws_key"</span>:     re.compile(<span class="t-s">r"\bAKIA[0-9A-Z]{16}\b"</span>),
+        <span class="t-s">"github_token"</span>: re.compile(<span class="t-s">r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"</span>),
+        <span class="t-s">"private_key"</span>: re.compile(<span class="t-s">r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----"</span>),
+        <span class="t-s">"bearer"</span>:      re.compile(<span class="t-s">r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"</span>),
+    }
+    <span class="t-k">def</span> __init__(self, hmac_key: bytes, extra_values: list[str] = ()):
+        self.key, self.extra = hmac_key, [x <span class="t-k">for</span> x <span class="t-k">in</span> extra_values <span class="t-k">if</span> len(x) &gt;= <span class="t-n">8</span>]   <span class="t-c"># e.g. values from .env</span>
+    <span class="t-k">def</span> _tag(self, kind: str, secret: str) -&gt; str:
+        <span class="t-k">return</span> <span class="t-s">f"[REDACTED:{kind}:{hmac.new(self.key, secret.encode(), 'sha256').hexdigest()[:10]}]"</span>
+    <span class="t-k">def</span> scrub(self, s: str) -&gt; str:
+        <span class="t-k">for</span> kind, rx <span class="t-k">in</span> self.PATTERNS.items():
+            s = rx.sub(<span class="t-k">lambda</span> m: self._tag(kind, m.group()), s)
+        <span class="t-k">for</span> val <span class="t-k">in</span> self.extra:
+            s = s.replace(val, self._tag(<span class="t-s">"env_value"</span>, val))
+        <span class="t-k">return</span> s</code></pre>
+
+  <h3>Replay with divergence detection</h3>
+<pre class="solo"><code><span class="t-k">class</span> ReplayDivergence(Exception): ...
+
+<span class="t-k">class</span> ReplayModel:
+    <span class="t-s">"""Serves recorded responses in order and fails loudly the moment the harness asks something new."""</span>
+    <span class="t-k">def</span> __init__(self, events: list[dict], blobs: BlobStore):
+        reqs = [e <span class="t-k">for</span> e <span class="t-k">in</span> events <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ModelRequest"</span>]
+        resps = [e <span class="t-k">for</span> e <span class="t-k">in</span> events <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ModelResponse"</span>]
+        self.script = [(q[<span class="t-s">"request_hash"</span>], blobs.load_turn(r)) <span class="t-k">for</span> q, r <span class="t-k">in</span> zip(reqs, resps)]
+        self.i = <span class="t-n">0</span>
+
+    <span class="t-k">async def</span> complete(self, messages: list[dict]) -&gt; ModelTurn:
+        <span class="t-k">if</span> self.i &gt;= len(self.script):
+            <span class="t-k">raise</span> ReplayDivergence(<span class="t-s">f"harness made an extra model call at step {self.i + 1}"</span>)
+        expected, turn = self.script[self.i]
+        got = request_hash(messages)
+        <span class="t-k">if</span> got != expected:
+            <span class="t-k">raise</span> ReplayDivergence(<span class="t-s">f"step {self.i + 1}: request differs (expected {expected[:8]}, got {got[:8]})"</span>)
+        self.i += <span class="t-n">1</span>
+        <span class="t-k">return</span> turn
+
+<span class="t-k">async def</span> replay(trace: Path, make_harness, tools: str = <span class="t-s">"record"</span>) -&gt; Session:
+    events, blobs = load_events(trace), BlobStore(trace.parent / <span class="t-s">"blobs"</span>)
+    start = events[<span class="t-n">0</span>]
+    executor = RecordedTools(events, blobs) <span class="t-k">if</span> tools == <span class="t-s">"record"</span> <span class="t-k">else</span> LiveTools(restore_sandbox(start))
+    new_trace = MemoryTrace()
+    harness = make_harness(model=ReplayModel(events, blobs), execute=executor, trace=new_trace,
+                           config=load_config_by_hash(start[<span class="t-s">"config_hashes"</span>]), clock=FrozenClock(start[<span class="t-s">"t"</span>]))
+    session = <span class="t-k">await</span> harness.run(blobs.load(start[<span class="t-s">"task"</span>]))
+    assert_tool_calls_identical(events, new_trace.events)          <span class="t-c"># canonical JSON, byte for byte</span>
+    <span class="t-k">return</span> session</code></pre>
+  <p>The <code>ReplayDivergence</code> exception is the most useful thing in this file. When you change the harness and replay old traces, the first divergence tells you <em>exactly</em> which step your change affected, with the old and new requests available to diff. That is Chapter 3.6's regression machinery in miniature.</p>
+
+  <h3>The CLI</h3>
+<pre class="solo"><code>$ hx trace show s_8f2           <span class="t-c"># timeline: step, model call, tools, decisions, hooks, tokens, cost</span>
+$ hx trace diff s_8f2 s_91c     <span class="t-c"># align two sessions; print first divergence and an event-level diff</span>
+$ hx trace stats s_8f2          <span class="t-c"># the derived metrics table + per-tool context tax</span>
+$ hx trace stats --all --since 7d --by tool   <span class="t-c"># aggregate across sessions (this becomes your dashboard)</span></code></pre>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 1.8 — the trace is the truth</span>
+    <p><strong>Byte-identical replay</strong> of a 50-turn session, and a <strong>one-page metrics report generated entirely from traces</strong>.</p>
+  </div>
+  <p>The metrics report must include, for the session or a small batch of sessions: cost and tokens, split into cache read, write, and uncached; cache hit rate with every miss attributed (Chapter 1.2's table); tool-error and error-recovery rates; redundant-read ratio; policy-ask count; compaction events with before and after tokens; and the top three tools by context tax. If any number needs data from outside <code>traces/</code>, fix the trace, not the report.</p>
+</section>
+
+<section id="checkpoint" class="measure">
+  <h2><span class="hn">13</span>Checkpoint A — a minimal harness <span class="lvl l3">Production depth</span></h2>
+  <div class="checkpoint">
+    <span class="h">✅ Checkpoint A · end of Part I</span>
+    <h3>Deliverable</h3>
+    <p><code>hx</code> runs a real task end to end with: loop + model client + context assembly + compaction + tools + sandbox + policy gate + full traces.</p>
+    <h3>Acceptance criteria</h3>
+    <ol>
+      <li><strong>Completes 5 of 10 tasks</strong> on a small local benchmark you author, each task a Docker image, an oracle solution, and a verifying test (the Terminal-Bench format from Chapter 1.6). Include the two quality checks: the oracle passes and a no-op agent fails.</li>
+      <li><strong>Cache hit rate above 70%</strong>; every session fully replayable.</li>
+      <li><strong>Zero policy bypasses</strong> on the red-team suite (1.7); <strong>zero sandbox escapes</strong> (1.6).</li>
+      <li><strong>A written design document</strong> justifying every default, with the alternatives you rejected, the "hidden decisions" of Chapter 0.2 made explicit. Include the threat model's "not covered" list (1.6) and the which-layer-caught-which-attack table (1.7).</li>
+    </ol>
+    <h3>Swift track</h3>
+    <p>Implement the same harness in Swift with <code>Foundation.Process</code>, <code>URLSession</code> streaming, and <code>sandbox-exec</code> or App Sandbox scoping. The value is discovering which of your assumptions were Python-specific: process groups and signals, async cancellation, how subprocess pipes behave, what the OS sandbox can and cannot express.</p>
+  </div>
+  <p>Treat the design document as the most important deliverable. Part II will extend this harness, and Part IV will let an automated agent modify it. Both depend on knowing which decisions were deliberate and which were accidents.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why redact at write time instead of at read time?</summary><div class="a"><p>Once a secret is written, every copy, backup, upload, and share of the trace carries it, and read-time redaction depends on every reader remembering to apply it. Write-time redaction makes the stored artifact safe by construction. Use keyed hashes so equality is preserved without exposing values.</p></div></details>
+  <details class="q"><summary>Your replay diverges at step 17 after you changed the truncation limit. Is that a bug?</summary><div class="a"><p>No, it is the feature. The truncation change altered a tool result, so the request at step 17 differs from the recorded one, and the replay stopped at exactly the step your change affected. Diff the two requests to see the effect. Re-recording the session with a live model then shows whether the change helped.</p></div></details>
+  <details class="q"><summary>Why store the hash of the rendered prefix in <code>ContextAssembled</code>?</summary><div class="a"><p>When cache hit rate drops, you can find the first step whose prefix hash changed and diff the two assembled contexts, pinpointing the volatile value or reordered tool that broke caching. Without it you would have to reconstruct contexts from scratch.</p></div></details>
+  <details class="q"><summary>Which of AHE's three observabilities does each of these Part I choices serve: (a) prompts as files with hashes in SessionStart; (b) blobs for full tool outputs; (c) per-task verified outcomes per harness revision?</summary><div class="a"><p>(a) Component observability. (b) Experience observability: lossless evidence to distill and drill into. (c) Decision observability: predictions made at revision N can be scored against outcomes at N+1.</p></div></details>
+  <details class="q"><summary>Name three sources of nondeterminism that break replay, and how to neutralize each.</summary><div class="a"><p>The clock, via an injected clock recorded at session start. Randomness, via seeds derived from the session ID and recorded. Parallel completion order, via appending results in emitted order. Others: environment state, which you snapshot (image digest plus git commit), and unrecorded inputs such as queued user messages and hook outputs, which must become events.</p></div></details>
+  <details class="q"><summary>Why is "error rate" in the trace less useful than "error-recovery rate"?</summary><div class="a"><p>Error rate can rise when tools get stricter, which is good, and fall when tools silently accept bad input, which is bad. Recovery rate measures what matters: whether the harness turns errors into progress. It is also what better error messages move (Chapter 1.5).</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Trace</dt><dd>A structured, append-only, versioned event log of a session.</dd>
+    <dt>JSONL</dt><dd>JSON Lines: one JSON object per line; append-friendly and crash-tolerant.</dd>
+    <dt>Content-addressed storage</dt><dd>Storing data under the hash of its contents; deduplicating and self-verifying.</dd>
+    <dt>Replay</dt><dd>Re-executing a session from its trace with the model (and optionally tools) stubbed.</dd>
+    <dt>Divergence</dt><dd>The first point where a replayed session's behavior differs from the recording.</dd>
+    <dt>Derived metric</dt><dd>A quality indicator computed from traces (e.g. error-recovery rate).</dd>
+    <dt>Component / experience / decision observability</dt><dd>AHE's three pillars: editable components as files; distilled, drillable evidence; falsifiable edit predictions.</dd>
+    <dt>Forgetting rate</dt><dd>SEAGym's measure of lost performance on previously solved (replay) tasks.</dd>
+    <dt>OpenTelemetry GenAI conventions</dt><dd>A vendor-neutral vocabulary for spans, metrics, and events from LLM applications.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>AHE and SEAGym were read in full text from arXiv. The OpenTelemetry GenAI conventions were read from their new repository (2026-10-15); the curriculum's implied location in the main semantic-conventions repository is outdated. One nuance about AHE: the curriculum's "four-level evidence corpus" (level 0 outcomes and cost, level 1 failure taxonomy, level 2 excerpts, level 3 raw) is the course's own design, inspired by AHE. AHE itself uses per-task root-cause reports, a benchmark overview, and raw or cleaned traces. Chapter 4.2 builds the four-level version.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="1-7-the-policy-engine.html"><span>← Previous</span>1.7 The policy engine</a>
+  <a class="next" href="2-1-hooks.html"><span>Next →</span>2.1 Hooks</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 1.8 · Part I · The Core Runtime · Checkpoint A.</p></footer>
+</main>
+</div>
+</body>
+</html>

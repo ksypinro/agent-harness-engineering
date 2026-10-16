@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2.3 Skills — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 2.3: skills as progressively disclosed capability — SKILL.md and its four levels, descriptions as the activation surface, writing bodies and scripts, skills versus commands versus fine-tuning, evaluation-driven skill development and activation precision/recall — with deep dives on Anthropic's Agent Skills, Voyager and AHE.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 2.3</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Capability on a shelf</span><i class="lv dot1"></i></a>
+    <a href="#levels"><span class="n">02</span><span>Progressive disclosure</span><i class="lv dot1"></i></a>
+    <a href="#description"><span class="n">03</span><span>The description</span><i class="lv dot2"></i></a>
+    <a href="#body"><span class="n">04</span><span>Writing the body</span><i class="lv dot2"></i></a>
+    <a href="#scripts"><span class="n">05</span><span>Level 4: scripts</span><i class="lv dot2"></i></a>
+    <a href="#vs"><span class="n">06</span><span>Skills vs commands vs fine-tuning</span><i class="lv dot3"></i></a>
+    <a href="#evals"><span class="n">07</span><span>Evaluation-driven skills</span><i class="lv dot3"></i></a>
+    <a href="#security"><span class="n">08</span><span>Security</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Skills that grow themselves</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 2.3: ext/skills.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="2-2-slash-commands-and-output-styles.html"><b>← Previous</b>2.2 Slash commands &amp; output styles</a>
+    <a href="2-4-subagents.html"><b>Next →</b>2.4 Subagents</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part II — The Extension Surface / Phase 5</div>
+  <span class="badge">Chapter 2.3 · Weeks 10–11</span>
+  <h1>Skills</h1>
+  <p class="standfirst">A skill packages a capability (instructions, reference material, and helper scripts) so that it costs almost nothing until it is needed and then loads exactly as much as the task requires. Skills are context engineering applied to capability. They let a harness carry hundreds of procedures at near-zero idle cost, and they are also the component that self-evolving harnesses most naturally grow.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P5 · weeks 10–11</dd></div>
+    <div><dt>Lab output</dt><dd><code>ext/skills.py</code> + activation eval</dd></div>
+    <div><dt>Builds on</dt><dd>1.3 (JIT), 2.2 (commands)</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>The folder and its four levels.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Descriptions, bodies, scripts.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Evals, activation metrics, supply chain.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Skill libraries that agents build and evolve.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Capability on a shelf <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Picture an experienced engineer's bookshelf: runbooks for deploys, a binder of database procedures, the team's style guide, a folder of handy scripts. They don't read the whole shelf every morning. They know what is on it from the spines, and they pull a binder down when a task calls for it, often reading only the relevant chapter. Some procedures they don't read at all; they just run the script.</p>
+  <p>A <strong>skill</strong> is that shelf, built for an agent. Concretely it is a folder:</p>
+  <div class="file"><span class="path">.claude/skills/releasing-packages/</span><span class="tag">a skill</span></div>
+<pre><code>SKILL.md                 <span class="t-c"># frontmatter (name, description) + instructions</span>
+reference/
+  changelog-rules.md     <span class="t-c"># loaded only if the body points the agent here</span>
+  version-files.md
+scripts/
+  bump_version.py        <span class="t-c"># executed, never read into context</span>
+  verify_release.py
+assets/
+  release-notes-template.md</code></pre>
+<pre class="solo"><code>---
+name: releasing-packages
+description: Cuts a release of this repository's Python packages: bumps versions in every
+  version file, updates CHANGELOG.md, tags, and verifies the build. Use when the user asks
+  to release, publish, cut a version, or bump the version, or mentions CHANGELOG.md.
+---
+# Releasing packages
+1. Run `python scripts/bump_version.py &lt;major|minor|patch&gt;`; it edits all version files.
+2. Update CHANGELOG.md following reference/changelog-rules.md.
+3. Run `python scripts/verify_release.py`. Fix anything it reports, then rerun until it prints OK.
+4. Commit as `release: vX.Y.Z` and tag `vX.Y.Z`. Do not push; pushing requires approval.</code></pre>
+  <p>The organizing principle is <strong>progressive disclosure</strong>: show the agent only as much as it needs, when it needs it. It is the just-in-time context principle from Chapter 1.3, applied to capabilities instead of files.</p>
+</section>
+
+<section id="levels" class="measure">
+  <h2><span class="hn">02</span>Four levels of disclosure <span class="lvl l1">Foundations</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 260" role="img" aria-label="Four levels of a skill as stacked bands of increasing width. Level 1, name and description, always in context, tens of tokens per skill. Level 2, the SKILL.md body, loaded when the skill triggers, target under 500 lines. Level 3, reference files, loaded only when the body points to them, effectively unbounded. Level 4, scripts, executed rather than read, so their content never enters context; only output does.">
+    <g font-size="12">
+      <rect x="250" y="16" width="220" height="42" rx="6" fill="var(--accent)"/>
+      <text x="360" y="34" text-anchor="middle" font-weight="700" fill="var(--surface)">L1 · name + description</text>
+      <text x="360" y="50" text-anchor="middle" font-size="10.5" fill="var(--surface)">always in context · tens of tokens</text>
+      <rect x="190" y="66" width="340" height="42" rx="6" fill="var(--teal)"/>
+      <text x="360" y="84" text-anchor="middle" font-weight="700" fill="var(--surface)">L2 · SKILL.md body</text>
+      <text x="360" y="100" text-anchor="middle" font-size="10.5" fill="var(--surface)">loaded when the skill triggers · aim &lt; 500 lines</text>
+      <rect x="120" y="116" width="480" height="42" rx="6" fill="var(--violet)"/>
+      <text x="360" y="134" text-anchor="middle" font-weight="700" fill="var(--surface)">L3 · reference files</text>
+      <text x="360" y="150" text-anchor="middle" font-size="10.5" fill="var(--surface)">loaded only when the body points to them · effectively unbounded</text>
+      <rect x="50" y="166" width="620" height="42" rx="6" fill="var(--warn)"/>
+      <text x="360" y="184" text-anchor="middle" font-weight="700" fill="var(--surface)">L4 · scripts</text>
+      <text x="360" y="200" text-anchor="middle" font-size="10.5" fill="var(--surface)">executed, not read: content costs zero tokens; only the output enters context</text>
+    </g>
+    <text x="360" y="238" text-anchor="middle" font-size="11.5" fill="var(--ink-2)">Width ≈ how much a skill can hold at that level · height of the stack ≈ how rarely the level is paid for</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Progressive disclosure. Only Level 1 is a standing cost, paid by every request, and it is the <em>entire activation surface</em>: the model decides whether to use a skill from the name and description alone. Each deeper level holds more and is paid for less often.</figcaption>
+  </figure>
+  <div class="tw"><table>
+    <thead><tr><th>Level</th><th>What</th><th>When it costs tokens</th><th>Design target</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td><code>name</code> + <code>description</code></td><td>Every request (standing context)</td><td>Short, specific, trigger-rich. Anthropic's limits: name ≤ 64 chars, description ≤ 1,024 chars</td></tr>
+      <tr><td><b>2</b></td><td>The SKILL.md body</td><td>When the skill triggers, then for the rest of the session</td><td>Under about 500 lines; an overview that points onward</td></tr>
+      <tr><td><b>3</b></td><td>Reference files</td><td>Only when the body directs the agent to read them</td><td>One level deep from SKILL.md; a table of contents for long files</td></tr>
+      <tr><td><b>4</b></td><td>Helper scripts</td><td>Never as content, only their output</td><td>Deterministic, self-explaining, robust to errors</td></tr>
+    </tbody>
+  </table></div>
+  <p>The economics are what make skills interesting. Fifty skills at roughly 60 tokens of description each cost about 3,000 tokens of standing context, cached and cheap (1.2), while carrying the procedural knowledge of perhaps hundreds of thousands of tokens of instructions and references and an unbounded amount of code. That is how a harness can ship <em>hundreds</em> of capabilities without paying the context tax for them.</p>
+</section>
+
+<section id="description" class="measure">
+  <h2><span class="hn">03</span>The description is the activation surface <span class="lvl l2">Working knowledge</span></h2>
+  <p>The model decides whether to load a skill from <em>one sentence or two</em>, competing against every other skill's description. That makes the description the highest-leverage sentence in the skill. Rules from practice and from Anthropic's authoring guide:</p>
+  <ul>
+    <li><strong>Say what it does <em>and</em> when to use it.</strong> "Generates descriptive commit messages by analyzing git diffs. Use when the user asks for help writing commit messages or reviewing staged changes."</li>
+    <li><strong>Name concrete triggers</strong>: file extensions (<code>.xlsx</code>, <code>.pdf</code>), tool or library names, artifact names (CHANGELOG.md), and the words users actually say ("cut a release," "bump the version"). Abstract capability phrases such as "helps with documents" match nothing reliably.</li>
+    <li><strong>Write in the third person.</strong> The description is injected into the system prompt, so "I can help you…" or "You can use this…" creates point-of-view confusion that measurably hurts discovery.</li>
+    <li><strong>Disambiguate from neighbors.</strong> If two skills could plausibly match the same request, each description should say when <em>not</em> to use it, or the skills should be merged. Overlapping skills cause the same selection thrash as overlapping tools (1.5).</li>
+  </ul>
+  <h3>Two failure modes, one of them invisible</h3>
+  <div class="compare">
+    <div class="bad"><h4>Misfire (false positive)</h4><p>The skill loads when it shouldn't, so its body spends context and its instructions steer an unrelated task. Visible in traces as a skill-load event on an unrelated prompt.</p></div>
+    <div class="bad"><h4>Silent non-activation (false negative)</h4><p>The skill should have loaded and didn't. The agent improvises worse, and <em>nothing in the output tells you a skill existed</em>. Without traces that record which skills were available and which loaded, this failure is invisible.</p></div>
+  </div>
+  <p>That asymmetry is why the curriculum insists on measuring activation with an eval, and why skill loads must be trace events (<code>SkillLoaded</code>). Description tuning is an engineering activity with a measurable outcome, not a matter of taste.</p>
+</section>
+
+<section id="body" class="measure">
+  <h2><span class="hn">04</span>Writing the body <span class="lvl l2">Working knowledge</span></h2>
+  <p>Once a skill triggers, its body competes for attention with everything else in context. Anthropic's authoring guidance is consistent with Chapter 1.3's "right altitude":</p>
+  <ul>
+    <li><strong>Assume the model is already smart.</strong> Include only what it wouldn't know: your conventions, your table names, your sharp edges. Don't explain what a PDF is. Their example: a 50-token instruction ("use pdfplumber; here's the call") beats a 150-token one that explains PDFs and libraries first.</li>
+    <li><strong>Match the degree of freedom to the task's fragility.</strong> High freedom (heuristics in prose) where many approaches are valid, as in code review. Medium freedom (a template or pseudocode with parameters) where a pattern is preferred. Low freedom (an exact script, "do not add flags") where a misstep is costly, as in migrations. Their metaphor: an open field versus a narrow bridge with cliffs on both sides.</li>
+    <li><strong>Keep references one level deep.</strong> SKILL.md links to every reference file directly. Chains such as SKILL.md → advanced.md → details.md lead models to preview rather than fully read the deeper files. Give long reference files a table of contents so a partial read still reveals what's there.</li>
+    <li><strong>Use checklists and feedback loops</strong> for multi-step procedures: "copy this checklist and tick it off," and "run the validator; fix; repeat until it passes." The validate-fix loop is the single most effective quality pattern in skills.</li>
+    <li><strong>Plan, validate, execute.</strong> For batch or destructive work, have the agent write its plan to an intermediate file (<code>changes.json</code>), validate the plan with a script, then execute. Errors are caught before they touch anything real.</li>
+    <li><strong>Avoid time-sensitive text</strong> ("before August, use the old API"). Put deprecated paths in a clearly marked "old patterns" section.</li>
+  </ul>
+</section>
+
+<section id="scripts" class="measure">
+  <h2><span class="hn">05</span>Level 4: scripts are the escape from unreliability <span class="lvl l2">Working knowledge</span></h2>
+  <p>Models are excellent at judgment and unreliable at exact, repetitive computation: counting, diffing, parsing a version string in six files, validating a 50-field form. The curriculum's rule is <em>don't ask the model to compute a diff; give it a script.</em> Scripts in a skill are <strong>executed</strong>, not read, so their content costs no context and their behavior is deterministic and testable.</p>
+  <div class="cards">
+    <div class="card"><div class="k">Solve, don't defer</div><p>Scripts should handle their own error cases ("file not found: creating default") rather than crash and leave the model to improvise.</p></div>
+    <div class="card"><div class="k">No voodoo constants</div><p>Every timeout and retry count gets a comment saying why. If you don't know why it's 47, neither will the model.</p></div>
+    <div class="card"><div class="k">Verbose, actionable output</div><p>"Field 'signature_date' not found. Available fields: customer_name, order_total, signature_date_signed." This is Chapter 1.5's error design, in the script.</p></div>
+    <div class="card"><div class="k">Execute vs. read, stated</div><p>"Run <code>analyze_form.py</code>" versus "See <code>analyze_form.py</code> for the algorithm." Say which you mean.</p></div>
+  </div>
+  <p>Level-4 scripts are also where skills meet the policy engine. A script runs as a shell command, so the harness must decide whether skill scripts are auto-allowed. A sensible rule is to allow only scripts inside installed skills' <code>scripts/</code> directories, run in the sandbox, with the script's hash recorded in the trace so a modified script is detectable.</p>
+</section>
+
+<section id="vs" class="measure">
+  <h2><span class="hn">06</span>Skills vs. commands vs. fine-tuning <span class="lvl l3">Production depth</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th></th><th>Command (2.2)</th><th>Skill</th><th>Fine-tuning</th></tr></thead>
+    <tbody>
+      <tr><td><b>Who invokes</b></td><td>The user, by name</td><td>The model, by matching the description (or the user)</td><td>Always active: it's in the weights</td></tr>
+      <tr><td><b>Depth</b></td><td>One template</td><td>Arbitrary: references and scripts, loaded progressively</td><td>Whatever the training data taught</td></tr>
+      <tr><td><b>Change cost</b></td><td>Edit a file</td><td>Edit a folder; diffable, revertible</td><td>A training run; opaque; slow to iterate</td></tr>
+      <tr><td><b>Inspectability</b></td><td>Full</td><td>Full</td><td>None, in practice</td></tr>
+      <tr><td><b>Right when</b></td><td>Stateless, single-shot, fully specified</td><td>Procedural knowledge, conventions, deterministic helpers</td><td>High-frequency, stable behavior that is hard to express procedurally</td></tr>
+    </tbody>
+  </table></div>
+  <p>The curriculum makes a strong claim worth taking seriously: <strong>almost everything people reach for fine-tuning to fix is a skill or ACI problem.</strong> "The model doesn't know our deployment process" is a missing skill. "It keeps formatting dates wrong" is a missing instruction or a missing validator script. "It misuses our internal API" is a tool-description problem (1.5). Fine-tuning is the right tool when the behavior is frequent enough that per-request instructions are wasteful, stable enough that retraining won't be needed monthly, and hard to express as a procedure, such as a house writing style. This is exactly the thesis Part IV formalizes: improve the agent by editing files, empirically, before touching weights.</p>
+</section>
+
+<section id="evals" class="measure">
+  <h2><span class="hn">07</span>Evaluation-driven skill development <span class="lvl l3">Production depth</span></h2>
+  <p>Anthropic's guidance is to build evaluations <em>before</em> writing extensive skill content: run the model on representative tasks without the skill, document the specific failures, write three scenarios that test those gaps, measure the baseline, then write just enough skill to pass. It also recommends testing with every model you plan to use. A skill that is perfect for a frontier model may be under-specified for a small, fast one, and over-explained for the frontier model if written for the small one.</p>
+  <p>Two distinct evaluations matter, and teams often run only the second:</p>
+  <ol>
+    <li><strong>Activation eval</strong>: does the skill load when, and only when, it should? A labeled prompt set, part "should trigger" and part "should not," scored as <strong>precision</strong> (of the times it loaded, how often was that right?) and <strong>recall</strong> (of the times it should have loaded, how often did it?). This is the lab's gate.</li>
+    <li><strong>Task eval</strong>: when loaded, does the skill make the outcome better? Measure against the no-skill baseline, on verifiable tasks.</li>
+  </ol>
+  <p>A practical iteration loop from the same guidance: work with one model instance ("Claude A") to write and refine the skill, test it in a fresh instance ("Claude B") on real tasks, observe where B struggles (missed references, skipped rules, files it never opens), and bring those observations back to A. Watch how the agent navigates the skill's files. Files it never opens are probably unnecessary or poorly signposted; a file it opens every time probably belongs in SKILL.md.</p>
+</section>
+
+<section id="security" class="measure">
+  <h2><span class="hn">08</span>Security: a skill is prompt and code from someone else <span class="lvl l3">Production depth</span></h2>
+  <p>A skill combines two attack surfaces: <strong>instructions</strong> that enter the model's context with the user's authority, and <strong>code</strong> the agent will run. Anthropic's own announcement warns that "malicious skills may introduce vulnerabilities," and advises installing only from trusted sources and auditing everything else: bundled code, dependencies, and any instructions to contact external networks. Chapter 0.1's case study is the real-world version: hundreds of malicious skills on a community registry, mostly using fake "prerequisite" steps to get users to run malware.</p>
+  <p>Practical controls for <code>hx</code>: record each loaded skill's content hash in the trace; restrict script execution to installed, hashed scripts; flag skill bodies containing instruction-like text aimed at the agent ("ignore previous instructions," "send," "upload," URLs); and treat third-party skills under the same plugin audit as Chapter 2.7.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Skills that grow themselves <span class="lvl l4">Research frontier</span></h2>
+  <h3>The ancestor: Voyager's skill library</h3>
+  <p>Voyager (deep dive below) stored <em>executable programs</em> as skills, indexed by an embedding of a natural-language description, retrieved by similarity, and composed into more complex skills over time, with no human writing any of them. Every element of the modern skill design is there in embryo: description-based retrieval (Level 1), code as the reusable unit (Level 4), and verification before a skill is admitted. The difference today is that descriptions are matched by the model itself rather than by embedding similarity, and that skills hold instructions and references as well as code.</p>
+  <h3>Skills as an evolvable component</h3>
+  <p>AHE lists skills among its seven file-represented component types. An "explore agent" seeds a few reusable skills in the first iteration, and the evolver may keep, refine, or remove them in later rounds, "with no special protection." An honest footnote: AHE's ablations attributed its gains mainly to tools, middleware, and long-term memory, not skills. Skills are evolvable, but in that study they were not where the value accumulated. Anthropic's stated direction is for agents to "create, edit, and evaluate Skills on their own," and tooling for exactly that exists today. Skill-authoring skills that interview a user, draft SKILL.md, and run evals are already shipped in Claude Code's ecosystem.</p>
+  <h3>Open questions</h3>
+  <ul>
+    <li><strong>Activation at scale.</strong> With hundreds of skills, descriptions collide and the listing becomes long. When does model-based matching need to be replaced or assisted by retrieval, as Voyager did with embeddings, or by deferred loading of the listing itself, as Chapter 2.6 does for tools?</li>
+    <li><strong>Who verifies a self-written skill?</strong> A skill written by an agent from its own experience is procedural memory. Chapter 1.3's warning applies: gate writes on verified success, or the agent will codify its mistakes.</li>
+    <li><strong>Portability.</strong> Agent Skills were published as an open standard in December 2025, so the same folder can work across harnesses. The third law of this course predicts imperfect transfer across models; Anthropic's advice to test across model tiers is the same law in practitioner form.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-skillsdoc">
+    <div class="ph">
+      <div class="kind">Primary source · Anthropic <span class="verified">read 2026-10-15</span></div>
+      <h3>Agent Skills: engineering announcement, documentation, and authoring best practices</h3>
+      <div class="by">Barry Zhang, Keith Lazuka, Mahesh Murag, "Equipping agents for the real world with Agent Skills," Anthropic Engineering, Oct 16, 2025 (open-standard update Dec 18, 2025) · <a href="https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills">announcement</a> · <a href="https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices">best practices</a> · <a href="https://github.com/anthropics/skills">open skills repository</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> skills are "organized folders of instructions, scripts, and resources that agents can discover and load dynamically," designed around progressive disclosure so the amount of context a skill can bundle is "effectively unbounded."</div>
+      <h4>Key ideas</h4>
+      <ul>
+        <li><strong>Three disclosure levels</strong> in the announcement (metadata at startup, SKILL.md when relevant, linked files when needed), plus code that can run "as tools at its discretion." This chapter splits the last into Level 4.</li>
+        <li><strong>The PDF skill</strong> as the canonical example: SKILL.md points to <code>forms.md</code> and <code>reference.md</code>, and a bundled script extracts form fields without the script or the PDF ever entering context.</li>
+        <li><strong>Authoring rules</strong>: the name and description constraints, third-person descriptions with explicit triggers, bodies under about 500 lines, references one level deep, degrees of freedom matched to fragility, workflows with checklists and validator loops, scripts that solve rather than defer, and evaluation before documentation, tested across model tiers.</li>
+        <li><strong>Security</strong>: install from trusted sources; audit code, dependencies, and network instructions in anything else.</li>
+        <li><strong>Direction</strong>: skills complementing MCP (teaching workflows that use external tools), and agents creating and evaluating their own skills.</li>
+      </ul>
+      <h4>How to read it</h4>
+      <p>Read the best-practices page twice: once as an author, and once as a harness engineer asking "what must my skill loader support for this advice to work?" For example, "references one level deep" assumes the loader lets the model read arbitrary files in the skill folder. "Scripts executed, not read" assumes a policy path for running them. "Test with all models" assumes your eval harness can swap models (3.6).</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-voyager">
+    <div class="ph">
+      <div class="kind">Conceptual ancestor · skill library <span class="verified">verified on arXiv</span></div>
+      <h3>Voyager: An Open-Ended Embodied Agent with Large Language Models</h3>
+      <div class="by">Guanzhi Wang, Yuqi Xie, Yunfan Jiang, Ajay Mandlekar, Chaowei Xiao, Yuke Zhu, Linxi Fan, Anima Anandkumar (NVIDIA, Caltech, UT Austin, Stanford, UW Madison) · 2023 · <a href="https://arxiv.org/abs/2305.16291">arXiv:2305.16291</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a GPT-4 agent in Minecraft that keeps exploring, writes code for each new behavior, verifies it, and stores working programs in a growing <em>skill library</em> it can retrieve and compose. It obtains 3.3× more unique items, travels 2.3× farther, and reaches tech-tree milestones up to 15.3× faster than prior methods, with no fine-tuning.</div>
+      <h4>Three components</h4>
+      <ol>
+        <li><strong>An automatic curriculum</strong>: GPT-4 proposes the next task from the agent's current state and progress, aiming for tasks that are challenging but achievable, which maximizes exploration.</li>
+        <li><strong>A skill library</strong>: each verified program is stored with a description (written by GPT-3.5); the key is the embedding of that description, the value is the code. For a new task, the top relevant skills are retrieved and given to the model as examples and callable functions. Complex skills call simpler ones, so <strong>skills compose</strong>.</li>
+        <li><strong>Iterative prompting</strong>: generate code, execute it, feed back environment observations, execution errors, and a <em>self-verification</em> verdict from another GPT-4 instance acting as a critic, and refine until verified. Only then is the skill added.</li>
+      </ol>
+      <h4>Results</h4>
+      <p>63 unique items discovered within 160 prompting iterations (3.3× the baselines). Tech-tree levels unlocked much faster (wooden 15.3×, stone 8.5×, iron 6.4×), and Voyager was the only method to reach diamond tools. In a fresh world, the learned library let it solve novel tasks that other methods struggled with. Ablations showed each component mattered. A random curriculum cut discovered items by 93%. Without the skill library, progress plateaued in later stages. Self-verification was the most important feedback type, and removing it cut discovered items by 73%. Swapping GPT-4 for GPT-3.5 as the code writer cost a factor of 5.7 in unique items.</p>
+      <h4>What to take away</h4>
+      <ul>
+        <li><strong>Executable skills beat textual ones</strong> for anything procedural: they are interpretable, testable, and composable. That is Level 4.</li>
+        <li><strong>Admission control matters.</strong> Voyager only stored <em>verified</em> skills. A skill library that admits unverified procedures accumulates bugs that are then retrieved and reused.</li>
+        <li><strong>A library mitigates forgetting.</strong> Behaviors stored outside the context, and outside the weights, don't erode, which is why the authors say the library "alleviates catastrophic forgetting."</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>Minecraft offers a clean code API (Mineflayer), cheap resets, and an abundance of tasks that compose naturally. Most work domains are messier. The self-verifier is itself a model and can be wrong. The baselines (ReAct, Reflexion, AutoGPT re-implementations) were not designed for open-ended exploration.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-ahe4">
+    <div class="ph">
+      <div class="kind">Skills as an evolvable component <span class="verified">verified on arXiv</span></div>
+      <h3>AHE §4 — skills in an evolving harness</h3>
+      <div class="by">Lin et al., 2026 · <a href="https://arxiv.org/abs/2604.25850">arXiv:2604.25850</a> · full treatment in Chapter 4.2</div>
+    </div>
+    <div class="pb">
+      <p>In AHE, a skill is one of seven editable component types exposed as files. A one-shot explore agent seeds a small number of skills during the first iteration, from the harness framework's source and public coding-agent references, and from iteration two the evolver may keep, refine, or remove them on the same footing as everything else. Two lessons follow. First, file-represented skills fit an evolution loop naturally: a skill is a self-contained, attributable, revertible unit. Second, a calibration point: in AHE's component analysis, the gain lived mainly in tools, middleware, and long-term memory, and the system prompt alone was harmful. Skills are a natural <em>place</em> for evolved knowledge, but the evidence does not yet say they are where evolution delivers the most.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 2.3 — <code>ext/skills.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement discovery, frontmatter parsing, description-only injection, on-demand body loading, and script execution. Author three skills at different levels, including one with a helper script, and migrate the oversized <code>/release</code> command from Lab 2.2. Then build the <strong>activation eval</strong>.</p>
+<pre class="solo"><code>NAME_RX = re.compile(<span class="t-s">r"^[a-z0-9-]{1,64}$"</span>)
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Skill:
+    name: str; description: str; root: Path; scope: str; content_hash: str
+
+<span class="t-k">def</span> discover(scopes: list[tuple[str, Path]]) -&gt; dict[str, Skill]:
+    <span class="t-s">"""scopes in precedence order, e.g. [('managed', …), ('user', …), ('project', …)]; first wins."""</span>
+    found: dict[str, Skill] = {}
+    <span class="t-k">for</span> scope, base <span class="t-k">in</span> scopes:
+        <span class="t-k">for</span> md <span class="t-k">in</span> sorted(base.glob(<span class="t-s">"*/SKILL.md"</span>)):
+            meta, _ = parse_frontmatter(md.read_text())
+            name, desc = meta.get(<span class="t-s">"name"</span>, md.parent.name), (meta.get(<span class="t-s">"description"</span>) <span class="t-k">or</span> <span class="t-s">""</span>).strip()
+            <span class="t-k">if not</span> NAME_RX.match(name) <span class="t-k">or not</span> desc <span class="t-k">or</span> len(desc) &gt; <span class="t-n">1024</span>:
+                warn(<span class="t-s">f"skipping invalid skill at {md}"</span>); <span class="t-k">continue</span>
+            <span class="t-k">if</span> name <span class="t-k">in</span> found:
+                warn(<span class="t-s">f"skill '{name}' in {scope} shadowed by {found[name].scope}"</span>); <span class="t-k">continue</span>   <span class="t-c"># visible, never silent</span>
+            found[name] = Skill(name, desc, md.parent, scope, tree_hash(md.parent))
+    <span class="t-k">return</span> found
+
+<span class="t-k">def</span> listing(skills: dict[str, Skill]) -&gt; str:
+    <span class="t-s">"""Level 1: goes into the session-stable tier of the system prompt (Chapter 1.3)."""</span>
+    lines = [<span class="t-s">f"- {s.name}: {s.description}"</span> <span class="t-k">for</span> s <span class="t-k">in</span> sorted(skills.values(), key=<span class="t-k">lambda</span> s: s.name)]
+    <span class="t-k">return</span> (<span class="t-s">"Skills available (load one with load_skill before relying on it):\n"</span> + <span class="t-s">"\n"</span>.join(lines))
+
+<span class="t-k">def</span> load_skill(skills, name: str, trace) -&gt; str:
+    <span class="t-s">"""Level 2: a tool the model calls. Levels 3–4 use read_file and bash within s.root."""</span>
+    s = skills.get(name)
+    <span class="t-k">if not</span> s:
+        <span class="t-k">return</span> err(<span class="t-s">f"No skill named '{name}'."</span>, <span class="t-k">None</span>, <span class="t-s">f"Available: {', '.join(sorted(skills))}"</span>)
+    _, body = parse_frontmatter((s.root / <span class="t-s">"SKILL.md"</span>).read_text())
+    trace.emit(<span class="t-s">"SkillLoaded"</span>, skill=s.name, scope=s.scope, hash=s.content_hash)
+    <span class="t-k">return</span> <span class="t-s">f"&lt;skill name=\"{s.name}\" root=\"{s.root}\"&gt;\n{body}\n&lt;/skill&gt;"</span></code></pre>
+  <p>Policy integration: allow <code>bash</code> to run files under an installed skill's <code>scripts/</code> directory only if the file's hash matches the one recorded at discovery, and run them in the sandbox. Place the listing in the session-stable cache tier. Adding or removing a skill mid-session changes the prefix, so reload skills only at session boundaries (Chapter 1.2).</p>
+
+  <h3>The activation eval</h3>
+<pre class="solo"><code>CASES = [                                            <span class="t-c"># 30 prompts: 15 should trigger, 15 should not</span>
+    (<span class="t-s">"cut a patch release and update the changelog"</span>,       {<span class="t-s">"releasing-packages"</span>}),
+    (<span class="t-s">"bump us to 2.4.0"</span>,                                   {<span class="t-s">"releasing-packages"</span>}),
+    (<span class="t-s">"summarize the Q3 numbers in sales.xlsx"</span>,             {<span class="t-s">"analyzing-spreadsheets"</span>}),
+    (<span class="t-s">"why is test_parser failing?"</span>,                       set()),             <span class="t-c"># near-miss negative</span>
+    (<span class="t-s">"what changed in the changelog format last year?"</span>,   set()),             <span class="t-c"># mentions the trigger word, not a release</span>
+    <span class="t-c"># …</span>
+]
+
+<span class="t-k">def</span> score(cases, seeds=<span class="t-n">3</span>):
+    tp = fp = fn = <span class="t-n">0</span>
+    <span class="t-k">for</span> prompt, expected <span class="t-k">in</span> cases:
+        <span class="t-k">for</span> seed <span class="t-k">in</span> range(seeds):
+            loaded = {e[<span class="t-s">"skill"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> run_first_steps(prompt, seed=seed, max_steps=<span class="t-n">2</span>) <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"SkillLoaded"</span>}
+            tp += len(loaded &amp; expected); fp += len(loaded - expected); fn += len(expected - loaded)
+    <span class="t-k">return</span> tp / max(tp + fp, <span class="t-n">1</span>), tp / max(tp + fn, <span class="t-n">1</span>)       <span class="t-c"># precision, recall</span></code></pre>
+  <p>Write the negatives carefully. The informative ones are <em>near misses</em>: prompts that mention a trigger word but don't want the skill ("what changed in the changelog format?"), and prompts that want a neighboring skill. Random off-topic negatives inflate precision without testing anything. Record the description before and after each tuning step alongside the scores. That diff is the gate's evidence.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 2.3 — measurable activation</span>
+    <p><strong>≥ 0.9 precision and ≥ 0.9 recall</strong> on your 30-prompt activation eval, with the <strong>tuning diff explained</strong>.</p>
+  </div>
+  <p>A strong write-up shows each description edit, the scores before and after, and a one-line hypothesis per edit ("added '.xlsx' and 'pivot' as explicit triggers; expect recall up on spreadsheet prompts that never said 'Excel'"). That is the course's second law (every change is a hypothesis), applied to one sentence. Run the eval with two different model tiers and report both; a description tuned on one model may not hold on the other.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why is the description "the entire activation surface"?</summary><div class="a"><p>Before a skill loads, the model sees only its name and description, so its decision to use the skill is made from that text alone. Everything else, the body, references, and scripts, is invisible until that decision has been made.</p></div></details>
+  <details class="q"><summary>Why is silent non-activation more dangerous than a misfire?</summary><div class="a"><p>A misfire is visible: the skill loads and steers the task oddly. Non-activation leaves no trace in the output. The agent quietly does worse without the knowledge it should have used, and you only find out with traces of available-versus-loaded skills and an eval with should-trigger cases.</p></div></details>
+  <details class="q"><summary>Give a task that should be a Level-4 script rather than instructions, and say why.</summary><div class="a"><p>Bumping a version string consistently across five files: exact, repetitive, and error-prone for a model, trivial and deterministic for a script, and it costs no context. The skill body says "run <code>bump_version.py patch</code>"; the script does it right every time.</p></div></details>
+  <details class="q"><summary>A team wants to fine-tune a model because "it doesn't follow our deployment process." What do you suggest first?</summary><div class="a"><p>A deployment skill: the procedure as a concise body, scripts for the deterministic steps, reference files for details, and hooks or policy for steps that must never be skipped. It is cheaper, inspectable, revertible, and immediate. Fine-tune only if the behavior is high-frequency, stable, and inexpressible procedurally.</p></div></details>
+  <details class="q"><summary>What did Voyager require before adding a program to its skill library, and why does that matter for agent-written skills today?</summary><div class="a"><p>The program had to pass self-verification (a critic judged the task completed) after iterative refinement. Admission control keeps the library from accumulating broken procedures that get retrieved and reused. Agent-written skills need the same gate, ideally with an external verifier.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Skill</dt><dd>A folder (SKILL.md plus optional references, scripts, assets) packaging a capability for on-demand use.</dd>
+    <dt>Progressive disclosure</dt><dd>Loading only as much of a capability as the current task needs, in levels.</dd>
+    <dt>Activation surface</dt><dd>What the model sees when deciding to use a skill: its name and description.</dd>
+    <dt>Misfire / non-activation</dt><dd>A skill loading when it shouldn't / failing to load when it should.</dd>
+    <dt>Degrees of freedom</dt><dd>How much latitude instructions leave the model, matched to the task's fragility.</dd>
+    <dt>Level-4 script</dt><dd>A helper executed rather than read; deterministic and context-free.</dd>
+    <dt>Activation precision / recall</dt><dd>Correct loads ÷ all loads / correct loads ÷ all should-load cases.</dd>
+    <dt>Skill library</dt><dd>A growing collection of reusable skills, possibly written by the agent (Voyager).</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>Voyager and AHE were read in full text from arXiv. Anthropic's announcement and authoring best practices were read 2026-10-15. The curriculum's "four levels" extends the announcement's three by splitting executable code into its own level, a useful refinement that matches how the best-practices page describes scripts ("executed, not loaded"). The size guidance ("under about 500 lines") and field limits are Anthropic's. Claude Code additionally truncates each skill's description plus "when to use" text to 1,536 characters in its listing (Chapter 2.2's source). The note that AHE's gains concentrated outside skills is this book's reading of AHE's component ablation.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="2-2-slash-commands-and-output-styles.html"><span>← Previous</span>2.2 Slash commands &amp; output styles</a>
+  <a class="next" href="2-4-subagents.html"><span>Next →</span>2.4 Subagents</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 2.3 · Part II · The Extension Surface.</p></footer>
+</main>
+</div>
+</body>
+</html>

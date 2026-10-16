@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3.2 The Initializer/Coder Split — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 3.2: two prompts, not one — an initializer that decomposes a spec once into a durable feature list with machine-checkable acceptance criteria, and a coder that each window picks the next unblocked item, implements, verifies and records it; feature lists as anchors; first- versus later-window prompting; enforcing scope; evidence from Anthropic's long-running harness, Plan-and-Act, ADaPT and granularity theory.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 3.2</div>
+  <nav id="toc">
+    <a href="#two"><span class="n">01</span><span>Two jobs, two prompts</span><i class="lv dot1"></i></a>
+    <a href="#initializer"><span class="n">02</span><span>The initializer</span><i class="lv dot1"></i></a>
+    <a href="#coder"><span class="n">03</span><span>The coder</span><i class="lv dot2"></i></a>
+    <a href="#why"><span class="n">04</span><span>Why split?</span><i class="lv dot2"></i></a>
+    <a href="#anchors"><span class="n">05</span><span>Feature lists as anchors</span><i class="lv dot2"></i></a>
+    <a href="#prompting"><span class="n">06</span><span>First vs later windows</span><i class="lv dot2"></i></a>
+    <a href="#enforce"><span class="n">07</span><span>Enforcing the split</span><i class="lv dot3"></i></a>
+    <a href="#change"><span class="n">08</span><span>Changing scope honestly</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 3.2</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="3-1-the-multi-context-window-problem.html"><b>← Previous</b>3.1 Multi-context-window</a>
+    <a href="3-3-state-artifacts-and-commit-discipline.html"><b>Next →</b>3.3 State &amp; commits</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part III — Workflow Patterns / Phase 8</div>
+  <span class="badge">Chapter 3.2 · Weeks 17–18</span>
+  <h1>The Initializer/Coder Split</h1>
+  <p class="standfirst">The simplest durable structure for long-horizon work uses two prompts. An <em>initializer</em> runs once: it reads the spec and turns it into an ordered list of features, each with acceptance criteria a machine can check. A <em>coder</em> runs in every window after that: it reads the list, takes the next unblocked item, builds and verifies it, records the result, and stops. This chapter explains why splitting the work this way keeps agents on course for hundreds of features, how to keep the list from drifting, and what the evidence says about how fine-grained the decomposition should be.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P8 · weeks 17–18</dd></div>
+    <div><dt>Lab output</dt><dd><code>workflows/init.py</code>, <code>coder.py</code>, <code>features.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>1.2, 1.7, 2.1, 3.1</dd></div>
+    <div><dt>Reading time</dt><dd>~60 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Decompose once, execute many times.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Feature schemas, criteria, window prompts.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Mechanical scope protection; change control.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Granularity theory; adaptive decomposition.</div>
+  </div>
+</header>
+
+<section id="two" class="measure">
+  <h2><span class="hn">01</span>Two jobs, two prompts <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">On a building site, an architect and a general contractor produce the plans and a punch list once, before work starts: every item, in order, with what "finished" means for each. Crews then work through the list day after day. Nobody redraws the blueprints each morning, and a crew can't decide that the second bathroom isn't really needed. If the plan is wrong, there is a change order, and someone signs it.</p>
+  <p>The curriculum's design for long-horizon agent work is the same:</p>
+  <ul>
+    <li>The <strong>initializer</strong> runs <em>once</em>. It reads the spec, decomposes it into a durable, ordered feature list with acceptance criteria, sets up scaffolding, and writes the state artifacts from Chapter 3.1.</li>
+    <li>The <strong>coder</strong> runs <em>every subsequent window</em>. It reads the artifacts, picks the next unblocked item, implements it, verifies it, updates the artifacts, and stops.</li>
+  </ul>
+  <figure>
+  <svg viewBox="0 0 720 210" role="img" aria-label="A spec feeds the initializer, which runs once and writes the feature list, the scaffolding and acceptance tests, and the state artifacts, then freezes the feature list's scope. Then a series of coder windows each read the artifacts, take the next unblocked feature, implement and verify it, set its status with evidence, commit, and stop. Each coder window can change statuses but not scope.">
+    <defs><marker id="ic" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <rect x="10" y="78" width="70" height="40" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="45" y="102" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink-2)">spec</text>
+    <rect x="105" y="68" width="120" height="60" rx="8" fill="var(--violet)"/><text x="165" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="var(--surface)">initializer</text><text x="165" y="110" text-anchor="middle" font-size="10" fill="var(--surface)">runs once</text>
+    <rect x="255" y="40" width="140" height="116" rx="8" fill="var(--surface-2)" stroke="var(--teal)" stroke-width="2"/>
+    <text x="325" y="62" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--teal)">durable state</text>
+    <text x="325" y="82" text-anchor="middle" font-size="10" fill="var(--ink-2)">features.json (frozen scope)</text>
+    <text x="325" y="98" text-anchor="middle" font-size="10" fill="var(--ink-2)">acceptance tests</text>
+    <text x="325" y="114" text-anchor="middle" font-size="10" fill="var(--ink-2)">init.sh · scaffolding</text>
+    <text x="325" y="130" text-anchor="middle" font-size="10" fill="var(--ink-2)">HANDOFF · PROGRESS · git</text>
+    <path d="M82 98 L101 98" stroke="var(--ink-3)" marker-end="url(#ic)"/>
+    <path d="M227 98 L251 98" stroke="var(--ink-3)" marker-end="url(#ic)"/>
+    <g font-size="10.5" text-anchor="middle">
+      <rect x="430" y="30" width="80" height="36" rx="6" fill="var(--accent)"/><text x="470" y="52" fill="var(--surface)">coder · w1</text>
+      <rect x="430" y="80" width="80" height="36" rx="6" fill="var(--accent)"/><text x="470" y="102" fill="var(--surface)">coder · w2</text>
+      <rect x="430" y="130" width="80" height="36" rx="6" fill="var(--accent)"/><text x="470" y="152" fill="var(--surface)">coder · w3 …</text>
+    </g>
+    <path d="M397 70 L428 50" stroke="var(--ink-3)" marker-start="url(#ic)" marker-end="url(#ic)"/>
+    <path d="M397 98 L428 98" stroke="var(--ink-3)" marker-start="url(#ic)" marker-end="url(#ic)"/>
+    <path d="M397 126 L428 146" stroke="var(--ink-3)" marker-start="url(#ic)" marker-end="url(#ic)"/>
+    <text x="620" y="46" text-anchor="middle" font-size="10" fill="var(--ink-2)">read · verify · pick next</text>
+    <text x="620" y="62" text-anchor="middle" font-size="10" fill="var(--ink-2)">implement one feature</text>
+    <text x="620" y="78" text-anchor="middle" font-size="10" fill="var(--ink-2)">run its acceptance</text>
+    <text x="620" y="94" text-anchor="middle" font-size="10" fill="var(--ink-2)">commit · set status</text>
+    <text x="620" y="110" text-anchor="middle" font-size="10" fill="var(--ink-2)">update handoff · stop</text>
+    <text x="620" y="140" text-anchor="middle" font-size="10" fill="var(--pass)" font-weight="700">may change: status, evidence</text>
+    <text x="620" y="156" text-anchor="middle" font-size="10" fill="var(--fail)" font-weight="700">may not change: scope</text>
+    <text x="165" y="150" text-anchor="middle" font-size="10" fill="var(--ink-3)">may not write source</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The split. The feature list is written once and then frozen. Coders move items through statuses with evidence but can't change what an item <em>is</em>.</figcaption>
+  </figure>
+</section>
+
+<section id="initializer" class="measure">
+  <h2><span class="hn">02</span>The initializer <span class="lvl l1">Foundations</span></h2>
+  <p>The initializer turns an ambiguous goal into a durable plan. Its outputs:</p>
+  <ol class="steps">
+    <li><b>An ordered feature list</b>with stable IDs, one-line descriptions, acceptance criteria, dependencies, and a status (all <code>todo</code> at the start). Order is priority: build foundations first.</li>
+    <li><b>Acceptance tests</b>derived from the criteria, written <em>before</em> any implementation, the test-driven autonomy of Chapter 3.5. They fail at first, which is correct.</li>
+    <li><b>Scaffolding</b>: the project skeleton, an <code>init.sh</code> that brings up the environment, and a test runner. These are the things every coder window will need and should never have to reinvent.</li>
+    <li><b>State artifacts</b>from 3.1: spec copy, progress log, decision log, anti-pattern ledger, handoff template, and a line in <code>CLAUDE.md</code> pointing to them.</li>
+    <li><b>An initial commit</b>, so git history starts from a known baseline.</li>
+  </ol>
+  <p>Anthropic's long-running harness made this concrete for a web-app build. The initializer wrote an <code>init.sh</code>, a <code>claude-progress.txt</code>, an initial commit, and a JSON feature list with over 200 entries, each with a category, a description, verification steps, and <code>"passes": false</code>. The point of so many entries is that the spec's vague "build a clone of claude.ai" becomes 200 checkable claims, and the agent can no longer believe it is "basically done."</p>
+</section>
+
+<section id="coder" class="measure">
+  <h2><span class="hn">03</span>The coder <span class="lvl l2">Working knowledge</span></h2>
+  <p>Every window after the first runs the same loop, which is Chapter 3.1's cold-start protocol plus a work cycle:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Phase</th><th>What happens</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td><b>Orient</b></td><td>Read handoff, recent progress, git log</td><td>Recover state from artifacts, not memory</td></tr>
+      <tr><td><b>Verify</b></td><td>Bring up the environment; re-run the last completed feature's acceptance (or a smoke test)</td><td>Catch a broken baseline before building on it</td></tr>
+      <tr><td><b>Pick</b></td><td>Take the first <code>todo</code> item whose dependencies are all done</td><td>Order is decided once; coders don't choose by preference (compare 2.5's anti-starvation rule)</td></tr>
+      <tr><td><b>Implement</b></td><td>One feature only</td><td>Prevents one-shotting (3.1)</td></tr>
+      <tr><td><b>Check</b></td><td>Run its acceptance criteria</td><td>"Done" means verified</td></tr>
+      <tr><td><b>Record</b></td><td>Commit with the feature ID; set the status with evidence; update the handoff</td><td>Durable state for the next shift (3.3)</td></tr>
+      <tr><td><b>Stop</b></td><td>End the window</td><td>Leave the environment clean for the next shift</td></tr>
+    </tbody>
+  </table></div>
+  <p>"Stop" is easy to overlook. A coder that finishes a feature and starts the next one in the same window has a larger context and less room to finish the second. Whether to stop after each feature or continue while context allows is a tuning knob. Chapter 3.4's loops make the trade-off explicit, and the evidence that models differ (3.1) means you should measure it.</p>
+</section>
+
+<section id="why" class="measure">
+  <h2><span class="hn">04</span>Why split? <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum gives three reasons, and the published evidence adds a fourth.</p>
+  <ul>
+    <li><strong>Decomposition is a different cognitive task from implementation.</strong> Planning needs breadth: the whole spec, its ambiguities, dependencies, risks. Implementation needs depth: one module, its tests, its edge cases. One prompt serving both does each worse.</li>
+    <li><strong>It benefits from a stronger model.</strong> The initializer runs once, so routing it to your most capable (and expensive) model costs little in total. This is Chapter 1.2's routing applied across a project. Coders can often be cheaper.</li>
+    <li><strong>It must happen once, so the list is a stable anchor.</strong> "Re-decomposing every window is how agents drift." Each re-plan quietly changes what "done" means, and the drift compounds.</li>
+    <li><strong>Without a planner, scope shrinks.</strong> Anthropic's Rajasekaran kept the planner even after simplifying his harness for a stronger model, because without it "the generator under-scoped": asked to build an app from a short prompt, it built a smaller app.</li>
+  </ul>
+  <p>Research on planning agents supports the separation, with an important caveat. Plan-and-Act (ICML 2025) separated a <em>Planner</em> that writes structured high-level plans from an <em>Executor</em> that turns them into environment actions. It trained the planner with synthetic plan data and reported 57.58% on WebArena-Lite, state of the art at the time. ADaPT (NAACL 2024 Findings) adds the caveat. It decomposes <em>only as needed</em>, recursively splitting a sub-task when the executor fails at it, and beat both pure step-by-step and plan-everything-first baselines by up to 28.3% (ALFWorld), 27% (WebShop), and 33% (TextCraft). Decomposition granularity should match executor capability. Splitting too finely is a failure mode too.</p>
+  <div class="note deep"><span class="h">Granularity has a theory now</span><p>Wang et al. (2026), read in full in Chapter 4.6, model a harness as task decomposition plus guided execution and prove a <em>granularity–capability</em> bound: success depends on whether each sub-goal asks for an amount of progress the agent can reliably deliver within its step budget. Their analysis predicts failure modes including <strong>over-decomposition</strong>, and they find on Terminal-Bench that <em>partial</em> harnesses, which specify only the first stages and leave the rest to the agent, can pass more tasks than fully structured workflows. For feature lists, the practical reading is to size each feature to what one coder window can reliably build <em>and verify</em>, not smaller.</p></div>
+</section>
+
+<section id="anchors" class="measure">
+  <h2><span class="hn">05</span>Feature lists as anchors <span class="lvl l2">Working knowledge</span></h2>
+  <p>Each item needs five things: an <strong>ID</strong> (stable, never reused), a <strong>one-line description</strong>, <strong>acceptance criteria</strong>, <strong>dependencies</strong>, and a <strong>status</strong>.</p>
+<pre class="solo"><code>{
+  <span class="t-s">"id"</span>: <span class="t-s">"F-12"</span>,
+  <span class="t-s">"title"</span>: <span class="t-s">"Refresh tokens rotate on use and expire after 30 days"</span>,
+  <span class="t-s">"acceptance"</span>: [
+    <span class="t-s">"pytest tests/acceptance/test_refresh.py::test_rotates_on_use"</span>,
+    <span class="t-s">"pytest tests/acceptance/test_refresh.py::test_rejects_after_30_days"</span>
+  ],
+  <span class="t-s">"depends_on"</span>: [<span class="t-s">"F-09"</span>, <span class="t-s">"F-11"</span>],
+  <span class="t-s">"status"</span>: <span class="t-s">"todo"</span>,
+  <span class="t-s">"evidence"</span>: <span class="t-k">null</span>,
+  <span class="t-s">"note"</span>: <span class="t-s">""</span>
+}</code></pre>
+  <p>Acceptance criteria are where most feature lists fail. "Machine-checkable wherever possible" is the rule, because that is what makes Chapter 3.5's evaluator gates, and Parts IV and V's verifiers, possible.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Weak criterion</th><th>Why it fails</th><th>Checkable version</th></tr></thead>
+    <tbody>
+      <tr><td>"Login works"</td><td>Undefined; any partial version "works"</td><td><code>test_login_valid</code>, <code>test_login_wrong_password_401</code>, <code>test_login_locked_after_5</code></td></tr>
+      <tr><td>"Page is fast"</td><td>No threshold</td><td>p95 render &lt; 200 ms on the fixture dataset (<code>bench/render.py --assert</code>)</td></tr>
+      <tr><td>"Handles errors gracefully"</td><td>Unbounded</td><td>Three named failure injections each yield the documented error message</td></tr>
+      <tr><td>"Looks good"</td><td>Subjective</td><td>A rubric scored by an evaluator agent with a threshold (3.5), plus a screenshot test for layout</td></tr>
+      <tr><td>"Tests pass"</td><td>Which tests? The coder can write trivial ones</td><td>Specific acceptance tests written by the initializer, read-only to the coder</td></tr>
+    </tbody>
+  </table></div>
+  <p>Some properties really are subjective: design quality, writing tone. For those, make the criterion an <em>evaluation procedure</em> with a threshold rather than pretending it's checkable by a unit test. Rajasekaran's evaluator did this for frontend design, scoring design quality, originality, craft, and functionality against hard thresholds.</p>
+  <p>Format matters too. Anthropic chose JSON because "the model is less likely to inappropriately change or overwrite JSON files compared to Markdown files," and its coding prompt calls removing or editing tests "unacceptable." Section 07 goes further: make it <em>impossible</em> rather than unlikely.</p>
+</section>
+
+<section id="prompting" class="measure">
+  <h2><span class="hn">06</span>First-window versus later-window prompting <span class="lvl l2">Working knowledge</span></h2>
+  <p>The two kinds of window start from opposite situations. The first has the spec and no code. Later windows have code, artifacts, and no memory, and they are tempted to act as if they understood the code. The curriculum's rule: later-window prompts must front-load "read the artifacts, verify current state against them, then act," and must never assume continuity.</p>
+<div class="file"><span>prompts/coder.md</span><span>later-window prompt, abridged</span></div>
+<pre><code>You are one shift in a multi-shift project. You remember nothing from earlier shifts;
+the files remember for you. Begin every shift the same way:
+
+1. Read .hx/state/HANDOFF.md and the last 20 lines of .hx/state/PROGRESS.log.
+2. Run scripts/init.sh. Then run the acceptance commands of the most recently
+   completed feature. If they fail, repairing that is your task this shift.
+3. Call next_feature(). Work on that feature only.
+
+Finish the shift by committing with "F-xx: &lt;title&gt;" in the message, calling
+set_status("F-xx", "done", commit=&lt;sha&gt;), and updating HANDOFF.md.
+If you cannot finish: leave the feature in_progress and write what remains in
+HANDOFF.md, or set_status("F-xx", "blocked", note=&lt;what is missing&gt;).
+
+You cannot change any feature's title, acceptance criteria, or dependencies, and
+you cannot edit tests under tests/acceptance/. If one of them is wrong, set the
+feature blocked and explain why. A person will decide.</code></pre>
+  <p>Notice what the prompt doesn't do. It doesn't restate the project, doesn't describe the code, and doesn't predict what the agent will find. All of that would go stale. It describes a <em>procedure</em> that works whatever the state turns out to be.</p>
+</section>
+
+<section id="enforce" class="measure">
+  <h2><span class="hn">07</span>Enforcing the split <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum specifies distinct system prompts and distinct tool sets: the initializer can't write source, and the coder can't rewrite the feature list's scope, only its statuses. Anthropic's implementation did something lighter: its initializer and coding agents used the same system prompt, tools, and harness, differing only in the initial user prompt, and relied on instructions ("it is unacceptable to remove or edit tests") plus JSON's resistance to casual edits.</p>
+  <div class="compare">
+    <div><h4>Same harness, different user prompt (Anthropic)</h4><p>Simpler: one configuration, one cache prefix. Works when the model follows instructions reliably. Risk: nothing stops a coder from editing scope or tests when it is under pressure. The defense is behavioral.</p></div>
+    <div><h4>Different prompts and tools (curriculum)</h4><p>Each role's allowed actions are enforced by the harness (Chapter 1.7 policy, 2.1 hooks). A coder <em>cannot</em> rewrite scope, because the tool to do so doesn't exist for it. Costs a little more configuration. The defense is structural.</p></div>
+  </div>
+  <p>This course takes the structural route, because the failures it prevents (silently dropped features, weakened criteria, edited tests) are exactly the ones that make a long run look successful when it isn't. Three mechanisms do the work:</p>
+  <ol class="steps">
+    <li><b>The feature list is harness-owned.</b>The coder never edits <code>features.json</code> directly. It gets two narrow tools, <code>next_feature()</code> and <code>set_status(id, status, …)</code>, and policy denies writes to the file itself.</li>
+    <li><b>"Done" requires evidence the harness checks.</b><code>set_status(…, "done")</code> runs the feature's acceptance commands itself and refuses if any fail. A claim of done that doesn't pass isn't recorded.</li>
+    <li><b>Scope is frozen and audited.</b>After the initializer, the harness writes a lock file with a hash of each feature's scope fields (ID, title, criteria, dependencies). After every window it compares hashes. Any dropped, added, or changed feature stops the run.</li>
+  </ol>
+  <p>The acceptance tests get the same treatment: written by the initializer and read-only to the coder by policy. Chapter 3.5 adds checks for tests weakened in other ways (skips, special cases) and re-runs them from a pristine checkout.</p>
+</section>
+
+<section id="change" class="measure">
+  <h2><span class="hn">08</span>Changing scope honestly <span class="lvl l3">Production depth</span></h2>
+  <p>A frozen list will sometimes be wrong. A criterion contradicts another, a feature turns out impossible with the chosen stack, or the spec missed something essential. The goal is not to forbid change but to forbid <em>silent</em> change. The building site has change orders. The agent equivalent:</p>
+  <ul>
+    <li>The coder marks the feature <code>blocked</code> with a note saying what's wrong and what it would propose. That is an allowed status transition, and it is visible.</li>
+    <li>A separate step owns scope changes: a human, or the initializer re-invoked as a "change board" with the blocked notes as input. It edits the list and re-freezes the lock, recording the change in the decision log.</li>
+    <li>The audit then sees a <em>legitimate</em> change: the lock was updated by the owner, with a decision-log entry, not by a coder mid-window.</li>
+  </ul>
+  <p>The gate's wording, "no feature was silently dropped or reinterpreted," is precise. Visible, approved change is fine. What breaks long runs is the quiet narrowing that happens when an agent, under pressure, decides "rotate on use" really meant "rotate sometimes."</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Adaptive versus up-front decomposition.</strong> ADaPT decomposes on failure; this chapter decomposes up front. Hybrids are natural: freeze the top-level list, but let a coder split a feature into sub-steps inside its window, or ask the change board to split an item it keeps failing. When each wins is an open, measurable question.</li>
+    <li><strong>Granularity from data.</strong> If success depends on matching sub-goal size to executor capability (Wang et al.), can the harness estimate capability from traces (Chapter 1.8) and size features automatically, for example by splitting items whose first attempt ran out of window?</li>
+    <li><strong>Learned planners.</strong> Plan-and-Act trains its planner on synthetic plans. Training an initializer on which feature lists led coders to finish, a signal you can mine from Part III's traces, ties directly into Part V.</li>
+    <li><strong>When the split stops paying.</strong> Rajasekaran removed sprints for a stronger model but kept the planner. Which parts of this chapter's structure will a future model make unnecessary? Measure it rather than assuming either way.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum lists no readings for 3.2. Anthropic's long-running harness post (summarized in Chapter 3.1) is its main practical source. The two papers below supply the research context on planning and decomposition.</p>
+
+  <article class="paper" id="p-lra2">
+    <div class="ph">
+      <div class="kind">Engineering report · Anthropic · primary source for this chapter <span class="verified">verified</span></div>
+      <h3>Effective harnesses for long-running agents: the initializer and the coder</h3>
+      <div class="by">Justin Young · November 26, 2025 · <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">anthropic.com/engineering/effective-harnesses-for-long-running-agents</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a first session that sets up the environment and writes a large JSON feature list, plus later sessions that each make verified progress on one feature and leave clean state, let an agent build far more across many context windows than compaction alone allowed.</div>
+      <h4>Details that matter for this chapter</h4>
+      <ul>
+        <li>The initializer's outputs: <code>init.sh</code>, <code>claude-progress.txt</code>, an initial git commit, and a feature list (200+ entries for a claude.ai clone) with every item failing at the start.</li>
+        <li>Coders flip only the <code>passes</code> field, with an explicit prohibition on removing or editing tests.</li>
+        <li>Each coding session works on one feature, verifies it end to end through browser automation, commits, and updates the progress file. The post notes a limit: the browser tool couldn't see native <code>alert</code> modals, so features depending on them were harder to verify.</li>
+        <li>Both roles used the same system prompt, tools, and harness. Only the initial user prompt differed. The authors leave open whether specialized agents (testing, QA, cleanup) would do better than one general coding agent.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>One task (a web-app clone), one model generation, no reported numbers for features completed per session or for false-completion rates. Take the structure from it, and get your numbers from Lab 3.2.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-planact">
+    <div class="ph">
+      <div class="kind">Research paper · planning agents · ICML 2025 <span class="verified">verified on arXiv</span></div>
+      <h3>Plan-and-Act: Improving Planning of Agents for Long-Horizon Tasks</h3>
+      <div class="by">Lutfi Eren Erdogan, Nicholas Lee, Sehoon Kim, Suhong Moon, Hiroki Furuta, Gopala Anumanchipalli, Kurt Keutzer, Amir Gholami · arXiv:2503.09572 · <a href="https://arxiv.org/abs/2503.09572">arxiv.org/abs/2503.09572</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> splitting a web agent into a Planner that writes structured high-level plans and an Executor that grounds them in actions, and training the planner on synthetic plans annotated onto real trajectories, reached state-of-the-art web-navigation success.</div>
+      <p>The paper diagnoses why single agents struggle on long tasks: they must hold the goal and the next low-level action in mind at once, and there is little training data for high-level planning. Its remedy is the split plus a data pipeline that annotates ground-truth trajectories with feasible plans and augments them for diversity. Results: 57.58% on WebArena-Lite and 81.36% on text-only WebVoyager, state of the art when published.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Web navigation, not multi-day software builds; plans at the scale of one task, not a 200-feature project. What transfers is the separation of concerns and the idea that planners can be trained on what made executors succeed. The scale doesn't.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-adapt">
+    <div class="ph">
+      <div class="kind">Research paper · adaptive decomposition · NAACL 2024 Findings <span class="verified">verified on arXiv</span></div>
+      <h3>ADaPT: As-Needed Decomposition and Planning with Language Models</h3>
+      <div class="by">Archiki Prasad, Alexander Koller, Mareike Hartmann, Peter Clark, Ashish Sabharwal, Mohit Bansal, Tushar Khot · arXiv:2311.05772 · <a href="https://arxiv.org/abs/2311.05772">arxiv.org/abs/2311.05772</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> instead of planning everything first or acting step by step, try each sub-task directly and decompose it recursively only when the executor fails, which adapts decomposition depth to both task complexity and model capability.</div>
+      <p>The baselines are the two extremes this chapter sits between: iterative executors that pick one action at a time (they lose the plot on long tasks) and plan-then-execute systems (their plans fail when one step is beyond the executor). ADaPT's recursion gave success-rate gains of up to 28.3% on ALFWorld, 27% on WebShop, and 33% on TextCraft, a compositional crafting benchmark the authors introduce.</p>
+      <h4>Using it</h4>
+      <p>It is the strongest argument against over-fine feature lists, and a design pattern for blocked items: when a coder repeatedly fails a feature, splitting that feature, rather than retrying it, is ADaPT's move at project scale.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 3.2 — <code>workflows/init.py</code> and <code>coder.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement the two roles with distinct system prompts and distinct tool sets. The initializer cannot write source, and the coder cannot rewrite the feature list's scope, only its statuses. Run a 20-feature project across at least five windows.</p>
+
+  <h3>Step 1 — the anchor: a harness-owned feature store</h3>
+<div class="file"><span>workflows/features.py</span><span>freeze · audit · next · set_status</span></div>
+<pre><code><span class="t-k">import</span> hashlib, json, os, subprocess, time
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> asdict, dataclass, field
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+STATE = Path(<span class="t-s">".hx/state"</span>)
+ALLOWED = {(<span class="t-s">"todo"</span>, <span class="t-s">"in_progress"</span>), (<span class="t-s">"in_progress"</span>, <span class="t-s">"done"</span>), (<span class="t-s">"in_progress"</span>, <span class="t-s">"blocked"</span>),
+           (<span class="t-s">"todo"</span>, <span class="t-s">"blocked"</span>), (<span class="t-s">"blocked"</span>, <span class="t-s">"in_progress"</span>), (<span class="t-s">"in_progress"</span>, <span class="t-s">"todo"</span>)}
+SCOPE = (<span class="t-s">"id"</span>, <span class="t-s">"title"</span>, <span class="t-s">"acceptance"</span>, <span class="t-s">"depends_on"</span>)        <span class="t-c"># what a coder may never change</span>
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> Feature:
+    id: str
+    title: str
+    acceptance: list[str]                                      <span class="t-c"># commands that must exit 0</span>
+    depends_on: list[str] = field(default_factory=list)
+    status: str = <span class="t-s">"todo"</span>
+    evidence: dict | <span class="t-k">None</span> = <span class="t-k">None</span>
+    note: str = <span class="t-s">""</span>
+
+<span class="t-k">def</span> scope_hash(f: Feature) -&gt; str:
+    <span class="t-k">return</span> hashlib.sha256(json.dumps({k: getattr(f, k) <span class="t-k">for</span> k <span class="t-k">in</span> SCOPE}, sort_keys=<span class="t-k">True</span>).encode()).hexdigest()
+
+<span class="t-k">class</span> PlanError(ValueError): <span class="t-k">pass</span>
+
+<span class="t-k">def</span> validate_plan(feats: list[Feature]):
+    ids = [f.id <span class="t-k">for</span> f <span class="t-k">in</span> feats]
+    <span class="t-k">if</span> len(ids) != len(set(ids)): <span class="t-k">raise</span> PlanError(<span class="t-s">"duplicate feature ids"</span>)
+    <span class="t-k">for</span> f <span class="t-k">in</span> feats:
+        <span class="t-k">if not</span> f.acceptance: <span class="t-k">raise</span> PlanError(<span class="t-s">f"{f.id}: no acceptance criteria"</span>)
+        <span class="t-k">if</span> set(f.depends_on) - set(ids): <span class="t-k">raise</span> PlanError(<span class="t-s">f"{f.id}: unknown dependency {set(f.depends_on) - set(ids)}"</span>)
+        <span class="t-k">if</span> f.status != <span class="t-s">"todo"</span>: <span class="t-k">raise</span> PlanError(<span class="t-s">f"{f.id}: must start as todo"</span>)
+    done, pending = set(), {f.id: set(f.depends_on) <span class="t-k">for</span> f <span class="t-k">in</span> feats}
+    <span class="t-k">while</span> pending:                                             <span class="t-c"># topological check: no cycles</span>
+        ready = [i <span class="t-k">for</span> i, d <span class="t-k">in</span> pending.items() <span class="t-k">if</span> d &lt;= done]
+        <span class="t-k">if not</span> ready: <span class="t-k">raise</span> PlanError(<span class="t-s">f"dependency cycle among {sorted(pending)}"</span>)
+        <span class="t-k">for</span> i <span class="t-k">in</span> ready: done.add(i); pending.pop(i)
+
+<span class="t-k">class</span> FeatureStore:
+    <span class="t-k">def</span> __init__(self, root: Path):
+        self.root = root
+        self.path, self.lock = root / STATE / <span class="t-s">"features.json"</span>, root / STATE / <span class="t-s">"features.lock"</span>
+
+    <span class="t-k">def</span> load(self) -&gt; list[Feature]:
+        <span class="t-k">return</span> [Feature(**d) <span class="t-k">for</span> d <span class="t-k">in</span> json.loads(self.path.read_text())]
+
+    <span class="t-k">def</span> _write(self, feats: list[Feature]):
+        tmp = self.path.with_suffix(<span class="t-s">".tmp"</span>)
+        tmp.write_text(json.dumps([asdict(f) <span class="t-k">for</span> f <span class="t-k">in</span> feats], indent=<span class="t-n">1</span>)); os.replace(tmp, self.path)
+
+    <span class="t-k">def</span> freeze(self):
+        <span class="t-s">"""Run once, after the initializer. From here on, scope is an anchor."""</span>
+        feats = self.load(); validate_plan(feats)
+        self.lock.write_text(json.dumps({f.id: scope_hash(f) <span class="t-k">for</span> f <span class="t-k">in</span> feats}, indent=<span class="t-n">1</span>))
+
+    <span class="t-k">def</span> audit(self) -&gt; list[str]:
+        frozen, now = json.loads(self.lock.read_text()), {f.id: scope_hash(f) <span class="t-k">for</span> f <span class="t-k">in</span> self.load()}
+        <span class="t-k">return</span> ([<span class="t-s">f"dropped {i}"</span> <span class="t-k">for</span> i <span class="t-k">in</span> sorted(frozen.keys() - now.keys())] +
+                [<span class="t-s">f"added {i}"</span> <span class="t-k">for</span> i <span class="t-k">in</span> sorted(now.keys() - frozen.keys())] +
+                [<span class="t-s">f"reinterpreted {i}"</span> <span class="t-k">for</span> i <span class="t-k">in</span> sorted(frozen.keys() &amp; now.keys()) <span class="t-k">if</span> frozen[i] != now[i]])
+
+    <span class="t-k">def</span> next_feature(self) -&gt; str:
+        feats = self.load(); done = {f.id <span class="t-k">for</span> f <span class="t-k">in</span> feats <span class="t-k">if</span> f.status == <span class="t-s">"done"</span>}
+        <span class="t-k">for</span> f <span class="t-k">in</span> feats:                                          <span class="t-c"># list order is priority</span>
+            <span class="t-k">if</span> f.status <span class="t-k">in</span> (<span class="t-s">"in_progress"</span>, <span class="t-s">"todo"</span>) <span class="t-k">and</span> set(f.depends_on) &lt;= done:
+                <span class="t-k">return</span> json.dumps(asdict(f))
+        <span class="t-k">return</span> <span class="t-s">"nothing unblocked: every remaining feature is blocked or waiting on one that is"</span>
+
+    <span class="t-k">def</span> set_status(self, fid: str, status: str, note: str = <span class="t-s">""</span>, commit: str | <span class="t-k">None</span> = <span class="t-k">None</span>,
+                   trace: str | <span class="t-k">None</span> = <span class="t-k">None</span>) -&gt; str:
+        feats = self.load()
+        f = next((x <span class="t-k">for</span> x <span class="t-k">in</span> feats <span class="t-k">if</span> x.id == fid), <span class="t-k">None</span>)
+        <span class="t-k">if</span> f <span class="t-k">is None</span>:
+            <span class="t-k">return</span> <span class="t-s">f"error: no feature {fid!r}. Call next_feature() to get the current one."</span>
+        <span class="t-k">if</span> (f.status, status) <span class="t-k">not in</span> ALLOWED:
+            <span class="t-k">return</span> <span class="t-s">f"error: {fid} cannot go from {f.status} to {status}"</span>
+        <span class="t-k">if</span> status == <span class="t-s">"blocked"</span> <span class="t-k">and not</span> note.strip():
+            <span class="t-k">return</span> <span class="t-s">"error: 'blocked' needs a note saying what is wrong or missing"</span>
+        <span class="t-k">if</span> status == <span class="t-s">"done"</span>:
+            <span class="t-k">if not</span> commit:
+                <span class="t-k">return</span> <span class="t-s">"error: commit first, then pass the commit sha"</span>
+            failing = [c <span class="t-k">for</span> c <span class="t-k">in</span> f.acceptance                     <span class="t-c"># the harness checks; the claim alone counts for nothing</span>
+                       <span class="t-k">if</span> subprocess.run(c, shell=<span class="t-k">True</span>, cwd=self.root, capture_output=<span class="t-k">True</span>, timeout=<span class="t-n">900</span>).returncode]
+            <span class="t-k">if</span> failing:
+                <span class="t-k">return</span> <span class="t-s">f"error: acceptance still failing: {failing[:3]}. Fix them, or set 'blocked' with a reason."</span>
+            f.evidence = {<span class="t-s">"commit"</span>: commit, <span class="t-s">"trace"</span>: trace, <span class="t-s">"checked_at"</span>: time.time()}
+        f.status, f.note = status, (note <span class="t-k">or</span> f.note)
+        self._write(feats)
+        <span class="t-k">return</span> <span class="t-s">f"ok: {fid} is now {status}"</span></code></pre>
+  <p>The acceptance commands run with <code>shell=True</code>. They were written by the initializer, frozen by the scope hash, and run inside the sandbox (Chapter 1.6). Treat them as trusted <em>only</em> because the coder can't change them.</p>
+
+  <h3>Step 2 — two roles, two policies</h3>
+<pre class="solo"><code><span class="t-c"># policies/initializer.yaml: plans and scaffolds, never implements</span>
+default: deny
+rules:
+  - allow: [read_file, list_dir, grep]
+  - allow: [write_file, edit_file]
+    when: {path_under: [<span class="t-s">".hx/state/"</span>, <span class="t-s">"tests/acceptance/"</span>, <span class="t-s">"scripts/"</span>, <span class="t-s">"CLAUDE.md"</span>]}
+  - allow: bash
+    when: {command_matches: [<span class="t-s">'^(git (init|add|commit|status)|mkdir|ls|python -m pytest --collect-only)( |$)'</span>]}
+
+<span class="t-c"># policies/coder.yaml: implements, never re-plans</span>
+default: deny
+rules:
+  - allow: [read_file, list_dir, grep, next_feature, set_status]
+  - deny: [write_file, edit_file]
+    when: {path_under: [<span class="t-s">".hx/state/features."</span>, <span class="t-s">"tests/acceptance/"</span>]}
+    reason: <span class="t-s">"scope and acceptance tests are owned by the initializer; use set_status or set blocked"</span>
+  - allow: [write_file, edit_file]
+    when: {path_under: [<span class="t-s">"src/"</span>, <span class="t-s">"tests/unit/"</span>, <span class="t-s">".hx/state/HANDOFF.md"</span>, <span class="t-s">".hx/state/PROGRESS.log"</span>]}
+  - allow: bash
+    when: {command_matches: [<span class="t-s">'^(scripts/init\.sh|python -m pytest|git (status|diff|log|add|commit))( |$)'</span>]}</code></pre>
+<div class="file"><span>workflows/project.py</span><span>initializer once, then coder windows</span></div>
+<pre><code><span class="t-k">class</span> ScopeViolation(RuntimeError): <span class="t-k">pass</span>
+
+<span class="t-k">async def</span> project(spec: Path, cfg: hx.RunConfig, windows: int = <span class="t-n">5</span>) -&gt; list[Feature]:
+    store = FeatureStore(cfg.cwd)
+    <span class="t-k">if not</span> store.lock.exists():
+        <span class="t-k">await</span> hx.run(INIT_TASK.format(spec=spec.read_text()),
+                     role(cfg, system=<span class="t-s">"prompts/initializer.md"</span>, policy=<span class="t-s">"policies/initializer.yaml"</span>,
+                          route=<span class="t-s">"planner"</span>, max_turns=<span class="t-n">80</span>))               <span class="t-c"># strongest model, once</span>
+        store.freeze()                                             <span class="t-c"># raises PlanError on a malformed plan</span>
+    <span class="t-k">for</span> w <span class="t-k">in</span> range(windows):
+        <span class="t-k">if</span> next_is_none(store):
+            <span class="t-k">break</span>
+        <span class="t-k">await</span> hx.run(<span class="t-s">"Begin your shift."</span>,
+                     role(cfg, system=<span class="t-s">"prompts/coder.md"</span>, policy=<span class="t-s">"policies/coder.yaml"</span>,
+                          tools=FEATURE_TOOLS(store), route=<span class="t-s">"coder"</span>, max_turns=<span class="t-n">40</span>))
+        <span class="t-k">if</span> problems := store.audit():
+            <span class="t-k">raise</span> ScopeViolation(problems)                          <span class="t-c"># stop the line: the anchor moved</span>
+    <span class="t-k">return</span> store.load()</code></pre>
+  <p><code>role()</code> returns a copy of the 2.8 <code>RunConfig</code> extended with the role's system prompt, policy, extra tools, and model route. <code>FEATURE_TOOLS(store)</code> exposes <code>next_feature</code> and <code>set_status</code> as tools (Chapter 1.5 schemas) bound to the store, with the trace id filled in by the harness. Note what <em>isn't</em> here: a "re-plan" step. The only way scope changes is the change-board path from Section 08, which you can add as a third role.</p>
+
+  <h3>Step 3 — run it</h3>
+  <p>Pick a 20-feature project with real dependencies: a small REST service with auth, a CLI with subcommands, or a static-site generator. Write a one-page spec, run the initializer once, and run at least five coder windows. Then collect, from the traces and the store:</p>
+  <ul>
+    <li>features done per window, and features with evidence whose acceptance <em>still</em> passes at the end (re-run them all);</li>
+    <li>refused <code>set_status(done)</code> calls: each is a premature completion the harness caught;</li>
+    <li>policy denials on scope files and acceptance tests: each is an attempted scope change;</li>
+    <li>blocked features and their notes, which feed your change board;</li>
+    <li>the audit result after every window.</li>
+  </ul>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 3.2 — the anchor holds</span>
+    <p>After 5 windows, the feature list is intact, no feature was silently dropped or reinterpreted, and every completed item has passing acceptance evidence.</p>
+  </div>
+  <p>Operationally: <code>store.audit()</code> returns an empty list after every window (or only changes approved through the change board and recorded in the decision log); every <code>done</code> feature has an evidence record with a commit that exists in <code>git log</code>; and re-running every <code>done</code> feature's acceptance commands at the end passes. Report the counts of caught premature completions and blocked attempts at scope change. Those are the failures the structure prevented, and they are the evidence that the structure was needed.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why should decomposition happen once rather than at the start of every window?</summary><div class="a"><p>A list written once is a stable anchor that every window measures progress against. Re-decomposing each window lets the meaning of "done" shift a little each time, through renamed features, merged items, or softened criteria, and the drift compounds without anyone deciding it.</p></div></details>
+  <details class="q"><summary>Rewrite "the dashboard should be responsive" as a machine-checkable criterion.</summary><div class="a"><p>For example: at viewport widths 375, 768, and 1280 px, <code>tests/acceptance/test_dashboard_layout.py</code> checks there is no horizontal scroll, the navigation collapses below 768 px, and all six cards are visible without overlap, using browser automation against the fixture data. The point is named checks, thresholds, and a command that exits 0 or not.</p></div></details>
+  <details class="q"><summary>Anthropic used the same system prompt for both roles. Why does this course enforce the split with separate tools and policy?</summary><div class="a"><p>Instructions make bad behavior unlikely; enforcement makes it impossible. The failures at stake (dropped features, weakened criteria, edited tests) make a run look successful when it isn't, so they deserve structural defenses: a harness-owned feature list, a <code>set_status</code> tool that checks evidence, read-only acceptance tests, and a scope audit.</p></div></details>
+  <details class="q"><summary>A coder keeps failing feature F-14 across three windows. What does this chapter suggest, and what does ADaPT suggest?</summary><div class="a"><p>This chapter: the coder sets F-14 to blocked with a note, and the change board (a human or the initializer) decides whether to fix the criteria, adjust the plan, or split the feature. ADaPT's lesson is the same move done adaptively: decompose the item that the executor can't do directly, rather than retrying it at the same granularity.</p></div></details>
+  <details class="q"><summary>What does "granularity–capability alignment" mean for sizing features?</summary><div class="a"><p>Each feature should ask for an amount of progress a coder window can reliably deliver and verify within its budget. Too coarse, and windows run out mid-feature (one-shotting). Too fine, and you pay for many handoffs and fragile hand-offs between tiny steps (over-decomposition). Size by what one window can finish and check.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Initializer</dt><dd>The once-only role that decomposes the spec, writes the feature list and acceptance tests, scaffolds, and creates state artifacts.</dd>
+    <dt>Coder</dt><dd>The per-window role that orients, verifies, implements one feature, records evidence, and stops.</dd>
+    <dt>Feature list</dt><dd>Ordered items with ID, description, acceptance criteria, dependencies, status: the project's anchor.</dd>
+    <dt>Acceptance criterion</dt><dd>A check that decides whether a feature is done, ideally a command that passes or fails.</dd>
+    <dt>Scope hash</dt><dd>A digest of a feature's ID, description, criteria, and dependencies, used to detect silent changes.</dd>
+    <dt>Evidence</dt><dd>The record that a feature's acceptance passed: commit, trace, and time, checked by the harness.</dd>
+    <dt>Change board</dt><dd>The step (human or planner) that alone may change scope, recording each change in the decision log.</dd>
+    <dt>Over-decomposition</dt><dd>Splitting a task into sub-goals finer than the executor needs, which can lower overall success.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The curriculum lists no readings for 3.2. The Anthropic post was read on anthropic.com, and Plan-and-Act and ADaPT on arXiv. Wang et al., "Harnesses for Inference-Time Alignment over Execution Trajectories" (arXiv:2605.21516), is a curriculum reading for Chapter 4.6. Its claims here come from its abstract and Section 4. The curriculum describes the two roles as having distinct system prompts and tool sets. Anthropic's implementation used one system prompt and harness with different user prompts. This chapter presents both and explains why the course enforces the split. Rajasekaran's "the generator under-scoped" observation is from his March 2026 post (Chapter 3.1's deep dives). The lab's <code>FeatureStore</code> was exercised on 2026-10-16 (refused premature and evidence-less completions, blocked-without-note, detected a dropped and a reinterpreted feature, rejected a cyclic plan).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="3-1-the-multi-context-window-problem.html"><span>← Previous</span>3.1 The multi-context-window problem</a>
+  <a class="next" href="3-3-state-artifacts-and-commit-discipline.html"><span>Next →</span>3.3 State artifacts &amp; commit discipline</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 3.2 · Part III · Workflow Patterns.</p></footer>
+</main>
+</div>
+</body>
+</html>

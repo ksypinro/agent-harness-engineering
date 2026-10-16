@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.3 Weakness Mining — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.3: Self-Harness's three-stage loop — mining model-specific weaknesses from traces, proposing diverse yet minimal edits, validating with regression tests — why executable changes beat generic instructions, model-specificity of accepted edits, overfitting mechanics and the held-out caveat, demonstration-guided evolution under sparse feedback (DemoEvolve), and a ten-iteration lab with a regression budget.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.3</div>
+  <nav id="toc">
+    <a href="#specific"><span class="n">01</span><span>Specificity is everything</span><i class="lv dot1"></i></a>
+    <a href="#stages"><span class="n">02</span><span>Three separate stages</span><i class="lv dot1"></i></a>
+    <a href="#mining"><span class="n">03</span><span>Weakness mining</span><i class="lv dot2"></i></a>
+    <a href="#proposal"><span class="n">04</span><span>Diverse yet minimal</span><i class="lv dot2"></i></a>
+    <a href="#validation"><span class="n">05</span><span>Validation</span><i class="lv dot2"></i></a>
+    <a href="#executable"><span class="n">06</span><span>Executable beats exhortation</span><i class="lv dot3"></i></a>
+    <a href="#model"><span class="n">07</span><span>Model-specificity</span><i class="lv dot3"></i></a>
+    <a href="#overfit"><span class="n">08</span><span>Overfitting mechanics</span><i class="lv dot3"></i></a>
+    <a href="#sparse"><span class="n">09</span><span>Sparse feedback</span><i class="lv dot4"></i></a>
+    <a href="#frontier"><span class="n">10</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">11</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">12</span><span>Lab 4.3</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-2-observability-driven-evolution.html"><b>← Previous</b>4.2 Observability-driven evolution</a>
+    <a href="4-4-harness-as-optimization.html"><b>Next →</b>4.4 Harness as optimization</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 11</div>
+  <span class="badge">Chapter 4.3 · Weeks 24–26</span>
+  <h1>Weakness Mining</h1>
+  <p class="standfirst">"The agent failed" can't be acted on. "This model, in this harness, keeps rerunning the same failing command" can. Self-Harness builds its evolution loop around that distinction. It mines a model's specific, recurring failure patterns from its traces, proposes several small edits each tied to one pattern, and accepts an edit only if it survives regression testing. Its central finding is a warning about a common habit: the improvements came from concrete executable changes, not from adding instructions like "be careful." This chapter builds the loop, explains why its three stages must stay separate, measures how model-specific its results are, and catalogs the ways such a loop fools itself.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P11 · weeks 24–26</dd></div>
+    <div><dt>Lab output</dt><dd><code>evolve/mine.py</code>, <code>propose.py</code>, <code>validate.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>1.8, 3.6, 4.1, 4.2</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Name the weakness; fix it minimally; test for regressions.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Detectors, proposal constraints, acceptance rules.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Executable edits, model-specificity, overfitting.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Sparse feedback, demonstrations, split hygiene.</div>
+  </div>
+</header>
+
+<section id="specific" class="measure">
+  <h2><span class="hn">01</span>Specificity is everything <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A coach watching game film doesn't conclude "the team played badly." They conclude "our left back keeps stepping up too early on through-balls," and drill exactly that. A vague diagnosis leads to vague practice, which changes nothing.</p>
+  <p>The curriculum's example of a mined weakness has the right shape: "this model, in this harness, habitually forgets to check the exit status of a chained command." It names a <em>model</em> (another may not have the habit), a <em>harness</em> (the habit may depend on how tools present output), a <em>mechanism</em> (exit status unchecked), and a <em>frequency</em> (habitually). Each part points toward a fix: a tool that surfaces exit codes prominently, or middleware that blocks a follow-up command after an unchecked failure.</p>
+</section>
+
+<section id="stages" class="measure">
+  <h2><span class="hn">02</span>Three stages, and why they're separate <span class="lvl l1">Foundations</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 190" role="img" aria-label="The Self-Harness loop. The current harness with a fixed model runs on the held-in tasks to produce traces. Weakness mining clusters verifier-grounded failures into named, model-specific patterns. Harness proposal generates several branches, each a minimal edit targeting one weakness. Proposal validation evaluates each branch against the current harness on held-in and held-out tasks and accepts only edits that improve without degrading either split. The accepted harness becomes the current harness for the next round.">
+    <defs><marker id="sh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="10.5" text-anchor="middle">
+      <rect x="15" y="65" width="120" height="56" rx="8" fill="var(--accent)"/><text x="75" y="88" fill="var(--surface)" font-weight="700">current harness</text><text x="75" y="104" fill="var(--surface)">fixed model · held-in runs</text>
+      <rect x="165" y="65" width="140" height="56" rx="8" fill="var(--teal)"/><text x="235" y="88" fill="var(--surface)" font-weight="700">1 weakness mining</text><text x="235" y="104" fill="var(--surface)">verifier-grounded patterns</text>
+      <rect x="335" y="65" width="150" height="56" rx="8" fill="var(--violet)"/><text x="410" y="88" fill="var(--surface)" font-weight="700">2 harness proposal</text><text x="410" y="104" fill="var(--surface)">K branches · each minimal</text>
+      <rect x="515" y="65" width="190" height="56" rx="8" fill="var(--warn)"/><text x="610" y="88" fill="var(--surface)" font-weight="700">3 proposal validation</text><text x="610" y="104" fill="var(--surface)">held-in + held-out · no regressions</text>
+    </g>
+    <path d="M137 93 L161 93" stroke="var(--ink-3)" marker-end="url(#sh)"/><path d="M307 93 L331 93" stroke="var(--ink-3)" marker-end="url(#sh)"/><path d="M487 93 L511 93" stroke="var(--ink-3)" marker-end="url(#sh)"/>
+    <path d="M610 123 C 610 175, 75 175, 75 125" stroke="var(--pass)" stroke-width="1.6" fill="none" marker-end="url(#sh)"/>
+    <text x="340" y="170" text-anchor="middle" font-size="10" fill="var(--pass)">accepted edit → new current harness</text>
+    <text x="410" y="40" text-anchor="middle" font-size="10" fill="var(--fail)">the proposer sees held-in traces only</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The loop, with the same fixed model in every role. Separating the stages means each one's quality can be measured and each one's failure diagnosed on its own.</figcaption>
+  </figure>
+  <div class="tw"><table>
+    <thead><tr><th>Stage</th><th>Job</th><th>If merged with the next stage</th></tr></thead>
+    <tbody>
+      <tr><td><b>1 Weakness mining</b></td><td>Name model-specific failure patterns from execution traces</td><td>Proposals target whatever caught the proposer's eye, not what fails most</td></tr>
+      <tr><td><b>2 Harness proposal</b></td><td>Generate diverse yet minimal modifications, each tied to a named weakness</td><td>Edits get large and vague; attribution and revert become impossible</td></tr>
+      <tr><td><b>3 Proposal validation</b></td><td>Accept only after regression testing on held-out tasks</td><td>The loop grades its own homework on the data that inspired it, which is overfitting</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="mining" class="measure">
+  <h2><span class="hn">03</span>Weakness mining <span class="lvl l2">Working knowledge</span></h2>
+  <p>Self-Harness runs the fixed model under the current harness on the <em>held-in</em> split and clusters the execution traces into <strong>verifier-grounded</strong> failure patterns. A failure counts because the benchmark's official verifier says the task failed, not because the agent or an LLM judge thinks so. The patterns it found were concrete and different for each model:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Model</th><th>Weaknesses its accepted edits addressed (Terminal-Bench 2.0)</th></tr></thead>
+    <tbody>
+      <tr><td>MiniMax M2.5</td><td>Created required output files too late; mishandled structured (schema-invalid) tool content; let tool-use loops run on unproductively</td></tr>
+      <tr><td>Qwen3.5-35B-A3B</td><td>Didn't check dependencies in advance; repeated failed commands; explored endlessly; failed to produce required artifacts after tool errors</td></tr>
+      <tr><td>GLM-5</td><td>Lost environment settings between shell commands; stayed in exploration too long before implementing</td></tr>
+    </tbody>
+  </table></div>
+  <p>Mining can be done by an LLM reading the evidence corpus (4.2) or by detectors over trace events. In practice you want both. Detectors are cheap, reproducible, and countable, so you can measure a weakness's rate before and after an edit. LLM clustering finds patterns you didn't think to write detectors for, and then you turn the good ones into detectors.</p>
+</section>
+
+<section id="proposal" class="measure">
+  <h2><span class="hn">04</span>Proposal: diverse yet minimal <span class="lvl l2">Working knowledge</span></h2>
+  <p>Self-Harness generates several proposal <em>branches</em> per round. "Diversity is encouraged across proposal branches, while minimality is enforced within each branch." The curriculum explains both requirements:</p>
+  <ul>
+    <li><strong>Minimal</strong>, because "large edits confound attribution and are hard to revert." A 200-line edit that improves pass rate tells you nothing about <em>which</em> part helped. Its other changes ride along untested, and some of them interact (4.2: components don't add up).</li>
+    <li><strong>Diverse</strong>, because "the first idea is rarely the best." Branches should differ in the weakness targeted, the harness surface touched (prompt, tool, middleware, configuration), or the hypothesis about how to fix it.</li>
+  </ul>
+  <p>Self-Harness could only change a declared harness-definition file: instruction, tools, verification guidance, and other configuration points of its minimal seed, which was a short benchmark-facing system prompt plus default filesystem and shell tools. That restriction is Chapter 4.1's allowlist in practice. The proposer can't touch the model, the budget, the benchmark environment, or the evaluator.</p>
+</section>
+
+<section id="validation" class="measure">
+  <h2><span class="hn">05</span>Validation: regression testing before acceptance <span class="lvl l2">Working knowledge</span></h2>
+  <p>Each branch becomes a candidate harness, and both the candidate and the current harness are evaluated on the held-in <em>and</em> held-out splits, with two repeated attempts each. Self-Harness's acceptance rule is conservative: a candidate is accepted only if it improves at least one split <em>without degrading the other</em>. Formally, Δ<sub>in</sub> ≥ 0, Δ<sub>ho</sub> ≥ 0, and max(Δ<sub>in</sub>, Δ<sub>ho</sub>) &gt; 0, counted in passed tasks. A trade that gains more on one split than it loses on the other is still rejected.</p>
+  <p>The curriculum asks for a stricter rule, a <strong>regression budget</strong>: "reject any edit that degrades any previously-passing task, even if the aggregate improves." That works per task rather than per split. A split-level count can hide a real regression behind an unrelated gain, which is exactly what Chapter 4.2's regression blindness predicts will happen.</p>
+</section>
+
+<section id="executable" class="measure">
+  <h2><span class="hn">06</span>Executable beats exhortation <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum calls this "the central finding to absorb." Self-Harness reports that the loop "does more than simply make the prompt longer or add generic instructions. Instead, it introduces targeted changes that reflect the recurring problems each model encounters," turning weaknesses into concrete harness interventions. Its retained edits included code-level changes: middleware triggered by tool errors, checks that verifier-required artifacts exist, retry discipline that stops repeated failed commands, tools whose environment changes persist across shell calls, and on SWE-bench Verified, a fuller fail-to-pass verification cycle that installs missing dependencies and reruns the exact failing tests.</p>
+  <div class="compare">
+    <div><h4>Exhortation (the null hypothesis)</h4><p>"Be careful to check command output." "Think step by step." "Make sure all required files exist." Cheap to write, easy to accept on a noisy run, and usually swamped by the model's existing habits within a few turns.</p></div>
+    <div><h4>Executable change</h4><p>A tool result that prints <code>EXIT 1</code> on its own line. Middleware that, after a non-zero exit, injects "the previous command failed; address it before continuing." A finish-time check that lists required artifacts and refuses to stop until they exist. The behavior is <em>enforced</em>, not requested.</p></div>
+  </div>
+  <p>This is Chapter 1.7's principle again: rules enforced by the harness beat rules stated in the prompt. It is also AHE's ablation from Chapter 4.2, where an evolved system prompt alone <em>lowered</em> the score while tools, middleware, and memory each raised it. In the lab, add a generic-exhortation proposal to every round as an explicit control. If it gets accepted as often as targeted edits, your validation is too weak to tell them apart.</p>
+</section>
+
+<section id="model" class="measure">
+  <h2><span class="hn">07</span>Model-specificity, empirically <span class="lvl l3">Production depth</span></h2>
+  <p>On a 64-task subset of Terminal-Bench 2.0 (excluding tasks that need unstable web resources or multimodal input), starting from the minimal seed, held-out pass rates rose:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Model</th><th>Held-in</th><th>Held-out</th></tr></thead>
+    <tbody>
+      <tr><td>MiniMax M2.5</td><td>43.0 → 50.0</td><td><b>40.5 → 61.9</b></td></tr>
+      <tr><td>Qwen3.5-35B-A3B</td><td>15.1 → 36.0</td><td><b>23.8 → 38.1</b></td></tr>
+      <tr><td>GLM-5</td><td>47.7 → 57.0</td><td><b>42.9 → 57.1</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>On SWE-bench Verified and AppWorld, every model also improved on both splits, with overall gains of 3.5–22.0 and 10.3–40.6 points respectively, and relative gains up to 132%. Across all nine model–benchmark combinations, every final harness improved both splits.</p>
+  <p>The accepted edits differed by model. The <em>kinds</em> of mechanism were shared (artifact handling, recovery, runtime control), but "the concrete implementation of these mechanisms remains model-specific." This is the curriculum's evidence that "'best practices' harness advice has limited transfer," and it sits in tension with AHE's transfer result (4.2). Chapter 4.7 makes the tension an experiment.</p>
+</section>
+
+<section id="overfit" class="measure">
+  <h2><span class="hn">08</span>Overfitting mechanics <span class="lvl l3">Production depth</span></h2>
+  <p>"With a small task set and many proposals, you will find edits that pass validation by luck." The arithmetic is Chapter 3.6's multiple-comparisons problem. Ten rounds of five proposals is fifty tests. If each accepts a useless edit with a 5% chance through noise, you expect two or three lucky acceptances. Defenses from the curriculum: rotating held-out sets, minimum effect sizes, multiple seeds per validation, and the regression budget.</p>
+  <div class="note errata"><span class="h">"Held-out" can mean two things</span><p>In Self-Harness, the held-out split "is never shown to the proposer and is used only by the automatic promotion gate." That makes it unseen by the <em>proposer</em> but used for <em>selection</em>: candidates are accepted because they did well on it. Selection on a split biases that split's scores upward, the same reason Chapter 3.6 separates validation from test. Self-Harness's held-out gains are real evidence the edits transfer beyond the traces the proposer read, but an unbiased estimate needs a <strong>third, untouched test split</strong> evaluated once at the end. The lab uses three splits. Chapter 4.7 returns to this problem, which the curriculum calls "the harness-side of overfitting."</p></div>
+</section>
+
+<section id="sparse" class="measure">
+  <h2><span class="hn">09</span>When feedback is sparse: demonstrations <span class="lvl l4">Research frontier</span></h2>
+  <p>Weakness mining assumes failures are frequent and attributable. Some tasks don't cooperate: long games, multi-hour workflows, tasks where the outcome is one number at the end. Each rollout is expensive, and a pass/fail signal says nothing about <em>which</em> decision went wrong.</p>
+  <p>DemoEvolve (2026) addresses this with <strong>human demonstrations</strong>. The coding agent that evolves the harness examines demonstrations alongside its own rollout history, extracts strategies <em>and the conditions under which they apply</em>, and turns them into reusable harness components. Demonstrations keep what textual advice loses: the alignment between state, action, and outcome, so the agent sees <em>when</em> a strategy applies, not just that it exists. On held-out seeds in two roguelike deck-building games, it raised mean final-round progress from 16.83 to 20.00 in Balatro and mean floor reached from 18.17 to 28.83 in Slay the Spire 2 over the base harnesses. It compared demonstration guidance against self-rollout evolution and retrieved textual knowledge under the same budget.</p>
+  <p>For harness engineers, the transferable idea is a source of evidence beyond your own failures. A handful of expert traces (a senior engineer doing the task, recorded through the same harness) can seed mining when your agent rarely succeeds and so rarely shows what success looks like.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">10</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Weakness detectors as a library.</strong> If mined weaknesses recur across models (late artifacts, repeated failed commands), a shared detector library could make mining cheap and comparable. Which weaknesses are universal and which model-specific is an open empirical map.</li>
+    <li><strong>Merging accepted edits.</strong> Self-Harness promotes the best branch each round. With interacting components (4.2), merging several accepted edits needs re-validation. How to search combinations efficiently is Chapter 4.4's question.</li>
+    <li><strong>Mining from deployment.</strong> Benchmarks are clean. Production traces are messy, private, and lack verifiers. Mining weaknesses from real usage with weak or delayed signals (user corrections, reverts, escalations) is where this has to go to matter, and where SEA-Eval's intervention signals (3.1) apply.</li>
+    <li><strong>Edits that should expire.</strong> A weakness mined for one model version may vanish in the next, as context anxiety did (3.1). A model upgrade should trigger re-validation of every accepted edit, and removal of those that no longer pay.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">11</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-selfharness">
+    <div class="ph">
+      <div class="kind">Primary text for this module <span class="verified">verified (arXiv full text, v3)</span></div>
+      <h3>Self-Harness: Harnesses That Improve Themselves</h3>
+      <div class="by">Hangfan Zhang, Shao Zhang, et al. · Shanghai Artificial Intelligence Laboratory · arXiv:2606.09498 (v3, August 2026) · <a href="https://arxiv.org/abs/2606.09498">arxiv.org/abs/2606.09498</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a fixed model improves its own harness, with no human engineers and no stronger external optimizer, by mining its verifier-grounded failure patterns, proposing diverse minimal edits, and accepting only edits that pass regression testing, improving all nine model–benchmark combinations on both splits.</div>
+      <h4>Design</h4>
+      <p>A deliberately minimal seed harness built on a LangChain agent SDK (short system prompt, default filesystem and shell tools). An editable surface restricted to a declared harness-definition file. The same fixed model is used as agent and as proposer, so it is self-improvement, not distillation from a stronger model. Benchmarks: Terminal-Bench 2.0 (64-task subset), SWE-bench Verified, AppWorld. Models: MiniMax M2.5, Qwen3.5-35B-A3B, GLM-5. Each task split is fixed in advance, and each pass rate is averaged over two attempts.</p>
+      <h4>Findings</h4>
+      <p>See Sections 06–07: gains on every combination, edits that are executable and model-specific, mechanisms clustered by benchmark (artifact handling and runtime control on Terminal-Bench, patch validation and executable verification on SWE-bench, complete state retrieval and completion semantics on AppWorld). Trace-level comparisons show how a retained edit changes behavior. For example, a GLM-5 SWE-bench run that previously stopped at a syntax check now runs the fail-to-pass tests.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Two attempts per evaluation is thin for the per-task decisions the acceptance rule makes (3.6). The held-out split is used for selection (§08), so its gains are optimistic estimates. The 64-task subset excludes the hardest-to-run tasks. None of this undoes the qualitative result, but the gate in this chapter asks for more seeds and a third split.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-demoevolve">
+    <div class="ph">
+      <div class="kind">Research paper · sparse-feedback evolution · curriculum reading <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>DemoEvolve: Demonstration-Guided Harness Evolution under Sparse Feedback</h3>
+      <div class="by">Lirong Che, Yuzhe Yang, Peiwen Lin, Xu Cao, et al. · arXiv:2605.24539 (v2, September 2026) · <a href="https://arxiv.org/abs/2605.24539">arxiv.org/abs/2605.24539</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> when rollouts are expensive and outcomes sparse and delayed, give the evolving coding agent human demonstrations as well as its own rollouts, so it can extract strategies with their applicability conditions and turn them into harness components.</div>
+      <p>The testbed is turn-based roguelike games (Balatro, Slay the Spire 2), chosen because their seed-dependent dynamics and sparse, high-variance outcomes make it hard to tell which capability is missing. The comparison holds the evolution procedure and interaction budget fixed and varies the guidance: self-rollouts only, retrieved textual knowledge, or demonstrations. Demonstrations produced the largest held-out improvements and, the authors argue, more auditable harness components.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Games, not software tasks, and demonstrations require someone who can perform the task. The idea transfers. The numbers are domain-specific.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">12</span>Lab 4.3 — mine, propose, validate <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement <code>evolve/mine.py</code>, <code>evolve/propose.py</code>, and <code>evolve/validate.py</code>. Run the full loop for 10 iterations on a fixed model with a 40-task train / 20-task held-out split. Per §08, also keep a <strong>third, 15-task test split</strong> that nothing touches until the end. Deliver the accepted-edit log with the weakness each targets, the held-out curve, and an honest accounting of rejected proposals.</p>
+
+  <h3>Step 1 — detectors for weaknesses</h3>
+<div class="file"><span>evolve/mine.py</span><span>countable, model-specific patterns</span></div>
+<pre><code><span class="t-k">import</span> re
+<span class="t-k">from</span> collections <span class="t-k">import</span> Counter, defaultdict
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> Weakness:
+    id: str
+    mechanism: str                            <span class="t-c"># what the model habitually does</span>
+    tasks: set[str] = field(default_factory=set)
+    evidence: list[str] = field(default_factory=list)   <span class="t-c"># "session#seq" pointers (4.2 L3)</span>
+    rate: float = <span class="t-n">0.0</span>                          <span class="t-c"># share of failed runs showing it</span>
+
+<span class="t-k">def</span> _calls(ev):
+    <span class="t-k">return</span> [(e, ev[i + <span class="t-n">1</span>] <span class="t-k">if</span> i + <span class="t-n">1</span> &lt; len(ev) <span class="t-k">else</span> {}) <span class="t-k">for</span> i, e <span class="t-k">in</span> enumerate(ev) <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ToolCall"</span>]
+
+<span class="t-k">def</span> repeats_failed_command(ev) -&gt; list[int]:
+    seen, hits = Counter(), []
+    <span class="t-k">for</span> call, res <span class="t-k">in</span> _calls(ev):
+        cmd = re.sub(<span class="t-s">r"\s+"</span>, <span class="t-s">" "</span>, str(call[<span class="t-s">"call"</span>].get(<span class="t-s">"args"</span>, {}).get(<span class="t-s">"command"</span>, <span class="t-s">""</span>))).strip()
+        <span class="t-k">if</span> cmd <span class="t-k">and</span> res.get(<span class="t-s">"exit_code"</span>, <span class="t-n">0</span>) != <span class="t-n">0</span>:
+            seen[cmd] += <span class="t-n">1</span>
+            <span class="t-k">if</span> seen[cmd] == <span class="t-n">3</span>:                                <span class="t-c"># the same failing command, a third time</span>
+                hits.append(call[<span class="t-s">"seq"</span>])
+    <span class="t-k">return</span> hits
+
+<span class="t-k">def</span> finishes_after_failed_command(ev) -&gt; list[int]:
+    <span class="t-s">"""The last tool result before the session ended was a non-zero exit."""</span>
+    results = [e <span class="t-k">for</span> e <span class="t-k">in</span> ev <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ToolResult"</span>]
+    <span class="t-k">return</span> [results[-<span class="t-n">1</span>][<span class="t-s">"seq"</span>]] <span class="t-k">if</span> results <span class="t-k">and</span> results[-<span class="t-n">1</span>].get(<span class="t-s">"exit_code"</span>, <span class="t-n">0</span>) != <span class="t-n">0</span> <span class="t-k">else</span> []
+
+<span class="t-k">def</span> long_exploration(ev, limit: int = <span class="t-n">25</span>) -&gt; list[int]:
+    <span class="t-k">for</span> n, (call, _) <span class="t-k">in</span> enumerate(_calls(ev)):
+        <span class="t-k">if</span> call[<span class="t-s">"call"</span>][<span class="t-s">"name"</span>] <span class="t-k">in</span> (<span class="t-s">"edit_file"</span>, <span class="t-s">"write_file"</span>):
+            <span class="t-k">return</span> [call[<span class="t-s">"seq"</span>]] <span class="t-k">if</span> n &gt; limit <span class="t-k">else</span> []
+    <span class="t-k">return</span> [ev[-<span class="t-n">1</span>][<span class="t-s">"seq"</span>]] <span class="t-k">if</span> len(_calls(ev)) &gt; limit <span class="t-k">else</span> []           <span class="t-c"># never edited at all</span>
+
+<span class="t-k">def</span> missing_artifacts(ev, task) -&gt; list[int]:
+    written = {c[<span class="t-s">"call"</span>].get(<span class="t-s">"args"</span>, {}).get(<span class="t-s">"path"</span>) <span class="t-k">for</span> c, _ <span class="t-k">in</span> _calls(ev)}
+    <span class="t-k">return</span> [ev[-<span class="t-n">1</span>][<span class="t-s">"seq"</span>]] <span class="t-k">if</span> any(a <span class="t-k">not in</span> written <span class="t-k">for</span> a <span class="t-k">in</span> task.get(<span class="t-s">"required_artifacts"</span>, [])) <span class="t-k">else</span> []
+
+DETECTORS = {
+    <span class="t-s">"W-repeat"</span>: (<span class="t-s">"reruns a failing command unchanged"</span>, <span class="t-k">lambda</span> ev, t: repeats_failed_command(ev)),
+    <span class="t-s">"W-ignore-exit"</span>: (<span class="t-s">"finishes right after a failed command"</span>, <span class="t-k">lambda</span> ev, t: finishes_after_failed_command(ev)),
+    <span class="t-s">"W-explore"</span>: (<span class="t-s">"explores for 25+ calls before the first edit"</span>, <span class="t-k">lambda</span> ev, t: long_exploration(ev)),
+    <span class="t-s">"W-artifact"</span>: (<span class="t-s">"ends without a required artifact"</span>, <span class="t-k">lambda</span> ev, t: missing_artifacts(ev, t)),
+}
+
+<span class="t-k">def</span> mine(failed: list[dict], tasks: dict[str, dict], min_rate: float = <span class="t-n">0.15</span>) -&gt; list[Weakness]:
+    <span class="t-s">"""failed: [{"task", "session", "events"}] for verifier-FAILED held-in runs only."""</span>
+    found = {wid: Weakness(wid, desc) <span class="t-k">for</span> wid, (desc, _) <span class="t-k">in</span> DETECTORS.items()}
+    <span class="t-k">for</span> run <span class="t-k">in</span> failed:
+        <span class="t-k">for</span> wid, (_, detect) <span class="t-k">in</span> DETECTORS.items():
+            <span class="t-k">if</span> seqs := detect(run[<span class="t-s">"events"</span>], tasks[run[<span class="t-s">"task"</span>]]):
+                found[wid].tasks.add(run[<span class="t-s">"task"</span>])
+                found[wid].evidence += [<span class="t-s">f"{run['session']}#{s}"</span> <span class="t-k">for</span> s <span class="t-k">in</span> seqs[:<span class="t-n">2</span>]]
+    <span class="t-k">for</span> w <span class="t-k">in</span> found.values():
+        w.rate = len(w.tasks) / max(len({r[<span class="t-s">"task"</span>] <span class="t-k">for</span> r <span class="t-k">in</span> failed}), <span class="t-n">1</span>)
+    <span class="t-k">return</span> sorted((w <span class="t-k">for</span> w <span class="t-k">in</span> found.values() <span class="t-k">if</span> w.rate &gt;= min_rate), key=<span class="t-k">lambda</span> w: -w.rate)</code></pre>
+  <p>These four detectors encode weaknesses Self-Harness reported. Add an LLM clustering pass over the 4.2 corpus to find new ones, and when it finds a real pattern, write a detector for it so its rate can be measured before and after edits. A weakness you can't count is a weakness you can't verify you fixed.</p>
+
+  <h3>Step 2 — proposals with constraints</h3>
+<pre class="solo"><code><span class="t-c"># evolve/propose.py: the proposer must return this schema; anything else is rejected before evaluation</span>
+PROPOSAL_SCHEMA = {
+    <span class="t-s">"type"</span>: <span class="t-s">"object"</span>,
+    <span class="t-s">"required"</span>: [<span class="t-s">"weakness_id"</span>, <span class="t-s">"surface"</span>, <span class="t-s">"component"</span>, <span class="t-s">"diff"</span>, <span class="t-s">"hypothesis"</span>, <span class="t-s">"prediction"</span>],
+    <span class="t-s">"properties"</span>: {
+        <span class="t-s">"surface"</span>: {<span class="t-s">"enum"</span>: [<span class="t-s">"middleware"</span>, <span class="t-s">"tool_impl"</span>, <span class="t-s">"tool_desc"</span>, <span class="t-s">"prompt"</span>, <span class="t-s">"skill"</span>, <span class="t-s">"params"</span>]},
+        <span class="t-s">"prediction"</span>: {<span class="t-s">"$ref"</span>: <span class="t-s">"#/defs/EditPrediction"</span>}}}            <span class="t-c"># 4.2's schema</span>
+MAX_DIFF_LINES = <span class="t-n">40</span>
+
+<span class="t-k">def</span> admissible(p: dict) -&gt; str | <span class="t-k">None</span>:
+    added = [l <span class="t-k">for</span> l <span class="t-k">in</span> p[<span class="t-s">"diff"</span>].splitlines() <span class="t-k">if</span> l.startswith((<span class="t-s">"+"</span>, <span class="t-s">"-"</span>)) <span class="t-k">and not</span> l.startswith((<span class="t-s">"+++"</span>, <span class="t-s">"---"</span>))]
+    files = {l[<span class="t-n">6</span>:] <span class="t-k">for</span> l <span class="t-k">in</span> p[<span class="t-s">"diff"</span>].splitlines() <span class="t-k">if</span> l.startswith(<span class="t-s">"+++ b/"</span>)}
+    <span class="t-k">if</span> len(files) != <span class="t-n">1</span>:               <span class="t-k">return</span> <span class="t-s">"must touch exactly one component file"</span>
+    <span class="t-k">if</span> len(added) &gt; MAX_DIFF_LINES:   <span class="t-k">return f</span><span class="t-s">"not minimal: {len(added)} changed lines &gt; {MAX_DIFF_LINES}"</span>
+    <span class="t-k">return None</span>                                                   <span class="t-c"># the guard (4.1) checks the path itself</span>
+
+GENERIC_CONTROL = {<span class="t-s">"weakness_id"</span>: <span class="t-s">"control"</span>, <span class="t-s">"surface"</span>: <span class="t-s">"prompt"</span>, <span class="t-s">"component"</span>: <span class="t-s">"prompts/system.md"</span>,
+                   <span class="t-s">"hypothesis"</span>: <span class="t-s">"null: generic exhortation"</span>,
+                   <span class="t-s">"text"</span>: <span class="t-s">"Be careful. Check every command's output. Make sure the task is fully complete."</span>}</code></pre>
+  <p>Ask the proposer for K = 3–5 branches per round, steering diversity explicitly: different weaknesses, or the same weakness via different surfaces. Prefer middleware and tool changes for behavioral weaknesses, as §06 recommends. The generic control runs every round. Its acceptance rate is your null baseline.</p>
+
+  <h3>Step 3 — validation with a regression budget</h3>
+<div class="file"><span>evolve/validate.py</span><span>per-task regression budget · three splits</span></div>
+<pre><code><span class="t-k">def</span> passes(rates: dict[str, float], t: str) -&gt; bool:
+    <span class="t-k">return</span> rates.get(t, <span class="t-n">0.0</span>) &gt; <span class="t-n">0.5</span>                                <span class="t-c"># majority over seeds; 0.5 counts as not passing</span>
+
+<span class="t-k">def</span> accept(cur: dict[str, float], cand: dict[str, float], train: set[str], val: set[str],
+           min_gain_tasks: int = <span class="t-n">1</span>) -&gt; tuple[bool, str]:
+    broken = sorted(t <span class="t-k">for</span> t <span class="t-k">in</span> train | val <span class="t-k">if</span> passes(cur, t) <span class="t-k">and not</span> passes(cand, t))
+    <span class="t-k">if</span> broken:
+        <span class="t-k">return False</span>, <span class="t-s">f"regression budget: breaks previously passing {broken[:5]}"</span>
+    g_train = sum(passes(cand, t) <span class="t-k">for</span> t <span class="t-k">in</span> train) - sum(passes(cur, t) <span class="t-k">for</span> t <span class="t-k">in</span> train)
+    g_val = sum(passes(cand, t) <span class="t-k">for</span> t <span class="t-k">in</span> val) - sum(passes(cur, t) <span class="t-k">for</span> t <span class="t-k">in</span> val)
+    <span class="t-k">if</span> g_train + g_val &lt; min_gain_tasks:
+        <span class="t-k">return False</span>, <span class="t-s">f"gain below minimum ({g_train:+} train, {g_val:+} val)"</span>
+    <span class="t-k">return True</span>, <span class="t-s">f"accepted ({g_train:+} train, {g_val:+} val)"</span>
+
+<span class="t-k">async def</span> evolve(cur, train, val, test, rounds: int = <span class="t-n">10</span>, K: int = <span class="t-n">4</span>, seeds: int = <span class="t-n">3</span>):
+    cur_rates = <span class="t-k">await</span> evaluate(cur, train | val, seeds)                <span class="t-c"># 3.6 runner; rates per task</span>
+    log = []
+    <span class="t-k">for</span> r <span class="t-k">in</span> range(rounds):
+        weak = mine(failed_runs(cur, train), TASKS)                  <span class="t-c"># the proposer sees TRAIN traces only</span>
+        props = <span class="t-k">await</span> propose(weak, cur, K) + [GENERIC_CONTROL]
+        accepted = []
+        <span class="t-k">for</span> p <span class="t-k">in</span> props:
+            <span class="t-k">if</span> why := admissible(p):
+                log.append((r, p[<span class="t-s">"weakness_id"</span>], <span class="t-s">"rejected"</span>, why)); <span class="t-k">continue</span>
+            cand = apply(cur, p)                                     <span class="t-c"># a branch, through the guard (4.1)</span>
+            rates = <span class="t-k">await</span> evaluate(cand, train | val, seeds)
+            ok, why = accept(cur_rates, rates, train, val)
+            log.append((r, p[<span class="t-s">"weakness_id"</span>], <span class="t-s">"accepted"</span> <span class="t-k">if</span> ok <span class="t-k">else</span> <span class="t-s">"rejected"</span>, why))
+            <span class="t-k">if</span> ok:
+                accepted.append((sum(rates[t] <span class="t-k">for</span> t <span class="t-k">in</span> train | val), p, cand, rates))
+        <span class="t-k">if</span> accepted:                                                <span class="t-c"># promote the best branch; others may return later</span>
+            _, p, cur, cur_rates = max(accepted, key=<span class="t-k">lambda</span> x: x[<span class="t-n">0</span>])
+            commit(p, message=<span class="t-s">f"evolve r{r}: {p['weakness_id']} via {p['surface']}"</span>)
+    test_rates = <span class="t-k">await</span> evaluate(cur, test, seeds)                       <span class="t-c"># once, at the very end</span>
+    <span class="t-k">return</span> cur, log, test_rates</code></pre>
+  <p>The accept rule is the curriculum's regression budget at task level: any previously passing task that stops passing in either split is a veto, whatever the aggregate gain. Promoting only the best accepted branch per round keeps attribution clean. Accepted branches that weren't promoted can be re-proposed against the new harness next round, where they'll be re-validated against the changed baseline (4.2: components interact).</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 4.3 — real gains, nothing broken</span>
+    <p><strong>≥10 point held-out improvement over 10 iterations</strong> from a deliberately weak seed harness, with <strong>zero regressions on previously-passing tasks</strong>.</p>
+  </div>
+  <p>Report three curves (train, held-out validation, and the untouched test split evaluated once at the end) and expect the test gain to be smaller than the held-out gain. The difference is your selection bias. "Zero regressions" is enforced by <code>accept</code>, but check it again at the end: run the final harness against the seed on every task with fresh seeds, and list any task that passed under the seed and fails now. Include the honest accounting: every proposal, accepted or not, with its weakness, surface, and reason, plus the generic control's acceptance rate.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why must weakness mining, proposal, and validation be separate stages?</summary><div class="a"><p>Each guards against a different failure. Mining keeps proposals aimed at frequent, real patterns rather than whatever stands out. Separate proposal with a minimality constraint keeps edits attributable and revertible. Separate validation on data the proposer didn't see keeps the loop from grading itself on the evidence that inspired the edit, which is overfitting.</p></div></details>
+  <details class="q"><summary>Why does Self-Harness's "held-out" split give an optimistic estimate, and what fixes it?</summary><div class="a"><p>The proposer never sees it, but the acceptance gate uses it to select edits. Choosing edits because they scored well on a split biases that split's scores upward. A third test split, untouched until a single final evaluation, gives an unbiased estimate.</p></div></details>
+  <details class="q"><summary>Give an executable fix for "the model reruns the same failing command."</summary><div class="a"><p>Middleware that tracks normalized commands and their exit codes. When the same failing command is about to run a third time, it blocks the call and injects the previous error and a note to change approach. Alternatively, the shell tool's result could show the command's failure count prominently.</p></div></details>
+  <details class="q"><summary>Why include a generic-exhortation control proposal every round?</summary><div class="a"><p>It measures your validation's false-acceptance rate. If "be careful" gets accepted about as often as targeted edits, your evaluation is too noisy to tell real improvements from luck. Fix seeds, task counts, or the acceptance threshold before trusting any accepted edit.</p></div></details>
+  <details class="q"><summary>When should you reach for demonstrations rather than self-rollouts?</summary><div class="a"><p>When feedback is sparse and expensive: long tasks with one outcome at the end, few successes to learn from, and failures that can't be attributed to specific decisions. Demonstrations show which actions in which states lead to good outcomes, which self-rollouts rarely reveal in that regime.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Weakness mining</dt><dd>Identifying recurring, model-specific failure patterns from verifier-grounded traces.</dd>
+    <dt>Verifier-grounded</dt><dd>Defined by the official verifier's outcome, not by the agent's or a judge's opinion.</dd>
+    <dt>Proposal branch</dt><dd>One candidate harness differing from the current one by a single minimal edit.</dd>
+    <dt>Regression budget</dt><dd>The rule that no previously passing task may fail after an edit, whatever the aggregate gain.</dd>
+    <dt>Held-in / held-out / test</dt><dd>Splits for mining, for selection, and for one final unbiased estimate.</dd>
+    <dt>Generic control</dt><dd>A deliberately vague prompt edit run each round to measure false acceptances.</dd>
+    <dt>Demonstration-guided evolution</dt><dd>Using expert trajectories as evidence for harness edits when feedback is sparse.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>Self-Harness (v3) and DemoEvolve (v2) were read from arXiv full text. Self-Harness's held-out numbers quoted in the curriculum (40.5→61.9, 23.8→38.1, 42.9→57.1) match the paper. They come from a 64-task Terminal-Bench 2.0 subset with two attempts per evaluation. The observation that its held-out split participates in selection follows from the paper's own description of its promotion gate. The detectors in the lab encode weaknesses the paper reports and are illustrations, not its implementation. The lab's <code>accept</code> and detector functions were exercised on 2026-10-16 with synthetic traces and rate tables (regression veto, minimum gain, repeated-failure and exploration detection).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-2-observability-driven-evolution.html"><span>← Previous</span>4.2 Observability-driven evolution</a>
+  <a class="next" href="4-4-harness-as-optimization.html"><span>Next →</span>4.4 Harness as an optimization problem</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.3 · Part IV · Self-Evolving Harnesses.</p></footer>
+</main>
+</div>
+</body>
+</html>

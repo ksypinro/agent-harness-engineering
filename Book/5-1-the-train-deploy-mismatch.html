@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5.1 The Train–Deploy Mismatch — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 5.1 (opens Part V) with the inline RL primer: policies, rewards, policy gradients, advantages, PPO and GRPO, reward models, and why multi-turn credit assignment is hard. Then the train–deploy mismatch: models trained in simplified loops and deployed in stateful, multi-process harnesses; what it costs; evidence from OpenForgeRL, the harness/post-training interplay and Harness-1; and a design for the minimal harness-native training interface.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 5.1</div>
+  <nav id="toc">
+    <a href="#part5"><span class="n">00</span><span>Part V in one page</span><i class="lv dot1"></i></a>
+    <a href="#rl1"><span class="n">01</span><span>RL primer: the pieces</span><i class="lv dot1"></i></a>
+    <a href="#rl2"><span class="n">02</span><span>Policy gradients</span><i class="lv dot2"></i></a>
+    <a href="#rl3"><span class="n">03</span><span>PPO and GRPO</span><i class="lv dot2"></i></a>
+    <a href="#rl4"><span class="n">04</span><span>Why multi-turn is hard</span><i class="lv dot3"></i></a>
+    <a href="#mismatch"><span class="n">05</span><span>The mismatch</span><i class="lv dot1"></i></a>
+    <a href="#costs"><span class="n">06</span><span>What it costs</span><i class="lv dot2"></i></a>
+    <a href="#evidence"><span class="n">07</span><span>The evidence</span><i class="lv dot3"></i></a>
+    <a href="#split"><span class="n">08</span><span>Harness vs policy</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 5.1</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-8-open-problems.html"><b>← Previous</b>4.8 Open problems</a>
+    <a href="5-2-harness-native-rl.html"><b>Next →</b>5.2 Harness-native RL</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part V — Harnesses That Train Models / Phase 14</div>
+  <span class="badge">Chapter 5.1 · Weeks 32–34 · includes the RL primer</span>
+  <h1>The Train–Deploy Mismatch</h1>
+  <p class="standfirst">Parts I–IV improved agents without touching the model. Part V turns that around: use the harness to <em>train</em> the model. The motivating problem fits in one sentence. Models are trained in simplified, single-process environments and deployed inside stateful, multi-process harnesses, and the gap costs real performance. This chapter starts with the short reinforcement-learning primer you need to read the papers, then makes the mismatch concrete: what a standard training loop can't express, what each blind spot costs, what the 2026 evidence says, and what a minimal training interface for <code>hx</code> would have to capture.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P14 · weeks 32–34</dd></div>
+    <div><dt>Lab output</dt><dd>Mismatch analysis + interface design</dd></div>
+    <div><dt>Builds on</dt><dd>1.4, 1.7, 2.4, 3.5, 4.7</dd></div>
+    <div><dt>Reading time</dt><dd>~70 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Reward, policy, gradient, in plain words.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>PPO, GRPO, and what a training loop sees.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>What harness behavior training never shows the model.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Deciding what belongs in the harness vs the weights.</div>
+  </div>
+</header>
+
+<section id="part5" class="measure">
+  <h2><span class="hn">00</span>Part V in one page <span class="lvl l1">Foundations</span></h2>
+  <p>Part IV asked: given a fixed model, how good can the harness get? Part V asks: given a harness, how do we train the model to work well <em>inside it</em>? The five chapters build one pipeline:</p>
+  <ol class="steps">
+    <li><strong>5.1</strong>: why training outside the harness hurts (this chapter).</li>
+    <li><strong>5.2</strong>: train inside the real harness, with containerized rollouts at scale.</li>
+    <li><strong>5.3</strong>: capture exact training data from any harness by proxying its model calls.</li>
+    <li><strong>5.4</strong>: turn deployment traffic into training data continuously (flywheels).</li>
+    <li><strong>5.5</strong>: measure continual learning honestly, then the capstone.</li>
+  </ol>
+</section>
+
+<section id="rl1" class="measure">
+  <h2><span class="hn">01</span>RL primer, part 1: the pieces <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Training a dog with treats is reinforcement learning. The dog tries things (actions), you give a treat when it does the right thing (reward), and over time it does more of what earned treats. Nobody shows it the correct action. It learns from the consequences of its own tries.</p>
+  <p>For an LLM agent, the pieces are:</p>
+  <div class="tw"><table>
+    <thead><tr><th>RL term</th><th>For an LLM agent</th></tr></thead>
+    <tbody>
+      <tr><td><b>Policy</b> π<sub>θ</sub></td><td>The model with weights θ: a probability distribution over the next token given everything before it</td></tr>
+      <tr><td><b>Action</b></td><td>Each sampled token, or more usefully each full turn (a message, a tool call)</td></tr>
+      <tr><td><b>State</b></td><td>The context the model sees: prompt, history, tool results</td></tr>
+      <tr><td><b>Trajectory / rollout</b></td><td>One complete episode: the whole session from task to finish</td></tr>
+      <tr><td><b>Reward</b></td><td>A number scoring the outcome, ideally from a verifier (tests pass = 1) as in 3.5</td></tr>
+      <tr><td><b>Return</b></td><td>Total reward of a trajectory, often just the final reward</td></tr>
+    </tbody>
+  </table></div>
+  <p>Contrast with <strong>supervised fine-tuning (SFT)</strong>: show the model correct examples and maximize their likelihood. SFT needs someone to write the right answer. RL only needs to <em>recognize</em> a right answer, which is why verifiable rewards (tests, end-state checks) made RL practical for agents. Most recipes in Part V do both: SFT to teach the format and basic behavior (often by distilling a stronger model's successful trajectories), then RL to improve beyond the teacher.</p>
+  <p><strong>Reward models</strong> are learned scorers, used when no verifier exists (human preference data trains a model that predicts which response people prefer). They're powerful and hackable: the policy can find outputs the reward model overrates. Wherever you can, use a verifier that checks ground truth. Chapter 3.5's verifier discipline is now training-critical, because the model will learn whatever the reward actually pays for.</p>
+</section>
+
+<section id="rl2" class="measure">
+  <h2><span class="hn">02</span>RL primer, part 2: policy gradients <span class="lvl l2">Working knowledge</span></h2>
+  <p>The core idea of policy-gradient methods: <strong>make actions that led to good outcomes more likely, and actions that led to bad outcomes less likely.</strong> Formally, the gradient of expected return is</p>
+  <p style="text-align:center"><code>∇J(θ) = E[ Σ<sub>t</sub> ∇ log π<sub>θ</sub>(a<sub>t</sub> | s<sub>t</sub>) · A<sub>t</sub> ]</code></p>
+  <p>Read it as: for every action taken, nudge its log-probability up in proportion to how good it turned out (A, the <strong>advantage</strong>). The advantage answers "better or worse than expected?" It's the return minus a <strong>baseline</strong>, usually an estimate of the average return from that state. Without a baseline, every action in a successful episode gets pushed up, including the bad ones, and learning is noisy. With one, only the surprises move the policy.</p>
+  <p>Estimating the baseline is a design choice. <strong>PPO</strong> traditionally trains a second network, a <em>critic</em> or value function, to predict expected return, and combines its predictions across steps with GAE (generalized advantage estimation). <strong>GRPO</strong> skips the critic, as the next section shows.</p>
+</section>
+
+<section id="rl3" class="measure">
+  <h2><span class="hn">03</span>RL primer, part 3: PPO and GRPO <span class="lvl l2">Working knowledge</span></h2>
+  <p><strong>PPO</strong> (proximal policy optimization) adds a safety rail. It computes the ratio between the new and old policy's probability for each action and <em>clips</em> it, typically to [0.8, 1.2], so one update can't move the policy too far on the strength of a few lucky samples. LLM training usually adds a <strong>KL penalty</strong> that keeps the policy close to a reference model so it doesn't drift into degenerate text.</p>
+  <p><strong>GRPO</strong> (group relative policy optimization, from DeepSeekMath, then popularized by DeepSeek-R1) replaces the critic with a simple trick: sample a <em>group</em> of G responses to the same prompt, score them, and use each response's reward standardized within its group as its advantage: A = (r − mean) / std. A response that beat its siblings goes up, one that lost goes down. No value network, which matters a lot when each "step" is a minutes-long agent episode. Most papers in Part V use GRPO or a variant.</p>
+  <h3>GRPO in twenty lines</h3>
+<div class="file"><span>primer/grpo_toy.py</span><span>a 4-armed bandit · plain Python</span></div>
+<pre><code><span class="t-c"># primer/grpo_toy.py — GRPO's core idea on a 4-armed bandit, in plain Python</span>
+<span class="t-k">import</span> math, random, statistics <span class="t-k">as</span> st
+
+P_SUCCESS = [<span class="t-n">0.2</span>, <span class="t-n">0.5</span>, <span class="t-n">0.35</span>, <span class="t-n">0.7</span>]                  <span class="t-c"># hidden: arm 3 is best</span>
+
+<span class="t-k">def</span> softmax(z):
+    m = max(z); e = [math.exp(x - m) <span class="t-k">for</span> x <span class="t-k">in</span> z]; s = sum(e)
+    <span class="t-k">return</span> [x / s <span class="t-k">for</span> x <span class="t-k">in</span> e]
+
+<span class="t-k">def</span> grpo(steps=<span class="t-n">300</span>, group=<span class="t-n">8</span>, lr=<span class="t-n">0.5</span>, seed=<span class="t-n">0</span>):
+    rng = random.Random(seed)
+    logits = [<span class="t-n">0.0</span>] * len(P_SUCCESS)                <span class="t-c"># the "policy parameters"</span>
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(steps):
+        pi = softmax(logits)
+        acts = rng.choices(range(len(pi)), weights=pi, k=group)          <span class="t-c"># G rollouts, same "prompt"</span>
+        rewards = [float(rng.random() &lt; P_SUCCESS[a]) <span class="t-k">for</span> a <span class="t-k">in</span> acts]       <span class="t-c"># verifiable 0/1 reward</span>
+        mu, sd = st.mean(rewards), st.pstdev(rewards)
+        <span class="t-k">if</span> sd == <span class="t-n">0</span>:                                <span class="t-c"># all succeeded or all failed: no signal</span>
+            <span class="t-k">continue</span>
+        adv = [(r - mu) / sd <span class="t-k">for</span> r <span class="t-k">in</span> rewards]     <span class="t-c"># group-relative advantage, no critic</span>
+        grad = [<span class="t-n">0.0</span>] * len(logits)
+        <span class="t-k">for</span> a, A <span class="t-k">in</span> zip(acts, adv):                <span class="t-c"># d log pi(a) / d logit_k = 1[k=a] - pi_k</span>
+            <span class="t-k">for</span> k <span class="t-k">in</span> range(len(logits)):
+                grad[k] += A * ((k == a) - pi[k]) / group
+        logits = [l + lr * g <span class="t-k">for</span> l, g <span class="t-k">in</span> zip(logits, grad)]
+    <span class="t-k">return</span> softmax(logits)
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    print([round(p, <span class="t-n">3</span>) <span class="t-k">for</span> p <span class="t-k">in</span> grpo()])</code></pre>
+  <p>Run it and the policy concentrates on the best arm: we ran it across 10 seeds on 2026-10-16 and it chose arm 3 every time. Notice the <code>if sd == 0: continue</code> line. When every member of a group succeeds, or every one fails, there's <em>no learning signal</em>. That's why task difficulty matters so much in agent RL: tasks the model always solves or never solves contribute nothing. Data pipelines in 5.2 and 5.4 filter for tasks in the "sometimes" zone.</p>
+</section>
+
+<section id="rl4" class="measure">
+  <h2><span class="hn">04</span>RL primer, part 4: why multi-turn credit assignment is hard <span class="lvl l3">Production depth</span></h2>
+  <p>The bandit has one action and immediate reward. An agent session has hundreds of actions and one reward at the end. Each of these makes learning harder:</p>
+  <ul>
+    <li><strong>Delayed, sparse reward.</strong> Which of 200 tool calls deserves credit for passing tests? Broadcasting the final reward to all of them (the default) credits the useless detour and the key insight equally. HarnessMDP (4.6) faced the same problem.</li>
+    <li><strong>Tokens the policy didn't write.</strong> Tool results, file contents, and harness messages are in the context but weren't sampled by the model. They must be <em>masked out</em> of the loss, or you'd train the model to "predict" the environment. Getting this mask exactly right is 5.3's main problem.</li>
+    <li><strong>Long, variable lengths.</strong> One rollout is 3 turns, another 300. How you normalize the loss over tokens, turns, or trajectories changes what gets learned.</li>
+    <li><strong>Stochastic environments.</strong> The same actions can succeed or fail depending on timing, network, or flaky tests, which adds reward noise unrelated to the policy.</li>
+    <li><strong>Infrastructure failures.</strong> A rollout that crashed because a container died isn't evidence about the policy. OpenForge RL discards such trajectories entirely, since a correct prefix with a negative reward would mislead training.</li>
+    <li><strong>Staleness.</strong> To keep GPUs busy, rollouts run asynchronously with slightly old weights. The training update must correct for, or tolerate, the gap between the policy that acted and the policy being updated.</li>
+  </ul>
+  <p>Polar (5.3) reports a sharp example. Splitting sessions into per-request samples and broadcasting the session reward to each one produced "significant reward hacking," because individual requests got credit they hadn't earned.</p>
+</section>
+
+<section id="mismatch" class="measure">
+  <h2><span class="hn">05</span>The mismatch <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Imagine training pilots only in a simulator with no radio, no checklists, and no air traffic control, then putting them in a real cockpit. They can fly, but they've never practiced the procedures the real environment demands.</p>
+  <p>Standard SFT/RL stacks assume a clean <code>prompt → response → reward</code>, or at most a simple tool-call loop the trainer itself runs. OpenForge RL's introduction names the two structural reasons that's not where agents live. First, "a harness turns inference into a stateful, multi-process procedure, with nested tool calls, subagents, and long-horizon context, that open training stacks cannot natively express." Second, harnesses need dedicated containerized environments that can't be co-located on training nodes, while most open RL frameworks assume rollouts run inside the trainer. So open efforts "often need to reimplement a simplified harness for training," and that reimplementation <em>is</em> the mismatch.</p>
+  <p>Real harnesses (yours, from Parts I–III) do things no typical training loop expresses: multi-process execution, persistent filesystem state across turns, subagents with their own contexts (2.4), hooks that mutate the conversation (2.1), compaction that rewrites history (1.4), policy gates that reject actions (1.7), and prompt caching that shapes what the model sees (1.2).</p>
+</section>
+
+<section id="costs" class="measure">
+  <h2><span class="hn">06</span>What the mismatch costs <span class="lvl l2">Working knowledge</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Harness feature (chapter)</th><th>Never seen in a simplified loop</th><th>Hypothesized behavioral cost</th></tr></thead>
+    <tbody>
+      <tr><td>Specific tools, error formats (1.5, 2.6)</td><td>The real tool names, schemas, and error messages</td><td>Misuses affordances; doesn't recognize the harness's recovery hints</td></tr>
+      <tr><td>Compaction (1.4)</td><td>Its own history being summarized away</td><td>Doesn't write durable state before it's lost; re-asks for forgotten facts</td></tr>
+      <tr><td>Policy denials (1.7)</td><td>A tool call rejected with a reason</td><td>Retries the denied action, or stalls; doesn't plan around approvals</td></tr>
+      <tr><td>Subagents (2.4)</td><td>Delegating and receiving a summary</td><td>Over- or under-delegates; doesn't trust or verify subagent output</td></tr>
+      <tr><td>Hooks mutating context (2.1)</td><td>Injected reminders, rewritten messages</td><td>Ignores or overreacts to injected guidance</td></tr>
+      <tr><td>Persistent filesystem (3.3)</td><td>State that survives across turns and sessions</td><td>Doesn't check what's already done; redoes work</td></tr>
+      <tr><td>Long horizons and budgets (3.4)</td><td>Hours-long sessions, turn and cost limits</td><td>Behaviors optimal in short episodes (aggressive exploration) waste budget</td></tr>
+    </tbody>
+  </table></div>
+  <p>The last row is the subtle one: <strong>behaviors optimal in the training environment can be counterproductive in the deployed one</strong>. A model rewarded for finishing fast in a 10-turn sandbox learns to skip verification, which is exactly wrong in a harness whose 3.5 evaluator will reject unverified work.</p>
+</section>
+
+<section id="evidence" class="measure">
+  <h2><span class="hn">07</span>The evidence <span class="lvl l3">Production depth</span></h2>
+  <ul>
+    <li><strong>A harness added after training recovers little.</strong> In the ALFWorld study from 4.7, agents post-trained under a minimal harness and given a better one only at evaluation trailed agents trained with it by up to 22.5 points. Under stronger shifts in the tool environment, agents post-trained with a minimal harness dropped sharply.</li>
+    <li><strong>Harnesses differ in learnability.</strong> OpenForge RL trained one 30B-A3B model on four harnesses. Harnesses that registered task tools directly (a ReAct loop, ZeroClaw) reached the highest scores, and SFT+RL helped every harness except OpenClaw, which gained only moderately while consuming far longer contexts. Simpler, better-aligned harnesses are easier to learn.</li>
+    <li><strong>Training transfers across similar harnesses, and diversity helps.</strong> A model trained only on ZeroClaw improved on unseen OpenClaw (+3.3) and Codex (+4.6). Training on all three improved most (+9.5 and +20.3) and even beat ZeroClaw-only training on ZeroClaw itself (48.5 vs 46.0).</li>
+    <li><strong>Moving state into the harness makes RL generalize.</strong> Harness-1 (below) trained a 20B search agent with the bookkeeping handled by the harness. Its gains on four held-out benchmarks were 2.2× its gains on the training-family benchmarks, the opposite of what you'd expect if it were memorizing.</li>
+  </ul>
+  <div class="note"><span class="h">Connection to Part IV</span><p>Harness evolution and post-training are two ways to close the same gap: change the harness to fit the model, or change the model to fit the harness. They interact. A model post-trained for one harness carries that harness's habits, which can resist evolution toward a different one, and an evolved harness may stop matching what the model was trained on. If you plan to do both, train with the harness you'll deploy, and treat a harness change after training as a distribution shift to re-evaluate.</p></div>
+</section>
+
+<section id="split" class="measure">
+  <h2><span class="hn">08</span>Deciding what belongs in the harness vs the weights <span class="lvl l4">Research frontier</span></h2>
+  <p>Harness-1 states a design principle that's useful well beyond search. Training search agents as policies over a growing transcript "puts too much routine state management inside the policy." RL ends up optimizing two things at once: real semantic decisions (what to search, what to keep, what to verify, when to stop) and recoverable bookkeeping (what's been seen, which evidence supports which claim) that the environment can maintain more reliably.</p>
+  <p>Its harness keeps an environment-side working memory: a candidate pool, an importance-tagged curated set, evidence links, verification records, deduplicated observations, and budget-aware rendering. The policy keeps only the judgment calls. SFT is deliberately narrow (tool format and the search → curate → verify rhythm), and RL improves the decisions.</p>
+  <p>That's AutoHarness's lesson (4.4) from the training side. Anything the harness can do reliably in code shouldn't be learned in weights. It frees model capacity and RL signal for what only the model can do. The open question is where the line sits for your tasks, and it may move as models improve.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-openforge-intro">
+    <div class="ph">
+      <div class="kind">Framework paper · §1–2 for this chapter <span class="verified">verified (arXiv full text, v3)</span></div>
+      <h3>OpenForge RL: Train Harness-native Agents in Any Environment</h3>
+      <div class="by">Xiao Yu, Baolin Peng, Ruize Xu, Hao Zou, et al. · Microsoft · arXiv:2607.21557 (v3, August 2026) · <a href="https://arxiv.org/abs/2607.21557">arxiv.org/abs/2607.21557</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> harnesses make inference stateful and multi-process, which open training stacks can't express, so train inside the real harness through a recording proxy and remote containers.</div>
+      <p>Its related-work section is the clearest map of how others have dealt with the problem: reimplementing simplified harnesses for training, or co-locating environments with trainers. Both approaches are what the mismatch comes from. The system itself, and its results, are covered in <a href="5-2-harness-native-rl.html">5.2</a>.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-harness1">
+    <div class="ph">
+      <div class="kind">Research paper · state-externalizing harness + RL <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Harness-1: Reinforcement Learning for Search Agents with State-Externalizing Harnesses</h3>
+      <div class="by">Pengcheng Jiang, Zhiyi Shi, Kelly Hong, Xueqiang Xu, Jiashuo Sun, Jimeng Sun, Hammad Bashir, Jiawei Han · UIUC, UC Berkeley · arXiv:2606.02373 (June 2026) · <a href="https://arxiv.org/abs/2606.02373">arxiv.org/abs/2606.02373</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> keep bookkeeping in the harness and train only the semantic decisions with RL, and a 20B search subagent reaches 0.730 average curated recall across eight benchmarks, +11.4 over the next open searcher, with its largest gains on held-out ones.</div>
+      <p>Training: SFT of gpt-oss-20b (LoRA rank 32) on trajectories from GPT-5.4 acting as a live agent <em>inside the same harness</em>, so the student is trained on exactly the rendering it will see. Then RL over full search episodes. Source-family benchmarks gained +7.9 on average over the closest open baseline, and the four held-out benchmarks gained +17.0.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Retrieval with recall metrics is a cleaner reward than open-ended agent tasks. The "held-out" benchmarks were excluded from training but may share style with web search tasks the teacher knows well.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-interplay5">
+    <div class="ph">
+      <div class="kind">Research paper · see Chapter 4.7</div>
+      <h3>The Interplay of Harness Design and Post-Training in LLM Agents</h3>
+      <div class="by">arXiv:2606.25447 · <a href="4-7-the-science-of-harness-effects.html#p-interplay">full treatment in 4.7</a></div>
+    </div>
+    <div class="pb"><p>For this chapter, the key result is the post-hoc gap: harness-aware post-training beats adding the harness afterward by up to 22.5 points. That's the mismatch measured.</p></div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 5.1 — document the mismatch for <code>hx</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>List every harness feature of <code>hx</code> that a standard RL stack could not express, and for each, hypothesize the behavioral cost. Then <strong>design, but don't yet build,</strong> the minimal training interface that would capture them.</p>
+  <h3>Step 1 — the mismatch table</h3>
+  <p>Start from §06's table and make it specific to <code>hx</code>. For each feature, give the file or chapter where it lives, what a training loop would have to emulate, the hypothesized cost, and <strong>how you'd measure that cost</strong> (for example, "compaction: fraction of post-compaction turns that re-request a fact present before compaction, from <code>traces/</code>"). Rows without a measurement aren't actionable.</p>
+  <h3>Step 2 — the interface design</h3>
+<div class="file"><span>train/interface.py</span><span>a design, expressed as types</span></div>
+<pre><code><span class="t-c"># train/interface.py — a DESIGN for the minimal harness-native training interface (Lab 5.1)</span>
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field
+<span class="t-k">from</span> typing <span class="t-k">import</span> Literal, Protocol
+
+@dataclass
+<span class="t-k">class</span> ModelCall:                       <span class="t-c"># one request the harness made, captured below the harness (5.3)</span>
+    chain: str                         <span class="t-c"># which append-only conversation it belongs to (main, subagent, post-compaction)</span>
+    prompt_ids: list[int]              <span class="t-c"># exactly what the model saw, after caching, hooks, compaction</span>
+    response_ids: list[int]            <span class="t-c"># exactly what it sampled</span>
+    logprobs: list[float]              <span class="t-c"># behavior-policy log-probs, for importance ratios in async training</span>
+    policy_version: int                <span class="t-c"># which weights produced it (staleness)</span>
+
+@dataclass
+<span class="t-k">class</span> HarnessEvent:                    <span class="t-c"># things the policy never sees as tokens but should be credited for</span>
+    kind: Literal[<span class="t-s">"compaction"</span>, <span class="t-s">"policy_denial"</span>, <span class="t-s">"subagent_spawn"</span>, <span class="t-s">"hook_mutation"</span>,
+                  <span class="t-s">"tool_error"</span>, <span class="t-s">"approval_wait"</span>, <span class="t-s">"timeout"</span>]
+    at_call: int                       <span class="t-c"># index into calls: what happened just before which model call</span>
+    detail: dict = field(default_factory=dict)
+
+@dataclass
+<span class="t-k">class</span> Episode:
+    task_id: str
+    harness: str                       <span class="t-c"># name + version + component hashes (4.1)</span>
+    calls: list[ModelCall]
+    events: list[HarnessEvent]
+    reward: float | <span class="t-k">None</span>               <span class="t-c"># from the 3.5 verifier on the final environment state; None = errored</span>
+    cost: dict                         <span class="t-c"># tokens, dollars, wall-clock</span>
+
+<span class="t-k">class</span> Environment(Protocol):           <span class="t-c"># one isolated container per episode (5.2)</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> prepare(self, task_id: str) -&gt; <span class="t-k">None</span>: ...            <span class="t-c"># prewarmable</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> run_harness(self, model_base_url: str, timeout_s: float) -&gt; <span class="t-k">None</span>: ...
+    <span class="t-k">async</span> <span class="t-k">def</span> verify(self) -&gt; float: ...                           <span class="t-c"># verifier reads ground truth, not agent claims</span>
+    <span class="t-k">async</span> <span class="t-k">def</span> teardown(self) -&gt; <span class="t-k">None</span>: ...</code></pre>
+  <p>Notice the design decisions the types force. <strong>Model calls are captured below the harness</strong>, as exact token IDs after caching, hooks, and compaction, so the training data is what the model actually saw (5.3). Calls belong to <strong>chains</strong>, because compaction and subagents break one session into several append-only conversations. <strong>Harness events</strong> such as denials and compactions are recorded alongside, because they explain behavior and enable analysis, even though the policy only sees their effects as tokens. Rewards come from the <strong>verifier on final environment state</strong>, and <code>None</code> marks infrastructure errors, which are discarded rather than scored. <strong>Every rollout runs in its own container</strong> with a prewarmable <code>prepare</code> (5.2).</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 5.1 — actionable to a training engineer</span>
+    <p>A <strong>written mismatch analysis a training engineer would find actionable</strong>.</p>
+  </div>
+  <p>Test it by handing it to someone who runs RL training (or role-play one). Actionable means they could start building from it. Every row names the feature, the evidence it matters (a trace statistic or a cited result), and what the training interface must capture. The interface design specifies the data schema, how rewards are computed, how infrastructure failures are handled, and what the trainer needs from the inference server (token IDs and log-probs).</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why does GRPO not need a critic, and what does it use instead?</summary><div class="a"><p>It samples a group of responses to the same prompt and uses each one's reward standardized within the group as its advantage. The group mean acts as the baseline.</p></div></details>
+  <details class="q"><summary>When does a GRPO group provide no learning signal, and why does that matter for task selection?</summary><div class="a"><p>When all members get the same reward (all pass or all fail), the standard deviation is zero and every advantage is zero. Tasks the model always or never solves are wasted rollouts, so curricula target the "sometimes" zone.</p></div></details>
+  <details class="q"><summary>Why must tool-result tokens be masked out of the training loss?</summary><div class="a"><p>The policy didn't generate them. Training on them would teach the model to predict environment outputs rather than improve its own actions.</p></div></details>
+  <details class="q"><summary>Name two harness features a simplified training loop can't express, and the cost of each.</summary><div class="a"><p>Examples: compaction (the model never learns to write durable state before history is summarized) and policy denials (it never learns to plan around approval boundaries and may retry denied actions).</p></div></details>
+  <details class="q"><summary>What design principle does Harness-1 contribute?</summary><div class="a"><p>Externalize recoverable bookkeeping into the harness and let RL optimize only the semantic decisions. That makes better use of learning signal and, in Harness-1's results, generalizes better to held-out tasks.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Policy</dt><dd>The model as a distribution over actions given state.</dd>
+    <dt>Advantage</dt><dd>How much better an action's outcome was than expected (return minus baseline).</dd>
+    <dt>PPO</dt><dd>Policy-gradient method with clipped probability ratios to keep updates small.</dd>
+    <dt>GRPO</dt><dd>PPO-style method using group-standardized rewards as advantages, with no critic.</dd>
+    <dt>Reward model</dt><dd>A learned scorer used when no verifier exists; hackable.</dd>
+    <dt>Loss mask</dt><dd>Marks which tokens are trained on: only those the policy sampled.</dd>
+    <dt>Train–deploy mismatch</dt><dd>Training in an environment that differs from the deployment harness.</dd>
+    <dt>State externalization</dt><dd>Moving bookkeeping from the model's context into harness-maintained structures.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>OpenForge RL, Harness-1, and the Interplay paper were read from arXiv full text. The RL primer summarizes standard material (policy gradients, PPO, GRPO from DeepSeekMath and DeepSeek-R1) at the depth the curriculum asks for: "enough to read the papers; not a substitute for an RL course." The GRPO toy and interface types were run on 2026-10-16.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-8-open-problems.html"><span>← Previous</span>4.8 Open problems</a>
+  <a class="next" href="5-2-harness-native-rl.html"><span>Next →</span>5.2 Harness-native RL</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 5.1 · Part V · Harnesses That Train Models.</p></footer>
+</main>
+</div>
+</body>
+</html>

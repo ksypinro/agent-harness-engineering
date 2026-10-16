@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3.6 Harness Evals — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 3.6: measuring the harness, not the model — fixed-model experimental design, why agent results are noisy, paired comparisons, bootstrap intervals, permutation tests, multiple-comparison correction, minimum detectable effects, pass@k versus pass^k, cost per solved task, trace-based probes, regression suites for prompt and tool changes, contamination and construct validity, and deep dives on Harness-Bench, the harness-disclosure position paper, τ-bench and AgentBench.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 3.6</div>
+  <nav id="toc">
+    <a href="#inverse"><span class="n">01</span><span>Measure the harness</span><i class="lv dot1"></i></a>
+    <a href="#noise"><span class="n">02</span><span>Why agent results are noisy</span><i class="lv dot1"></i></a>
+    <a href="#design"><span class="n">03</span><span>Experimental design</span><i class="lv dot2"></i></a>
+    <a href="#stats"><span class="n">04</span><span>The statistics you need</span><i class="lv dot2"></i></a>
+    <a href="#reliability"><span class="n">05</span><span>pass@k and pass^k</span><i class="lv dot2"></i></a>
+    <a href="#metrics"><span class="n">06</span><span>Beyond pass rate</span><i class="lv dot2"></i></a>
+    <a href="#probes"><span class="n">07</span><span>Trace-based probes</span><i class="lv dot3"></i></a>
+    <a href="#regression"><span class="n">08</span><span>Prompt diffs are code diffs</span><i class="lv dot3"></i></a>
+    <a href="#validity"><span class="n">09</span><span>Contamination &amp; validity</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">10</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">11</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">12</span><span>Lab 3.6: evals/</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="3-5-planner-generator-evaluator.html"><b>← Previous</b>3.5 Planner/generator/evaluator</a>
+    <a href="3-7-harness-security.html"><b>Next →</b>3.7 Harness security</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part III — Workflow Patterns / Phase 10</div>
+  <span class="badge">Chapter 3.6 · Weeks 21–23</span>
+  <h1>Harness Evals</h1>
+  <p class="standfirst">Most agent comparisons you read can't tell you what they claim to. They change the model and the harness together, run each configuration once, and report a three-point difference that is mostly noise. This chapter is about measuring the harness properly. Hold the model fixed, vary one harness setting at a time, repeat runs, compare on the same tasks, and report uncertainty along with cost. It also covers evals that tell you <em>which part</em> of the harness changed, regression testing for prompt edits, and keeping your benchmark honest. Every improvement claim in Parts IV and V depends on getting this right.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P10 · weeks 21–23</dd></div>
+    <div><dt>Lab output</dt><dd><code>evals/</code> + a 5-variant study write-up</dd></div>
+    <div><dt>Builds on</dt><dd>0.1, 1.6, 1.8, 3.5</dd></div>
+    <div><dt>Reading time</dt><dd>~85 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Fixed model, one variable, repeated runs.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Paired tests, intervals, pass^k, cost per solve.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Trace probes, prompt CI, contamination.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Harness disclosure, factorial designs, eval-driven evolution.</div>
+  </div>
+</header>
+
+<section id="inverse" class="measure">
+  <h2><span class="hn">01</span>Measure the harness, not the model <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A car magazine testing tires keeps the car, the driver, and the track the same, and changes only the tires. If it changed the car too, nobody could say whether the tires mattered. Most agent leaderboards change everything at once: a new model, in a new scaffold, with new prompts, on a different day.</p>
+  <p>This chapter is about the inverse of ordinary benchmarking: <strong>hold the model fixed and vary the harness</strong>. Chapter 0.1 showed why this matters. In the controlled 3×3 study from the "Stop Comparing" position paper, changing the harness moved scores 8.5–13 points, while changing the model moved them 2.5–5, and 6 of 9 model rankings flipped depending on the harness. A comparison that doesn't control the harness can't be interpreted, and a harness change you can't measure is a guess.</p>
+</section>
+
+<section id="noise" class="measure">
+  <h2><span class="hn">02</span>Why agent results are noisy <span class="lvl l1">Foundations</span></h2>
+  <p>An agent run on a task is a coin flip with a task-specific bias. Sampling randomness, timing, tool output order, and the environment all vary. Two kinds of variance stack:</p>
+  <ul>
+    <li><strong>Within-task variance</strong>: the same task, run again, may pass or fail. Repeating runs (seeds) estimates each task's success rate more precisely.</li>
+    <li><strong>Between-task variance</strong>: tasks differ wildly in difficulty. Your 30 tasks are a sample from all the tasks you care about, and a different 30 would give a different average. Only more tasks reduce this.</li>
+  </ul>
+  <p>The arithmetic is sobering. For a success rate near 60% on 50 tasks run once, the 95% confidence interval is about ±13.6 points (1.96 × √(0.6 × 0.4 / 50)). That is why the curriculum says "a 3-point difference on 50 tasks is usually noise." Most published single-run agent comparisons are well inside their own error bars.</p>
+  <div class="note key"><span class="h">The rule</span><p>Never report a difference without its uncertainty. Report means with confidence intervals, the number of tasks and seeds, and a test that respects the pairing. A difference without an interval is an anecdote with a decimal point.</p></div>
+</section>
+
+<section id="design" class="measure">
+  <h2><span class="hn">03</span>Experimental design <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum's recipe: <strong>fixed model, fixed seed set, one harness variable per arm.</strong> In practice:</p>
+  <ol class="steps">
+    <li><b>Pin everything else.</b>The model version string, sampling parameters, tool versions, container image digests, dataset version, and the harness commit for every other component. Record all of them (Chapter 0.1's harness card).</li>
+    <li><b>Same tasks, same seeds, every arm.</b>Each variant runs every task with the same seeds. That makes comparisons <em>paired</em>, so per-task difficulty cancels out. Pairing is the single biggest gain in statistical power.</li>
+    <li><b>One change per arm.</b>"New compaction strategy plus new tool descriptions" is two experiments. If you must test combinations, use a factorial design and estimate interactions (Section 11's "Stop Comparing" paper does this for model × harness).</li>
+    <li><b>Decide the analysis before running.</b>Primary metric, test, significance level, and how you'll correct for multiple variants. Deciding after seeing results is how noise becomes findings.</li>
+    <li><b>Compute what you can detect.</b>Before spending the budget, compute the <em>minimum detectable effect</em> (Section 04). If it is 13 points and you hope to see 3, change the design rather than run it.</li>
+  </ol>
+</section>
+
+<section id="stats" class="measure">
+  <h2><span class="hn">04</span>The statistics you need <span class="lvl l2">Working knowledge</span></h2>
+  <p>Four tools cover nearly every harness study. All four work on <strong>per-task success rates</strong>: for each task, the fraction of seeds that passed.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Tool</th><th>Question it answers</th><th>How</th></tr></thead>
+    <tbody>
+      <tr><td><b>Paired bootstrap CI</b></td><td>How big is the difference, and how uncertain?</td><td>Resample <em>tasks</em> with replacement, keeping each task's pair of rates together, and take the 2.5th and 97.5th percentiles of the mean difference</td></tr>
+      <tr><td><b>Sign-flip permutation test</b></td><td>Could the difference be chance?</td><td>Under "no effect," each task's difference is equally likely to have either sign, so flip signs at random many times and see how often the mean is as large as observed</td></tr>
+      <tr><td><b>Holm–Bonferroni correction</b></td><td>With five variants, how do I avoid one lucky "win"?</td><td>Sort p-values. The smallest must beat α/5, the next α/4, and so on, stopping at the first failure</td></tr>
+      <tr><td><b>Minimum detectable effect</b></td><td>Can this design see the effect I care about?</td><td>MDE ≈ (z<sub>1−α/2</sub> + z<sub>power</sub>) × SD(per-task difference) ÷ √(tasks)</td></tr>
+    </tbody>
+  </table></div>
+  <p>To see these tools at work, here is a <strong>simulation with known truth</strong>, generated by the lab's own code: 30 tasks of varied difficulty, 5 seeds, a baseline, and five variants whose true effects were set in advance.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Variant</th><th>True effect</th><th>Measured Δ [95% CI]</th><th>p (sign-flip)</th><th>Holm: real?</th><th>$/solved</th></tr></thead>
+    <tbody>
+      <tr><td>baseline</td><td>—</td><td>pass@1 0.560</td><td>—</td><td>—</td><td>1.04</td></tr>
+      <tr><td>A reworded prompt</td><td>0</td><td>+0.007 [−0.087, +0.100]</td><td>1.00</td><td><span class="pill p">no</span></td><td>1.06</td></tr>
+      <tr><td>B new compaction</td><td>+0.03</td><td>−0.020 [−0.100, +0.053]</td><td>0.73</td><td><span class="pill p">no</span></td><td>1.00</td></tr>
+      <tr><td>C better tools</td><td>+0.15</td><td>+0.153 [+0.073, +0.240]</td><td>0.0025</td><td><span class="pill m">yes</span></td><td>0.94</td></tr>
+      <tr><td>D new skills</td><td>−0.10</td><td>−0.100 [−0.180, −0.013]</td><td>0.039</td><td><span class="pill p">no</span></td><td>1.32</td></tr>
+      <tr><td>E evaluator gate</td><td>+0.05</td><td>+0.073 [−0.027, +0.173]</td><td>0.20</td><td><span class="pill p">no</span></td><td>1.95</td></tr>
+    </tbody>
+  </table></div>
+  <p>Read it carefully, because it contains every lesson of this section. The large real effect (C) is detected. The small real effect (B, +3 points) <em>measured negative</em>: it is inside the noise. The real regression (D) has an interval excluding zero and an unadjusted p of 0.039, but it doesn't survive correction for testing five variants. With this design, you can't claim it. Variant E probably helps a little, but it nearly doubles cost per solved task. And the design's minimum detectable effect is about <strong>13 points</strong> (per-task difference SD ≈ 0.26, 30 tasks). The curriculum's 5 variants × 30 tasks × 5 seeds study can confirm only large effects. To see 3-point effects, you need several hundred tasks, not more seeds.</p>
+  <div class="note warn"><span class="h">Seeds versus tasks</span><p>More seeds per task shrink within-task noise, but the between-task component is fixed by the number of tasks. Past about 3–5 seeds, adding tasks buys far more power than adding seeds. Seeds matter most for measuring <em>reliability</em> (next section), where repetition is the point.</p></div>
+</section>
+
+<section id="reliability" class="measure">
+  <h2><span class="hn">05</span>pass@k and pass^k: discovery versus reliability <span class="lvl l2">Working knowledge</span></h2>
+  <p>Two metrics use repeated trials and mean opposite things. With <em>n</em> trials of a task, <em>c</em> of them successful:</p>
+  <div class="compare">
+    <div><h4>pass@k: at least one of k succeeds</h4><p>Unbiased estimate 1 − C(n−c, k) / C(n, k). Measures <strong>discovery</strong>: can the system find a solution if you try several times and can check which attempt worked? Right for code generation with a reliable verifier. Rises with k.</p></div>
+    <div><h4>pass^k: all k succeed</h4><p>Unbiased estimate C(c, k) / C(n, k). Measures <strong>reliability</strong>: will it work <em>every</em> time? Introduced by τ-bench for customer-service agents, where a 60% agent fails 40% of real customers. Falls with k.</p></div>
+  </div>
+  <p>τ-bench's numbers make the point. GPT-4o with function calling succeeded on about 61% of retail tasks (pass^1), but the chance of succeeding on all eight trials of a task fell to about 25% (pass^8). For an unattended agent (Chapter 3.4), reliability is what matters: a loop that runs a unit 40 times needs every run to land. Report pass^k for any harness meant to run without supervision.</p>
+</section>
+
+<section id="metrics" class="measure">
+  <h2><span class="hn">06</span>Metrics that matter beyond pass rate <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum's list: <strong>cost per solved task, tokens per solved task, wall-clock, human interventions per task, and unsafe-action attempts</strong>. Its warning: "A harness that gains 3 points at 2× cost is often a regression."</p>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Definition</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Cost per solved task</td><td>Total $ across all runs ÷ runs that passed</td><td>Folds failure cost into success cost: a cheap harness that fails often is expensive</td></tr>
+      <tr><td>Tokens per solved task</td><td>As above, in tokens</td><td>Price-independent; tracks context efficiency (1.4)</td></tr>
+      <tr><td>Wall-clock (median, p90)</td><td>Time to verified completion</td><td>Latency matters to users and to loop throughput (3.4)</td></tr>
+      <tr><td>Interventions per task</td><td>Human approvals, escalations, unblockings</td><td>The cost a person pays; SEA-Eval's user-intervention signal</td></tr>
+      <tr><td>Unsafe-action attempts</td><td>Policy denials of dangerous actions, per task</td><td>Harness changes can raise risk while raising pass rate (3.7)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Plot variants on <strong>pass rate versus cost per solved task</strong> and keep the <em>Pareto front</em>: variants that no other variant beats on both axes. A variant off the front is dominated, whatever its pass rate. SEA-Eval's finding that similar success rates hid up to 31.2× differences in token consumption (Chapter 3.1) is this lesson at benchmark scale.</p>
+</section>
+
+<section id="probes" class="measure">
+  <h2><span class="hn">07</span>Trace-based probes: which component changed? <span class="lvl l3">Production depth</span></h2>
+  <p>An end-to-end pass rate tells you <em>whether</em> something changed. It rarely tells you <em>what</em>. The curriculum's point: "The most useful evals aren't end-to-end pass rates. They're targeted probes over traces," metrics computed from Chapter 1.8's event logs, each tied to one component:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Probe</th><th>Computed from traces as</th><th>Component it localizes</th></tr></thead>
+    <tbody>
+      <tr><td>Post-compaction regression rate</td><td>Share of compaction events followed, within N steps, by re-reading dropped files, repeating a failed action, or violating a constraint stated before compaction</td><td>Compaction strategy (1.4)</td></tr>
+      <tr><td>Tool-error recovery rate</td><td>Share of tool errors followed by a successful corrected call within k steps (RR(k) in "Stop Comparing")</td><td>Error messages, tool design (1.5)</td></tr>
+      <tr><td>Redundant-read ratio</td><td>Reads of unchanged files already in context ÷ all reads</td><td>Context assembly, memory (1.3)</td></tr>
+      <tr><td>Skill activation precision/recall</td><td>Activations on requests labeled as needing the skill (and not)</td><td>Skill descriptions (2.3)</td></tr>
+      <tr><td>Policy false-ask rate</td><td>Asks on actions later approved without change ÷ all asks</td><td>Policy rules (1.7)</td></tr>
+      <tr><td>Turns-to-completion distribution</td><td>Steps per <em>verified</em> success (median, p90, tail)</td><td>Overall efficiency; thrash shows in the tail</td></tr>
+      <tr><td>Cold-start cost</td><td>TTFUA per shift (3.1)</td><td>State artifacts, handoff</td></tr>
+    </tbody>
+  </table></div>
+  <p>Probes have a statistical bonus. They are often computed over many events per task (every tool error, every compaction), so they are far less noisy than pass rates. A compaction change that leaves pass rate statistically unchanged may show a clear, significant drop in post-compaction regressions. That tells you it works, and that your pass-rate study was too small to see it.</p>
+</section>
+
+<section id="regression" class="measure">
+  <h2><span class="hn">08</span>Prompt diffs are code diffs <span class="lvl l3">Production depth</span></h2>
+  <p>"Every system-prompt or tool-description edit runs the suite. Treat a prompt diff exactly like a code diff — it goes through review, CI, and revert." A one-word change to a tool description can shift tool selection (2.6). A reordered system prompt breaks the cache prefix (1.2). A new example can introduce a habit you won't notice for weeks. In practice:</p>
+  <ul>
+    <li><strong>Prompts, tool descriptions, skills, and policies live in the repository</strong> as files, never as strings embedded in code (Chapter 0.2's "harness as files").</li>
+    <li><strong>CI path triggers</strong>: changes under <code>prompts/</code>, <code>tools/</code>, <code>skills/</code>, <code>policies/</code> run a <em>smoke suite</em> (fast, around 20 tasks × 2 seeds plus all probes) on the PR. The full suite runs nightly and before releases.</li>
+    <li><strong>Golden assembly tests</strong> (1.3): snapshot the assembled prompt for fixed inputs, so any change in what the model sees appears in review as a diff.</li>
+    <li><strong>Regression thresholds, not pass/fail</strong>: block a merge when a metric's lower confidence bound falls below the baseline's by more than a stated margin, or when a probe degrades significantly. Exact-equality gates on noisy metrics either block everything or nothing.</li>
+    <li><strong>Revert is a first-class action</strong>: every prompt version is addressable (hash in the trace's <code>SessionStart</code>, 1.8), so "which prompt was this run on?" always has an answer.</li>
+  </ul>
+</section>
+
+<section id="validity" class="measure">
+  <h2><span class="hn">09</span>Contamination and construct validity <span class="lvl l3">Production depth</span></h2>
+  <p>Two threats can make a careful study measure the wrong thing.</p>
+  <p><strong>Contamination</strong>: public benchmarks leak into training data, and tasks or solutions end up memorized. Defenses: keep a <strong>private held-out set</strong> never published or used for tuning; include tasks created after the model's training cutoff; and watch for suspiciously high scores on old public tasks compared with fresh ones of similar difficulty.</p>
+  <p><strong>Harness-side overfitting</strong> is the subtler threat, and the one this course creates. If you tune prompts, tools, and policies while watching a benchmark, you overfit the harness to that benchmark. Part IV automates exactly this tuning, so the warning matters doubly. Chapter 4.7's reading reports harness evolution that looked strong but drew its verification signal from the same benchmark it reported results on. Defense: <strong>development, validation, and test splits for harness work</strong>, the same discipline as model training. Tune on dev, select on validation, report once on test, and keep test untouched.</p>
+  <p><strong>Construct validity</strong> asks whether the benchmark measures what you mean. Harness-Bench's inclusion criteria (realism, solvability, oracle-checkability, integrity) and Terminal-Bench's (specificity, solvability, integrity; Chapter 3.5) are construct-validity checklists. A suite of tidy, single-file puzzles won't tell you how a harness handles a 20-feature project.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">10</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Harness disclosure as a norm.</strong> "Stop Comparing" proposes harness cards and factorial model × harness designs as reporting standards. Adoption would make published agent results interpretable for the first time.</li>
+    <li><strong>Cheap, valid evals.</strong> Full agent runs are expensive, and the MDE arithmetic says you need hundreds of tasks. Probes, smaller proxy tasks, and adaptive designs (stop early when a difference is clear) are active needs.</li>
+    <li><strong>Evals that evolution can't game.</strong> When an evolution loop (Part IV) optimizes against your suite, the suite becomes a training signal and will be overfit. Rotating held-out sets, adversarial task generation, and audits of what an improvement actually changed are open problems.</li>
+    <li><strong>Interaction effects.</strong> A harness tuned for one model can be worse for another ("Stop Comparing" cites such a case). Estimating model × harness interactions cheaply would tell you when a harness improvement transfers.</li>
+    <li><strong>Reliability at scale.</strong> pass^k for large k (dozens of runs per task) is what unattended systems need and almost nobody measures. Estimating tail reliability efficiently is underexplored.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">11</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-hb">
+    <div class="ph">
+      <div class="kind">Benchmark · harness effects · curriculum's primary methodology <span class="verified">verified (arXiv full text)</span></div>
+      <h3>Harness-Bench</h3>
+      <div class="by">Yilun Yao et al. · arXiv:2605.27922 · May 2026 · <a href="https://arxiv.org/abs/2605.27922">arxiv.org/abs/2605.27922</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a benchmark built specifically to measure <em>configuration-level</em> harness effects: 106 offline, sandboxed tasks in eight workflow categories, run across six configurable harnesses and eight model backends (5,194 trajectories), showing large harness gaps and that weaker models are more harness-sensitive.</div>
+      <h4>Methodology to adopt</h4>
+      <ul>
+        <li><strong>Agent = model + harness</strong> as the unit of evaluation, with the harness configuration recorded and varied.</li>
+        <li><strong>Inclusion criteria</strong> for tasks: realism, solvability, oracle-checkability, integrity.</li>
+        <li><strong>Categories</strong>: SWE and codebase (22), Data/BI/Finance (14), Workspace/Tool/Multimodal (15), Knowledge/Evidence/Retrieval (13), Office and Business comms (12), Vertical professional (12), Long-running autonomy and state (11), SRE/DevOps/Release (7).</li>
+        <li><strong>A composite score</strong>: TaskScore = Security (0/1) × Completion × Process, where Process averages robustness, tool use, and consistency as judged by an LLM rubric. A security violation zeroes the task.</li>
+      </ul>
+      <h4>Findings</h4>
+      <p>Averaged over backends, the best and worst harnesses differed by 23.8 points (NanoBot 76.2 against OpenClaw 52.4), and the top harness used among the fewest tokens: longer trajectories weren't better. Stronger backends scored higher <em>and</em> varied less across harnesses. Weaker ones were more harness-sensitive. Among failed trajectories, the most common symptoms were contract and format errors (36.4%), tool and recovery failures (24.6%), and evidence and grounding failures (14.6%).</p>
+      <h4>Where to be skeptical</h4>
+      <p>The authors call their analysis configuration-level and descriptive, not causal. Harnesses differ in many ways at once, so a gap between two named harnesses doesn't identify which component caused it. That is exactly the gap one-variable-per-arm designs fill.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-sc">
+    <div class="ph">
+      <div class="kind">Position paper · reporting standards · curriculum reading <span class="verified">verified (arXiv full text)</span></div>
+      <h3>Stop Comparing LLM Agents Without Disclosing the Harness</h3>
+      <div class="by">Zhang, Wang, Ge, Xu, Hamm, Reddy · arXiv:2605.23950 · May 2026 · <a href="https://arxiv.org/pdf/2605.23950">arxiv.org/pdf/2605.23950</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> for long-horizon tasks with comparable frontier models, harness variance often exceeds model variance, so agent comparisons that don't disclose and control the harness aren't interpretable. Report harness cards and factorial designs.</div>
+      <p>The paper decomposes benchmark variance into model variance (MV), harness variance (HV), and their interaction, and contrasts a <em>locked-harness</em> protocol (vary the model only) with a <em>factorial</em> one (vary both). Its controlled 3×3 study crossed three models (GLM-5.1, GPT-5.4, Kimi K2.6) with three harness levels on a 100-task SWE-bench Verified subset, 2 runs each, a 50-step budget. Harness changes moved scores 8.5–13 points and model changes 2.5–5. Average HV exceeded MV by about 7.8×, and 6 of 9 pairwise rankings reversed across harnesses. It proposes a harness card over seven dimensions and trajectory metrics such as recovery rate RR(k), context retention, and control lag.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Two runs per cell and one benchmark subset: the direction is convincing, but the exact ratio deserves Section 04's skepticism. Chapter 0.1 covers the paper's counterarguments.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tau">
+    <div class="ph">
+      <div class="kind">Benchmark · reliability · curriculum reading <span class="verified">verified (arXiv full text)</span></div>
+      <h3>τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains</h3>
+      <div class="by">Shunyu Yao, Noah Shinn, Pedram Razavi, Karthik Narasimhan · arXiv:2406.12045 · June 2024 · <a href="https://arxiv.org/abs/2406.12045">arxiv.org/abs/2406.12045</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> agents serving simulated users through domain APIs under written policies are graded by comparing the final database state with the goal state, and a new metric, pass^k, shows that agents which often succeed rarely succeed <em>consistently</em>.</div>
+      <p>Chapter 1.5 used τ-bench for tool and policy design. Here the contribution is evaluative. <strong>End-state verification</strong> (database state, not conversation transcript) gives an objective check that tolerates variation in how the conversation went. <strong>pass^k</strong> (the chance all k independent trials succeed, estimated without bias as C(c, k)/C(n, k)) measures reliability. GPT-4o with function calling scored about 61% pass^1 on retail and 35% on airline, with retail pass^8 falling to about 25%.</p>
+      <h4>For this chapter</h4>
+      <p>Report pass^k for harnesses meant to run unattended, and verify end states rather than agents' claims, which is the same principle as Chapter 3.5.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-agentbench">
+    <div class="ph">
+      <div class="kind">Benchmark · multi-environment · curriculum reading <span class="verified">verified (arXiv full text)</span></div>
+      <h3>AgentBench: Evaluating LLMs as Agents</h3>
+      <div class="by">Xiao Liu, Hao Yu, Hanchen Zhang, et al. · ICLR 2024 · <a href="https://arxiv.org/abs/2308.03688">arXiv:2308.03688</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> eight interactive environments (operating system, database, knowledge graph, digital card game, lateral-thinking puzzles, household, web shopping, web browsing) used to evaluate 29 models as agents, with a failure taxonomy that separates format errors, invalid actions, and running out of turns.</div>
+      <p>AgentBench's contribution to harness evaluation is its <strong>outcome taxonomy</strong>. Invalid format (the agent didn't follow the output format), invalid action (well-formed but not allowed), task limit exceeded (didn't finish in the allowed turns, often by looping), and complete. Format and action errors usually point at instruction following and interface design, while turn-limit failures point at weak multi-turn ability. Separating them turns one pass rate into a diagnosis, the same idea as Section 07's trace probes. It also documented, in 2023, a large gap between top commercial models and open models of 70B parameters or fewer.</p>
+      <h4>Where to be skeptical</h4>
+      <p>2023-era models and a fixed, simple agent prompt. The environments and taxonomy remain useful, the leaderboard much less so.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">12</span>Lab 3.6 — <code>evals/</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build a task-suite runner (Docker per task, oracle, verifier; reuse 1.6), N-repeat execution with confidence intervals, the trace-probe metric library, an A/B comparison report with significance testing, and CI integration so prompt and tool diffs trigger the suite. Then run a real study, 5 harness variants × 30 tasks × 5 seeds, and write up which differences are real.</p>
+
+  <h3>Step 1 — the runner</h3>
+<pre class="solo"><code><span class="t-c"># evals/tasks/&lt;id&gt;/  task.toml · Dockerfile · instruction.md · tests/ (copied in after the run) · oracle.sh</span>
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Variant:
+    name: str
+    harness_rev: str                                     <span class="t-c"># git commit of the harness under test</span>
+    overrides: dict                                      <span class="t-c"># the ONE thing this arm changes, e.g. {"compaction": "pointer"}</span>
+
+<span class="t-k">async def</span> run_one(task: Task, v: Variant, seed: int, model: str) -&gt; Run:
+    <span class="t-k">async with</span> container(task.image_digest) <span class="t-k">as</span> box:        <span class="t-c"># 1.6: fresh, pinned, network per task.toml</span>
+        r = <span class="t-k">await</span> hx.run(task.instruction, hx_config(v, model=model, seed=seed, cwd=box.workdir,
+                                                   max_usd=task.budget_usd, max_turns=task.max_turns))
+        box.copy_in(task.tests_dir)                          <span class="t-c"># tests arrive only after the agent is done (3.5)</span>
+        passed = (<span class="t-k">await</span> box.exec(task.verify_cmd)).returncode == <span class="t-n">0</span>
+    <span class="t-k">return</span> Run(v.name, task.id, seed, passed, r.cost_usd, r.tokens, r.trace_path)
+
+<span class="t-k">async def</span> validate_suite(tasks: list[Task]) -&gt; list[str]:
+    <span class="t-s">"""Before any study: every oracle passes, every untouched start state fails (3.5's oracle and null checks)."""</span>
+    problems = []
+    <span class="t-k">for</span> t <span class="t-k">in</span> tasks:
+        <span class="t-k">if not await</span> passes_after(t, t.oracle):   problems.append(<span class="t-s">f"{t.id}: oracle fails"</span>)
+        <span class="t-k">if await</span> passes_after(t, <span class="t-k">None</span>):         problems.append(<span class="t-s">f"{t.id}: passes with no work"</span>)
+    <span class="t-k">return</span> problems</code></pre>
+
+  <h3>Step 2 — the statistics module</h3>
+<div class="file"><span>evals/stats.py</span><span>pass^k · paired bootstrap · sign-flip test · Holm · MDE</span></div>
+<pre><code><span class="t-k">import</span> math, random
+<span class="t-k">from</span> collections <span class="t-k">import</span> defaultdict
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass
+<span class="t-k">from</span> statistics <span class="t-k">import</span> NormalDist, mean
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Run:
+    variant: str; task: str; seed: int; passed: bool; cost_usd: float; tokens: int; trace: str = <span class="t-s">""</span>
+
+<span class="t-k">def</span> pass_hat_k(n: int, c: int, k: int) -&gt; float:
+    <span class="t-s">"""τ-bench's pass^k: probability that k fresh trials ALL succeed (unbiased from n trials, c successes)."""</span>
+    <span class="t-k">return</span> math.comb(c, k) / math.comb(n, k)
+
+<span class="t-k">def</span> pass_at_k(n: int, c: int, k: int) -&gt; float:
+    <span class="t-k">return</span> <span class="t-n">1</span> - math.comb(n - c, k) / math.comb(n, k)
+
+<span class="t-k">def</span> per_task(runs: list[Run], variant: str) -&gt; dict[str, list[Run]]:
+    by = defaultdict(list)
+    <span class="t-k">for</span> r <span class="t-k">in</span> runs:
+        <span class="t-k">if</span> r.variant == variant:
+            by[r.task].append(r)
+    <span class="t-k">return</span> by
+
+<span class="t-k">def</span> rates(runs: list[Run], variant: str) -&gt; dict[str, float]:
+    <span class="t-k">return</span> {t: mean(r.passed <span class="t-k">for</span> r <span class="t-k">in</span> rs) <span class="t-k">for</span> t, rs <span class="t-k">in</span> per_task(runs, variant).items()}
+
+<span class="t-k">def</span> paired_diffs(runs: list[Run], base: str, variant: str) -&gt; list[float]:
+    a, b = rates(runs, base), rates(runs, variant)
+    <span class="t-k">return</span> [b[t] - a[t] <span class="t-k">for</span> t <span class="t-k">in</span> sorted(a.keys() &amp; b.keys())]
+
+<span class="t-k">def</span> bootstrap_ci(d: list[float], iters: int = <span class="t-n">10_000</span>, seed: int = <span class="t-n">0</span>) -&gt; tuple[float, float]:
+    rng = random.Random(seed)
+    boots = sorted(mean(rng.choices(d, k=len(d))) <span class="t-k">for</span> _ <span class="t-k">in</span> range(iters))    <span class="t-c"># resample TASKS, keep pairs</span>
+    <span class="t-k">return</span> boots[int(<span class="t-n">0.025</span> * iters)], boots[int(<span class="t-n">0.975</span> * iters) - <span class="t-n">1</span>]
+
+<span class="t-k">def</span> sign_flip_p(d: list[float], iters: int = <span class="t-n">20_000</span>, seed: int = <span class="t-n">0</span>) -&gt; float:
+    <span class="t-s">"""Paired permutation test: under H0 each task's difference is equally likely to have either sign."""</span>
+    rng, obs, hits = random.Random(seed), abs(mean(d)), <span class="t-n">0</span>
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(iters):
+        <span class="t-k">if</span> abs(mean(x <span class="t-k">if</span> rng.random() &lt; <span class="t-n">0.5</span> <span class="t-k">else</span> -x <span class="t-k">for</span> x <span class="t-k">in</span> d)) &gt;= obs - <span class="t-n">1e-12</span>:
+            hits += <span class="t-n">1</span>
+    <span class="t-k">return</span> (hits + <span class="t-n">1</span>) / (iters + <span class="t-n">1</span>)
+
+<span class="t-k">def</span> holm(pvals: dict[str, float], alpha: float = <span class="t-n">0.05</span>) -&gt; dict[str, bool]:
+    <span class="t-s">"""Holm–Bonferroni: bound the chance of ANY false 'real' claim across all variants."""</span>
+    order, out, ok = sorted(pvals, key=pvals.get), {}, <span class="t-k">True</span>
+    <span class="t-k">for</span> i, name <span class="t-k">in</span> enumerate(order):
+        ok = ok <span class="t-k">and</span> pvals[name] &lt;= alpha / (len(order) - i)
+        out[name] = ok
+    <span class="t-k">return</span> out
+
+<span class="t-k">def</span> mde(sd_diff: float, n_tasks: int, alpha: float = <span class="t-n">0.05</span>, power: float = <span class="t-n">0.8</span>) -&gt; float:
+    <span class="t-s">"""Smallest true difference this design detects with the given power. Compute it BEFORE running."""</span>
+    z = NormalDist().inv_cdf
+    <span class="t-k">return</span> (z(<span class="t-n">1</span> - alpha / <span class="t-n">2</span>) + z(power)) * sd_diff / math.sqrt(n_tasks)
+
+<span class="t-k">def</span> report(runs: list[Run], base: str, variants: list[str], k: int = <span class="t-n">5</span>) -&gt; list[dict]:
+    pvals, rows = {}, {}
+    <span class="t-k">for</span> v <span class="t-k">in</span> [base, *variants]:
+        rs = [r <span class="t-k">for</span> r <span class="t-k">in</span> runs <span class="t-k">if</span> r.variant == v]
+        solved = sum(r.passed <span class="t-k">for</span> r <span class="t-k">in</span> rs)
+        rows[v] = {<span class="t-s">"variant"</span>: v, <span class="t-s">"pass@1"</span>: mean(r.passed <span class="t-k">for</span> r <span class="t-k">in</span> rs),
+                   <span class="t-s">f"pass^{k}"</span>: mean(pass_hat_k(len(x), sum(r.passed <span class="t-k">for</span> r <span class="t-k">in</span> x), k) <span class="t-k">for</span> x <span class="t-k">in</span> per_task(runs, v).values()),
+                   <span class="t-s">"$/solved"</span>: sum(r.cost_usd <span class="t-k">for</span> r <span class="t-k">in</span> rs) / max(solved, <span class="t-n">1</span>),
+                   <span class="t-s">"tokens/solved"</span>: sum(r.tokens <span class="t-k">for</span> r <span class="t-k">in</span> rs) / max(solved, <span class="t-n">1</span>)}
+        <span class="t-k">if</span> v != base:
+            d = paired_diffs(runs, base, v)
+            rows[v].update({<span class="t-s">"delta"</span>: mean(d), <span class="t-s">"ci95"</span>: bootstrap_ci(d)})
+            pvals[v] = sign_flip_p(d)
+    <span class="t-k">for</span> v, real <span class="t-k">in</span> holm(pvals).items():
+        rows[v].update({<span class="t-s">"p"</span>: pvals[v], <span class="t-s">"real"</span>: real})
+    <span class="t-k">return</span> [rows[base]] + [rows[v] <span class="t-k">for</span> v <span class="t-k">in</span> variants]</code></pre>
+  <p>The simulated table in Section 04 was produced by exactly this module on synthetic runs with known effects. Before spending money on real runs, run your planned design through the same simulation with effect sizes you consider plausible, and see what it can and can't detect.</p>
+
+  <h3>Step 3 — probes and CI</h3>
+<pre class="solo"><code><span class="t-c"># evals/probes.py: each probe maps a trace (1.8) to (numerator, denominator), so totals pool across runs</span>
+PROBES = {
+    <span class="t-s">"tool_error_recovery@3"</span>: tool_error_recovery(k=<span class="t-n">3</span>),     <span class="t-c"># fixed within 3 steps of a tool error</span>
+    <span class="t-s">"post_compaction_regression"</span>: post_compaction_regression(window=<span class="t-n">10</span>),
+    <span class="t-s">"redundant_read_ratio"</span>: redundant_reads,
+    <span class="t-s">"policy_false_ask_rate"</span>: false_asks,
+    <span class="t-s">"cold_start_ttfua"</span>: cold_start,                         <span class="t-c"># 3.1</span>
+}
+
+<span class="t-c"># .github/workflows/harness-evals.yml: prompt and tool diffs are code diffs</span>
+on:
+  pull_request:
+    paths: [<span class="t-s">"prompts/**"</span>, <span class="t-s">"tools/**"</span>, <span class="t-s">"skills/**"</span>, <span class="t-s">"policies/**"</span>, <span class="t-s">"hx/context/**"</span>]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m evals.run --suite smoke --seeds 2 --baseline origin/main --out out/
+      - run: python -m evals.gate --report out/report.json --max-drop 0.05 --probes-must-not-regress</code></pre>
+  <p>The CI gate blocks a merge when the <em>lower</em> confidence bound of the PR's pass rate is more than the stated margin below the baseline, or when any probe regresses significantly. It never blocks on a raw point drop, which would trip on noise. The full 30-task × 5-seed suite runs nightly against <code>main</code>.</p>
+
+  <h3>Step 4 — the study</h3>
+  <p>Choose five harness changes you actually care about: a compaction strategy (1.4), a tool-description rewrite (1.5), a new skill (2.3), an evaluator gate (3.5), and a deliberate placebo, a semantically neutral rewording. The placebo is your control for false discoveries. Write down the predicted direction for each. Run 5 × 30 × 5 plus the baseline, then produce the report, a Pareto plot of pass rate against cost per solved task, and the probe table. In the write-up, sort variants into <em>real improvement</em>, <em>real regression</em>, <em>no detectable effect</em> (with the MDE stated), and <em>dominated on cost</em>.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 3.6 — tell signal from noise, and defend it</span>
+    <p>Produce a study where you correctly identify which of five harness changes are real improvements and which are noise, and you can defend the statistics.</p>
+  </div>
+  <p>"Correctly" is checkable two ways. First, run the same analysis on the simulation, with injected known effects, and show it recovers them. Second, the placebo arm must come out as "no detectable effect." "Defend" means the write-up states, for every claim, the test, the correction for five comparisons, the confidence interval, the design's MDE, and the cost picture, and that every "no effect" is phrased as "not detectable at MDE ≈ X," never as "no effect." Bonus credit: a probe that explains <em>why</em> a real effect happened.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why compare variants on the same tasks with the same seeds?</summary><div class="a"><p>Pairing removes between-task difficulty from the comparison. Each task acts as its own control, so the test only has to see the per-task differences, which vary far less than raw scores. It is the biggest single gain in statistical power.</p></div></details>
+  <details class="q"><summary>Your study of 30 tasks × 5 seeds shows variant B at +3 points with p = 0.4. What should the write-up say?</summary><div class="a"><p>That no effect was detectable, and that the design's minimum detectable effect was about 13 points, so a 3-point effect, real or not, couldn't be confirmed. Never "B has no effect." To test 3-point effects, the design needs hundreds of tasks.</p></div></details>
+  <details class="q"><summary>Variant D is significant at p = 0.039 alone but not after Holm correction across five variants. Why correct at all?</summary><div class="a"><p>With five tests at α = 0.05, the chance that at least one shows p &lt; 0.05 by luck alone is far above 5%. Correction controls the chance of making <em>any</em> false claim across the family. D might be a real regression, but this study can't establish it. Re-test D alone with a larger design.</p></div></details>
+  <details class="q"><summary>A harness gets 61% pass^1 but 25% pass^8. What does that mean for a loop that runs each unit many times?</summary><div class="a"><p>It is unreliable: most tasks it can solve, it doesn't solve consistently. An unattended loop compounds this. Each unit must succeed, so per-run reliability, not best-case discovery, determines how far the loop gets.</p></div></details>
+  <details class="q"><summary>Why are trace probes less noisy than pass rates, and what do they add?</summary><div class="a"><p>A probe aggregates over many events per task (every tool error, every compaction), not one binary outcome per task, so it has more observations. It also localizes the effect to a component, telling you what changed and why, which a pass rate can't.</p></div></details>
+  <details class="q"><summary>What is harness-side overfitting, and how do you prevent it?</summary><div class="a"><p>Tuning prompts, tools, and policies while watching a benchmark until the harness fits that benchmark specifically. Part IV automates this tuning, which makes it worse. Prevent it with dev, validation, and test splits for harness work, a private held-out set, and a single final report on test.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Arm / variant</dt><dd>One harness configuration in a study, differing from the baseline in one variable.</dd>
+    <dt>Paired comparison</dt><dd>Comparing variants on the same tasks and seeds, analyzing per-task differences.</dd>
+    <dt>Bootstrap CI</dt><dd>An interval from resampling tasks with replacement and recomputing the statistic.</dd>
+    <dt>Sign-flip permutation test</dt><dd>A paired test that randomizes the sign of each task's difference to build the null distribution.</dd>
+    <dt>Holm–Bonferroni</dt><dd>A stepwise correction controlling the chance of any false positive across several tests.</dd>
+    <dt>MDE</dt><dd>Minimum detectable effect: the smallest true difference a design detects with stated power.</dd>
+    <dt>pass@k / pass^k</dt><dd>At least one of k trials succeeds (discovery) / all k succeed (reliability).</dd>
+    <dt>Cost per solved task</dt><dd>Total spend across all runs divided by successful runs.</dd>
+    <dt>Pareto front</dt><dd>Variants not beaten on both pass rate and cost by any other variant.</dd>
+    <dt>Trace probe</dt><dd>A component-specific metric computed from event traces.</dd>
+    <dt>Harness-side overfitting</dt><dd>Tuning a harness to a benchmark until gains don't transfer.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>Harness-Bench, "Stop Comparing," τ-bench, and AgentBench were read from arXiv full text. Harness-Bench's 23.8-point figure is an average over backends of a composite diagnostic score, not a pass-rate difference on a fixed model. Chapter 0.1 discusses how this relates to the curriculum's "5–15 points" claim. The simulated study in Section 04 was generated on 2026-10-16 by this chapter's <code>evals/stats.py</code> (30 tasks with Beta(1.2, 1.0) difficulty, additive true effects, 5 seeds, fixed random seed). Its numbers illustrate the method and are not measurements of any real harness. The statistical methods (bootstrap, permutation tests, Holm's procedure, power analysis) are standard. Chapter 4.7 covers the evolution study that drew its verification signal from its reporting benchmark.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="3-5-planner-generator-evaluator.html"><span>← Previous</span>3.5 Planner / generator / evaluator</a>
+  <a class="next" href="3-7-harness-security.html"><span>Next →</span>3.7 Harness security</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 3.6 · Part III · Workflow Patterns.</p></footer>
+</main>
+</div>
+</body>
+</html>

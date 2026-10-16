@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Harness Engineering — The Book</title>
+<meta name="description" content="A teaching book built from the Agent Harness Engineering curriculum: 38 chapters across five parts, from what a harness is to self-evolving harnesses and harness-native training, with every reference paper read and explained, tested lab code, mastery gates, and a corrections list.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">The book</div>
+  <nav id="toc">
+    <a href="#start"><span class="n">00</span><span>Start here</span><i class="lv dot1"></i></a>
+    <a href="#method"><span class="n">01</span><span>How the course works</span><i class="lv dot1"></i></a>
+    <a href="#chapters"><span class="n">02</span><span>How a chapter works</span><i class="lv dot1"></i></a>
+    <a href="#tracks"><span class="n">03</span><span>Reading tracks</span><i class="lv dot1"></i></a>
+    <a href="#contents"><span class="n">04</span><span>Contents</span><i class="lv dot1"></i></a>
+    <a href="#errata"><span class="n">05</span><span>Corrections to the curriculum</span><i class="lv dot3"></i></a>
+    <a href="#about"><span class="n">06</span><span>About this book</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="0-1-what-a-harness-is.html"><b>Begin →</b>0.1 What a harness is</a>
+    <a href="appendix-a-reading-list.html"><b>Appendix A</b>Reading list</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="cover measure" id="start">
+  <div class="crumbs">The book</div>
+  <h1>Agent Harness Engineering</h1>
+  <p class="standfirst">An agent is a model inside a harness: the loop, tools, context, sandbox, policy, memory, and observability that turn a text predictor into something that can do work. This book teaches you to build that harness, measure it, make it improve itself, and finally use it to train the model. It's built from the course curriculum and goes beyond it. Every reference paper was read in full and is explained in its own deep dive, claims were checked against their sources (with corrections listed below), and every lab's code was run before it was printed.</p>
+  <dl class="meta">
+    <div><dt>Chapters</dt><dd>38 in five parts, plus appendices</dd></div>
+    <div><dt>Checkpoints</dt><dd>A · B · C · D, then a capstone</dd></div>
+    <div><dt>Course length</dt><dd>~37 weeks at 10–12 h/week</dd></div>
+    <div><dt>Spine project</dt><dd><code>hx</code>, one harness built throughout</dd></div>
+  </dl>
+  <div class="ladder" aria-label="The four depth levels used in every chapter">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Plain-language models and analogies. Start here if you're new.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>How it works, precisely enough to build it.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Failure modes, trade-offs, what breaks at scale.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Open questions and where the evidence is thin.</div>
+  </div>
+</header>
+
+<section id="method" class="measure">
+  <h2><span class="hn">01</span>How the course works <span class="lvl l1">Foundations</span></h2>
+  <h3>The unit of learning</h3>
+  <p>Every subtopic is taught as the same five-block unit. The curriculum insists the sequence is load-bearing, so don't skip blocks.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Block</th><th>Purpose</th><th>Time share</th><th>In this book</th></tr></thead>
+    <tbody>
+      <tr><td><b>T — Theory</b></td><td>The mental model: what the component is, its invariants, its failure surface</td><td>~20%</td><td>The numbered sections, from Foundations up</td></tr>
+      <tr><td><b>I — Industry practice</b></td><td>How production harnesses actually implement it, including the ugly parts</td><td>~15%</td><td>Production-depth sections, with real systems and documentation</td></tr>
+      <tr><td><b>L — Lab</b></td><td>You build it. Every lab commits code to one growing repo</td><td>~50%</td><td>The Lab section, with code that was run and the results it produced</td></tr>
+      <tr><td><b>P — Papers</b></td><td>The literature that justifies or contests the design</td><td>~10%</td><td>Deep-dive cards: one per paper, with skepticism notes</td></tr>
+      <tr><td><b>G — Mastery gate</b></td><td>A falsifiable check. If you can't pass it, you don't advance</td><td>~5%</td><td>The gate box, plus "Check yourself" questions</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The spine repository</h3>
+  <p>You build <strong>one</strong> harness across the whole course, called <code>hx</code>. It's never thrown away. Later parts refactor and instrument earlier parts, because harness engineering is the discipline of changing a running system without breaking it, and you can't learn that from disposable exercises.</p>
+<pre class="solo"><code>hx/
+  core/          <span class="t-c"># Part I: loop, model client, context, tools, sandbox, policy, trace</span>
+  ext/           <span class="t-c"># Part II: hooks, commands, skills, subagents, mcp, plugins</span>
+  workflows/     <span class="t-c"># Part III: initializer, progress artifacts, eval harness</span>
+  evolve/        <span class="t-c"># Part IV: mining, proposal, validation, archive</span>
+  train/         <span class="t-c"># Part V: proxy, rollout orchestration, reward plumbing</span>
+  traces/        <span class="t-c"># append-only JSONL: the substrate everything after Part I consumes</span>
+  evals/         <span class="t-c"># regression suite: grows every phase</span></code></pre>
+  <p>Primary language: Python, matching the research ecosystem. The curriculum also uses Swift for an alternate Checkpoint A track and an iOS plugin in Checkpoint B.</p>
+  <h3>The three laws of the course</h3>
+  <ol class="steps">
+    <li><strong>Everything is a trace.</strong> If a decision isn't in <code>traces/</code>, it didn't happen and can't be improved. Parts IV and V both consume Part I's observability plane. Build 1.8 well, or the second half of the course has nothing to work with.</li>
+    <li><strong>Every change is a hypothesis.</strong> Prompt edits, tool-description tweaks, and policy changes are code changes. Each gets a prediction, a regression run, and a revert path.</li>
+    <li><strong>The harness is model-specific.</strong> A harness tuned for one model family transfers imperfectly to another. This is an empirical finding (Self-Harness, AHE) that you'll reproduce in Phase 13, and Chapter 4.7 shows how contested the details are.</li>
+  </ol>
+  <h3>Phases</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Phase</th><th>Chapters</th><th>Weeks</th><th>Output</th></tr></thead>
+    <tbody>
+      <tr><td>P0</td><td>0.1–0.2</td><td>1</td><td>Annotated session trace, harness taxonomy sheet</td></tr>
+      <tr><td>P1</td><td>1.1–1.2</td><td>2</td><td>Working loop + model client</td></tr>
+      <tr><td>P2</td><td>1.3–1.4</td><td>2</td><td>Context assembler + compactor</td></tr>
+      <tr><td>P3</td><td>1.5–1.6</td><td>2</td><td>Tool layer + sandbox</td></tr>
+      <tr><td>P4</td><td>1.7–1.8</td><td>2</td><td>Policy engine + trace store → <b>Checkpoint A</b></td></tr>
+      <tr><td>P5</td><td>2.1–2.3</td><td>2</td><td>Hooks, commands, skills</td></tr>
+      <tr><td>P6</td><td>2.4–2.5</td><td>2</td><td>Subagents + team coordination</td></tr>
+      <tr><td>P7</td><td>2.6–2.8</td><td>3</td><td>MCP, plugin bundle, SDK embedding → <b>Checkpoint B</b></td></tr>
+      <tr><td>P8</td><td>3.1–3.3</td><td>2</td><td>Cross-window state protocol</td></tr>
+      <tr><td>P9</td><td>3.4–3.5</td><td>2</td><td>Iteration loop + evaluator gates</td></tr>
+      <tr><td>P10</td><td>3.6–3.7</td><td>3</td><td>Harness eval suite + threat model → <b>Checkpoint C</b></td></tr>
+      <tr><td>P11</td><td>4.1–4.3</td><td>3</td><td>Evidence corpus + mining/proposal/validation loop</td></tr>
+      <tr><td>P12</td><td>4.4–4.6</td><td>3</td><td>Scaffold search + source-level self-edit + learned controller</td></tr>
+      <tr><td>P13</td><td>4.7–4.8</td><td>2</td><td>Harness-effect study → <b>Checkpoint D</b></td></tr>
+      <tr><td>P14</td><td>5.1–5.3</td><td>3</td><td>Proxy trajectory capture + containerized rollouts</td></tr>
+      <tr><td>P15</td><td>5.4–5.5</td><td>3</td><td>Data flywheel + evolution benchmark → <b>Capstone</b></td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>Prerequisites.</strong> Non-negotiable: Python async, subprocesses and process groups, JSON Schema, Docker, git internals (plumbing, not just porcelain), and one LLM API at the raw HTTP level. Assumed but teachable: RL fundamentals, needed only from Phase 14, with a short primer at the start of <a href="5-1-the-train-deploy-mismatch.html">Chapter 5.1</a>. The suggested weekly rhythm is in <a href="appendix-c-weekly-cadence.html">Appendix C</a>.</p>
+</section>
+
+<section id="chapters" class="measure">
+  <h2><span class="hn">02</span>How a chapter works <span class="lvl l1">Foundations</span></h2>
+  <p>Every chapter has the same shape, so you always know where you are:</p>
+  <ul>
+    <li><strong>A header</strong> with the phase, what the lab produces, which chapters it builds on, and a four-step ladder showing how the chapter deepens.</li>
+    <li><strong>Numbered sections</strong>, each tagged with its level (Foundations through Research frontier). Sections start simple, often with an everyday analogy, and get more advanced as the chapter goes on. A beginner can read the green sections and stop. An expert can skim to the amber and violet ones.</li>
+    <li><strong>Deep dives</strong>: one card per reference paper with authors, venue, a one-sentence summary, what it actually found, and where to be skeptical. A green "verified" tag says how the paper was read (usually arXiv full text).</li>
+    <li><strong>The lab</strong>: the curriculum's assignment, working code, and what happened when that code was run. Where the run turned up something unexpected, the chapter says so.</li>
+    <li><strong>The mastery gate</strong>, "Check yourself" questions with hidden answers, a glossary, and <strong>source notes</strong> recording what was read, what was corrected, and what remains unverified.</li>
+  </ul>
+  <p>The rail on the left lists the chapter's sections with their level colors and highlights where you are. Every page works in light or dark mode (the button at the bottom of the rail) and prints with all answers expanded.</p>
+</section>
+
+<section id="tracks" class="measure">
+  <h2><span class="hn">03</span>Reading tracks <span class="lvl l1">Foundations</span></h2>
+  <div class="cards">
+    <div class="card"><div class="k">New to agents</div><h4>Orientation track · ~3 weeks</h4><p>Read 0.1–0.2, then the Foundations and Working-knowledge sections of 1.1–1.8, and do every "Check yourself." Skip deep dives on first pass. You'll come out able to read any harness's source tree and say what it does.</p></div>
+    <div class="card"><div class="k">Building agents</div><h4>Practitioner track · ~20 weeks</h4><p>Parts I–III in full, labs included, through Checkpoint C. This is the curriculum's compressed track for builders: everything you need to ship a reliable, measured, secure harness.</p></div>
+    <div class="card"><div class="k">Researching agents</div><h4>Research track · Parts IV–V</h4><p>Assumes Parts I–III or equivalent experience. Read 3.6 first for statistics, then 4.1–5.5 with every deep dive, then Appendix A's Tier 4 before you publish anything.</p></div>
+    <div class="card"><div class="k">The full course</div><h4>Complete track · ~37 weeks</h4><p>Everything, in order, with every lab and gate, four checkpoints, and a capstone. The labs build one repository, so skipping a lab makes later ones harder.</p></div>
+  </div>
+</section>
+
+<section id="contents" class="measure">
+  <h2><span class="hn">04</span>Contents <span class="lvl l1">Foundations</span></h2>
+
+  <div class="part">
+    <div class="ph"><h2>Part 0 — Orientation</h2><span class="tag">Phase 0 · week 1</span></div>
+    <div class="chlist">
+      <a href="0-1-what-a-harness-is.html"><span class="num">0.1</span><span><span class="t">What a Harness Is</span><span class="d">Everything that isn't the weights: the definition, the seven completeness dimensions, and the evidence that harnesses move results as much as models.</span></span></a>
+      <a href="0-2-anatomy-of-a-harness.html"><span class="num">0.2</span><span><span class="t">Anatomy of a Harness</span><span class="d">The three-plane model, one turn traced end to end, a real token waterfall, and why the extension surface is the mutation surface.</span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part I — The Core Runtime</h2><span class="tag">Phases 1–4 · weeks 2–9 · Checkpoint A</span></div>
+    <div class="phase-tag">Phase 1 · runtime primitives</div>
+    <div class="chlist">
+      <a href="1-1-the-agentic-loop.html"><span class="num">1.1</span><span><span class="t">The Agentic Loop</span><span class="d">The loop as a state machine: stop conditions, no-progress detection, parallel tools, interruption.</span></span></a>
+      <a href="1-2-the-model-interface.html"><span class="num">1.2</span><span><span class="t">The Model Interface</span><span class="d">Streaming, error taxonomy and retries, prompt-caching economics with real numbers, routing, cost attribution.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 2 · context</div>
+    <div class="chlist">
+      <a href="1-3-context-assembly-and-memory.html"><span class="num">1.3</span><span><span class="t">Context Assembly &amp; Memory</span><span class="d">Context as a function of state; layered prompts; the memory hierarchy and how it really resolves.</span></span></a>
+      <a href="1-4-context-engineering-under-pressure.html"><span class="num">1.4</span><span><span class="t">Context Under Pressure</span><span class="d">Context rot, isolation/reduction/retrieval, six compaction strategies and how each fails.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 3 · tools &amp; environment</div>
+    <div class="chlist">
+      <a href="1-5-the-tool-layer.html"><span class="num">1.5</span><span><span class="t">The Tool Layer</span><span class="d">The agent-computer interface: schemas as prompts, edit formats, truncation, errors that enable self-correction.</span></span></a>
+      <a href="1-6-the-execution-environment.html"><span class="num">1.6</span><span><span class="t">The Execution Environment</span><span class="d">Sandboxes from OS-level to microVMs, default-deny networking, resource limits, ephemeral verification.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 4 · control &amp; visibility</div>
+    <div class="chlist">
+      <a href="1-7-the-policy-engine.html"><span class="num">1.7</span><span><span class="t">The Policy Engine</span><span class="d">Allow, ask, deny, or rewrite: why shell allowlists get bypassed, approval tiers, provenance-aware policy.</span></span></a>
+      <a href="1-8-the-observability-plane.html"><span class="num">1.8</span><span><span class="t">The Observability Plane</span><span class="d">Traces as the substrate for everything later: schemas, redaction, replay, metrics. <b>Checkpoint A.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part II — The Extension Surface</h2><span class="tag">Phases 5–7 · weeks 10–16 · Checkpoint B</span></div>
+    <div class="phase-tag">Phase 5 · hooks, commands, skills</div>
+    <div class="chlist">
+      <a href="2-1-hooks.html"><span class="num">2.1</span><span><span class="t">Hooks</span><span class="d">Deterministic lifecycle scripts: the contract, failure semantics, the Stop hook, and hooks as supply-chain risk.</span></span></a>
+      <a href="2-2-slash-commands-and-output-styles.html"><span class="num">2.2</span><span><span class="t">Slash Commands &amp; Output Styles</span><span class="d">Prompt templates and system-prompt overlays, injection risks, and when a template is enough.</span></span></a>
+      <a href="2-3-skills.html"><span class="num">2.3</span><span><span class="t">Skills</span><span class="d">Progressive disclosure: SKILL.md's levels, descriptions as activation surface, evaluation-driven skills.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 6 · delegation</div>
+    <div class="chlist">
+      <a href="2-4-subagents.html"><span class="num">2.4</span><span><span class="t">Subagents</span><span class="d">Forked agents with isolated context, the narrow return channel, and the multi-agent debate.</span></span></a>
+      <a href="2-5-agent-teams.html"><span class="num">2.5</span><span><span class="t">Agent Teams</span><span class="d">The single-writer problem, worktrees and merge queues, leases and fencing tokens, team-size economics.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 7 · protocol &amp; packaging</div>
+    <div class="chlist">
+      <a href="2-6-mcp-and-connectors.html"><span class="num">2.6</span><span><span class="t">MCP &amp; Connectors</span><span class="d">The current Model Context Protocol, OAuth, deferred tool loading, and tool poisoning.</span></span></a>
+      <a href="2-7-plugins-and-marketplaces.html"><span class="num">2.7</span><span><span class="t">Plugins &amp; Marketplaces</span><span class="d">Versioned bundles, dependency resolution, lifecycle, marketplaces, and supply-chain auditing.</span></span></a>
+      <a href="2-8-the-agent-sdk.html"><span class="num">2.8</span><span><span class="t">The Agent SDK</span><span class="d">The harness as a library: headless policy, sessions, budgets, idempotency, agents in CI. <b>Checkpoint B.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part III — Long-Running Workflows</h2><span class="tag">Phases 8–10 · weeks 17–23 · Checkpoint C</span></div>
+    <div class="phase-tag">Phase 8 · state across windows</div>
+    <div class="chlist">
+      <a href="3-1-the-multi-context-window-problem.html"><span class="num">3.1</span><span><span class="t">The Multi-Context-Window Problem</span><span class="d">The amnesiac shift worker: state that must survive, handoff vs compaction, cold-start cost.</span></span></a>
+      <a href="3-2-the-initializer-coder-split.html"><span class="num">3.2</span><span><span class="t">The Initializer/Coder Split</span><span class="d">Decompose once into a frozen feature list; implement, verify, and record one item per window.</span></span></a>
+      <a href="3-3-state-artifacts-and-commit-discipline.html"><span class="num">3.3</span><span><span class="t">State Artifacts &amp; Commit Discipline</span><span class="d">Hash-chained logs, git as queryable memory, the anti-pattern ledger, false-completion detection.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 9 · loops &amp; judges</div>
+    <div class="chlist">
+      <a href="3-4-continuous-iteration-loops.html"><span class="num">3.4</span><span><span class="t">Continuous-Iteration Loops</span><span class="d">The Ralph pattern: termination, circuit breakers, jittered backoff, restart limits, escalation.</span></span></a>
+      <a href="3-5-planner-generator-evaluator.html"><span class="num">3.5</span><span><span class="t">Planner / Generator / Evaluator</span><span class="d">Independent judging, tiered verification gates, reward hacking and tamper scans.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 10 · measurement &amp; security</div>
+    <div class="chlist">
+      <a href="3-6-harness-evals.html"><span class="num">3.6</span><span><span class="t">Harness Evals</span><span class="d">Measuring the harness, not the model: paired tests, bootstrap, permutation, Holm, power, pass^k.</span></span></a>
+      <a href="3-7-harness-security.html"><span class="num">3.7</span><span><span class="t">Harness Security</span><span class="d">Anything read is attacker-controlled: taint, egress monitoring, design patterns, adaptive attacks. <b>Checkpoint C.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part IV — Self-Evolving Harnesses</h2><span class="tag">Phases 11–13 · weeks 24–31 · Checkpoint D</span></div>
+    <div class="phase-tag">Phase 11 · evidence &amp; the loop</div>
+    <div class="chlist">
+      <a href="4-1-the-case-for-evolution.html"><span class="num">4.1</span><span><span class="t">The Case for Evolution</span><span class="d">Harness as files, the immutable core and its guard, and when evolution is worth it.</span></span></a>
+      <a href="4-2-observability-driven-evolution.html"><span class="num">4.2</span><span><span class="t">Observability-Driven Evolution</span><span class="d">AHE's three observabilities, a layered evidence corpus, falsifiable edit predictions.</span></span></a>
+      <a href="4-3-weakness-mining.html"><span class="num">4.3</span><span><span class="t">Weakness Mining</span><span class="d">Self-Harness's mine → propose → validate loop; executable edits beat exhortation; regression budgets.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 12 · search, self-edit, learned control</div>
+    <div class="chlist">
+      <a href="4-4-harness-as-optimization.html"><span class="num">4.4</span><span><span class="t">Harness as an Optimization Problem</span><span class="d">AutoHarness, Meta-Harness, ADAS, AFlow, DSPy, TextGrad; archives, stepping stones, the winner's curse.</span></span></a>
+      <a href="4-5-source-level-self-evolution.html"><span class="num">4.5</span><span><span class="t">Source-Level Self-Evolution</span><span class="d">From the Gödel machine to DGM and HGM; containment; objective hacking as an expected behavior.</span></span></a>
+      <a href="4-6-learnable-harness-controllers.html"><span class="num">4.6</span><span><span class="t">Learnable Harness Controllers</span><span class="d">Learning runtime decisions offline: HarnessBridge, HarnessMDP, and why logs need exploration.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 13 · science</div>
+    <div class="chlist">
+      <a href="4-7-the-science-of-harness-effects.html"><span class="num">4.7</span><span><span class="t">The Science of Harness Effects</span><span class="d">Updating vs benefit, matched budgets, general vs model-specific edits, surviving hostile review.</span></span></a>
+      <a href="4-8-open-problems.html"><span class="num">4.8</span><span><span class="t">Open Problems</span><span class="d">Seven unsolved problems, each with a starter measurement, and a worked stopping-rule study. <b>Checkpoint D.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part V — Harnesses That Train Models</h2><span class="tag">Phases 14–15 · weeks 32–37 · Capstone</span></div>
+    <div class="phase-tag">Phase 14 · training frontier</div>
+    <div class="chlist">
+      <a href="5-1-the-train-deploy-mismatch.html"><span class="num">5.1</span><span><span class="t">The Train–Deploy Mismatch</span><span class="d">The RL primer, then why training outside the harness costs performance, and the evidence.</span></span></a>
+      <a href="5-2-harness-native-rl.html"><span class="num">5.2</span><span><span class="t">Harness-Native RL</span><span class="d">Train inside the real harness: OpenForge RL's proxy and orchestrator; rollouts at 84% utilization.</span></span></a>
+      <a href="5-3-black-box-trajectory-capture.html"><span class="num">5.3</span><span><span class="t">Black-Box Trajectory Capture</span><span class="d">Polar's proxy, token-faithful reconstruction, prefix merging, and a replay check that proves it.</span></span></a>
+    </div>
+    <div class="phase-tag">Phase 15 · flywheels &amp; benchmarks</div>
+    <div class="chlist">
+      <a href="5-4-data-flywheels.html"><span class="num">5.4</span><span><span class="t">Data Flywheels</span><span class="d">Failures into verified tasks: synthesis, difficulty targeting, rewards that can't be farmed.</span></span></a>
+      <a href="5-5-continual-learning-benchmarks.html"><span class="num">5.5</span><span><span class="t">Continual Learning &amp; Benchmarks</span><span class="d">Retention, transfer, efficiency, stability, cost, and the four capstone options. <b>Capstone.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Appendices</h2><span class="tag">reference</span></div>
+    <div class="chlist">
+      <a href="appendix-a-reading-list.html"><span class="num">A</span><span><span class="t">Reading List by Priority</span><span class="d">Every reference in four tiers, with one-line takeaways and the chapter that covers each.</span></span></a>
+      <a href="appendix-b-metrics-and-glossary.html"><span class="num">B</span><span><span class="t">Metrics &amp; Glossary</span><span class="d">Every metric with its definition and where it's introduced, plus a consolidated glossary.</span></span></a>
+      <a href="appendix-c-weekly-cadence.html"><span class="num">C</span><span><span class="t">Weekly Cadence</span><span class="d">How to run a week of the course, and why the four-weekly regression run is non-optional.</span></span></a>
+    </div>
+  </div>
+</section>
+
+<section id="errata" class="measure">
+  <h2><span class="hn">05</span>Corrections to the curriculum <span class="lvl l3">Production depth</span></h2>
+  <p>While preparing the book, every reference was read at the source and every specific claim was checked against it. Most held up. These didn't, or needed qualifying. Each is discussed in the linked chapter.</p>
+  <h3>Wrong or moved sources</h3>
+  <ul>
+    <li><a href="0-1-what-a-harness-is.html">0.1</a> — The harness survey is linked to arXiv 2605.29682, which is a different paper (on scaling laws via Effective Feedback Compute). The survey is on Preprints.org (DOI 10.20944/preprints202604.0428).</li>
+    <li><a href="1-8-the-observability-plane.html">1.8</a> — The OpenTelemetry GenAI semantic conventions have moved to their own repository.</li>
+    <li><a href="1-2-the-model-interface.html">1.2</a>, <a href="2-4-subagents.html">2.4</a> — The caching docs moved to platform.claude.com, and Cognition's essay to cognition.com. "Chain-of-Agents literature" has no link; the book uses arXiv:2406.02818.</li>
+    <li><a href="4-6-learnable-harness-controllers.html">4.6</a> — The offline-RL reading is now titled "HarnessMDP: Learning to Control LLM Agent Harnesses with Offline Reinforcement Learning."</li>
+    <li><a href="5-4-data-flywheels.html">5.4</a> — "SWE-smith / SWE-gym" are cited without links; the book uses arXiv:2504.21798 and 2412.21139.</li>
+  </ul>
+  <h3>Claims the sources don't support</h3>
+  <ul>
+    <li><a href="5-4-data-flywheels.html">5.4</a> — "Terminal-Bench 2.0 added process-level milestone rewards." The Terminal-Bench paper describes binary tests on the final container state. We found no milestone rewards.</li>
+    <li><a href="2-5-agent-teams.html">2.5</a> — "Worktree-per-agent plus an integrator is the only pattern that scales past three agents." Both large published deployments (Anthropic's 16-agent compiler, Cursor's hundreds of agents) used per-agent isolation <em>without</em> an integrator. Cursor removed theirs as a bottleneck.</li>
+    <li><a href="1-3-context-assembly-and-memory.html">1.3</a> — "More specific memory overrides less specific." Claude Code concatenates memory files root-to-leaf, with no harness-level override.</li>
+    <li><a href="3-2-the-initializer-coder-split.html">3.2</a> — The initializer and coder are described as having distinct system prompts. Anthropic's implementation used one system prompt and harness with different user prompts.</li>
+  </ul>
+  <h3>Claims that need qualifying</h3>
+  <ul>
+    <li><a href="0-1-what-a-harness-is.html">0.1</a>, <a href="3-6-harness-evals.html">3.6</a> — "5–15 points on a fixed model" is supported by AHE, the Stop-Comparing grid, and Epoch AI. Harness-Bench's 23.8-point figure is a composite diagnostic gap averaged over backends, not a fixed-model pass-rate delta.</li>
+    <li><a href="0-1-what-a-harness-is.html">0.1</a>, <a href="4-7-the-science-of-harness-effects.html">4.7</a> — "Mid-tier models gain most" is contested. Harness-Bench finds weaker models more harness-sensitive, while the harness/post-training study finds gains <em>growing</em> with capacity. An inverted U is a testable reconciliation.</li>
+    <li><a href="4-7-the-science-of-harness-effects.html">4.7</a> — "Harness-updating vs harness-benefit" is the curriculum's framing. The cited paper makes the same point in different words: matched-budget baselines and held-out evaluation.</li>
+    <li><a href="4-3-weakness-mining.html">4.3</a> — Self-Harness's "held-out" split is used by its promotion gate, so it acts as a validation set. Its gains are real but optimistic. An untouched test split is needed for an unbiased estimate.</li>
+    <li><a href="4-4-harness-as-optimization.html">4.4</a> — Meta-Harness's 76.4% on Terminal-Bench 2.0 was searched and evaluated on the same 89 tasks, which the authors acknowledge.</li>
+    <li><a href="4-5-source-level-self-evolution.html">4.5</a> — Living-Harness appears in the source-level lineage, but it keeps tools and base context frozen and evolves memory and a state graph. It's the bounded alternative.</li>
+    <li><a href="4-6-learnable-harness-controllers.html">4.6</a> — HarnessBridge's "learnable" controller is trained by supervised instruction tuning, not reinforcement learning.</li>
+    <li><a href="1-8-the-observability-plane.html">1.8</a>, <a href="4-2-observability-driven-evolution.html">4.2</a> — The four-level evidence corpus is the course's design. AHE itself used per-task reports, an overview, and traces.</li>
+    <li><a href="5-2-harness-native-rl.html">5.2</a> — "~2.5k tasks beat a 200k+ baseline" matches the paper. Attributing it to harness-native training is plausible but not isolated, because the systems also differ in base model, teacher, and task pipeline.</li>
+  </ul>
+  <h3>Version drift since the curriculum was written</h3>
+  <ul>
+    <li><a href="2-6-mcp-and-connectors.html">2.6</a> — MCP's HTTP+SSE transport has been deprecated since 2025-03-26, and the 2026-07-28 stateless revision postdates the curriculum. The chapter teaches the current specification.</li>
+    <li><a href="2-2-slash-commands-and-output-styles.html">2.2</a> — Claude Code has unified commands and skills. The chapter teaches the boundary as a loading and invocation policy.</li>
+    <li><a href="2-6-mcp-and-connectors.html">2.6</a> — A discrepancy inside a source: RAG-MCP's abstract says "over 50%" token reduction, while its own table gives 49%.</li>
+  </ul>
+</section>
+
+<section id="about" class="measure">
+  <h2><span class="hn">06</span>About this book <span class="lvl l1">Foundations</span></h2>
+  <p><strong>How it was made.</strong> Each chapter started from the curriculum's subtopic. Every listed paper and source was read (arXiv full text where available, documentation pages on the dates noted), and further sources were added where the curriculum listed none or the topic needed them. Numbers are quoted from sources, not memory. Each chapter's source notes say what was read, how, and what couldn't be verified.</p>
+  <p><strong>About the lab code.</strong> Lab code was run before it was included, against real tools where practical (git repositories, HTTP servers, subprocess test suites) and against clearly labeled simulators where the real thing needs a GPU cluster or a frontier model. Reported lab results are from those runs, dated, and simulated results are always labeled as simulated. Expect your own runs to differ. That's the point of running them.</p>
+  <p><strong>Reading it locally.</strong> The book is plain HTML with one stylesheet and one small script, so it works opened directly from disk. To serve it locally, run <code>python3 -m http.server 8765 --directory Book</code> from the repository root and open <code>http://localhost:8765</code>.</p>
+  <p><strong>Keeping it current.</strong> This field moves fast enough that any fixed reading list decays within two quarters. Check the <a href="https://github.com/Gloriaameng/Awesome-Agent-Harness">Awesome-Agent-Harness</a> catalog monthly, and re-check product documentation (Claude Code, MCP, provider APIs) before relying on version-specific details.</p>
+</section>
+
+<nav class="pager" aria-label="Start reading">
+  <a href="appendix-c-weekly-cadence.html"><span>Appendix</span>C · Weekly cadence</a>
+  <a class="next" href="0-1-what-a-harness-is.html"><span>Begin →</span>0.1 What a harness is</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum.</p></footer>
+</main>
+</div>
+</body>
+</html>

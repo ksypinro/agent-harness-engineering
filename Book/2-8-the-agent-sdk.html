@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2.8 The Agent SDK — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 2.8: the harness as a library — non-interactive deny-by-default policy, sessions and multi-tenant isolation, structured event streaming, hard cost and time ceilings, idempotency for CI, the security of agents in CI pipelines, OpenHands as a reference headless architecture, the Claude Agent SDK, and Checkpoint B: an iOS workflow plugin.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 2.8</div>
+  <nav id="toc">
+    <a href="#library"><span class="n">01</span><span>From terminal to library</span><i class="lv dot1"></i></a>
+    <a href="#concerns"><span class="n">02</span><span>Five new concerns</span><i class="lv dot1"></i></a>
+    <a href="#policy"><span class="n">03</span><span>Non-interactive policy</span><i class="lv dot2"></i></a>
+    <a href="#sessions"><span class="n">04</span><span>Sessions &amp; isolation</span><i class="lv dot2"></i></a>
+    <a href="#streaming"><span class="n">05</span><span>Structured streaming</span><i class="lv dot2"></i></a>
+    <a href="#ceilings"><span class="n">06</span><span>Hard ceilings</span><i class="lv dot3"></i></a>
+    <a href="#idempotency"><span class="n">07</span><span>Idempotency</span><i class="lv dot3"></i></a>
+    <a href="#ci-security"><span class="n">08</span><span>Agents in CI: security</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 2.8: hx as a library</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#checkpoint"><span class="n">13</span><span>Checkpoint B</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="2-7-plugins-and-marketplaces.html"><b>← Previous</b>2.7 Plugins &amp; marketplaces</a>
+    <a href="3-1-the-multi-context-window-problem.html"><b>Next →</b>3.1 Multi-context-window</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part II — The Extension Surface / Phase 7</div>
+  <span class="badge">Chapter 2.8 · Weeks 14–16 · Checkpoint B</span>
+  <h1>The Agent SDK</h1>
+  <p class="standfirst">An agent in a terminal has a human watching it. An agent embedded in a CI job, a backend service, or a product has none. Nobody approves the risky command, nobody notices the runaway loop, and the job may run twice. This chapter turns the harness into a library and covers what that requires: policy that decides without asking, sessions that don't leak into each other, events built for programs rather than people, ceilings that are actually enforced, and side effects that are safe to repeat. Parts IV and V need it too, because harness evolution and reinforcement learning both drive thousands of headless runs.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P7 · weeks 14–16</dd></div>
+    <div><dt>Lab output</dt><dd><code>hx.run()</code> + GitHub Action + Checkpoint B</dd></div>
+    <div><dt>Builds on</dt><dd>1.1, 1.2, 1.7, 1.8, 2.1–2.7</dd></div>
+    <div><dt>Reading time</dt><dd>~85 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>What changes when no human is watching.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Deny-by-default, sessions, event streams.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Budget admission, idempotent effects, CI security.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Durable execution; harnesses as experiment engines.</div>
+  </div>
+</header>
+
+<section id="library" class="measure">
+  <h2><span class="hn">01</span>From terminal to library <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A car's engine is designed to have a driver: the pedal, the gauges, and a person who hears the knock. A crate engine sold to go into a boat, a generator, or a race car is the same engine with different responsibilities. Something else has to watch the temperature, cut the fuel at the red line, and decide what to do when it stalls. Embedding an agent harness is the same move.</p>
+  <p>Headless embedding means running the harness as a <strong>library inside another program</strong>: a CI job that triages issues, a backend that answers support tickets, a product feature that edits documents, or an experiment runner executing ten thousand tasks for Part IV. Anthropic offers several layers of this, and seeing them side by side clarifies what "the harness" is:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Option</th><th>Who runs the loop</th><th>You get</th></tr></thead>
+    <tbody>
+      <tr><td><b>Client SDK</b> (Messages API)</td><td>You write it</td><td>Model calls only; the loop, tools, and policy are yours (Chapters 1.1–1.8)</td></tr>
+      <tr><td><b>CLI headless</b>: <code>claude -p … --output-format stream-json</code></td><td>Claude Code, as a subprocess</td><td>The full harness from any language, over stdout</td></tr>
+      <tr><td><b>Claude Agent SDK</b> (Python <code>claude-agent-sdk</code>, TypeScript <code>@anthropic-ai/claude-agent-sdk</code>)</td><td>Claude Code, embedded</td><td>"The same tools, agent loop, and context management that power Claude Code, programmable"</td></tr>
+      <tr><td><b>Managed Agents</b></td><td>Anthropic, hosted</td><td>The harness as a service, with cloud or self-hosted sandboxes</td></tr>
+    </tbody>
+  </table></div>
+  <p>The Agent SDK's architecture is worth noticing: it spawns and supervises a <code>claude</code> CLI subprocess per session and talks to it over stdio. The documentation states the consequence: "one agent session maps to one subprocess." So hosting it "is not like hosting a stateless API wrapper." Every running agent is a long-lived process with a shell, a working directory, and session files on disk. Your <code>hx</code> will be simpler, but it faces the same five concerns.</p>
+</section>
+
+<section id="concerns" class="measure">
+  <h2><span class="hn">02</span>Five new concerns <span class="lvl l1">Foundations</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Concern</th><th>In a terminal</th><th>Headless</th></tr></thead>
+    <tbody>
+      <tr><td><b>Policy</b></td><td>"Ask" means a prompt the user answers</td><td>No one to ask. Policy must be <strong>fully declarative and deny-by-default</strong></td></tr>
+      <tr><td><b>Sessions</b></td><td>One at a time, one user, one directory</td><td>Many at once, many tenants, resumed on other hosts: <strong>persistence, resumption, isolation</strong></td></tr>
+      <tr><td><b>Output</b></td><td>ANSI text for a human</td><td><strong>Typed events</strong> for a program: a UI, a queue, a log pipeline</td></tr>
+      <tr><td><b>Limits</b></td><td>The human hits Ctrl-C</td><td>Cost and time ceilings must be <strong>hard limits, not advisories</strong></td></tr>
+      <tr><td><b>Retries</b></td><td>The human decides whether to run it again</td><td>CI retries, webhooks redeliver, pods restart: <strong>idempotency</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>Each concern already has a component from Part I. Headless use turns each component's defaults from "helpful" into "safe," as the following sections show.</p>
+</section>
+
+<section id="policy" class="measure">
+  <h2><span class="hn">03</span>Non-interactive policy: deny by default <span class="lvl l2">Working knowledge</span></h2>
+  <p>Chapter 1.7's policy engine has four outcomes: Allow, Deny, Ask, Modify. Headless, <strong>Ask has no one to ask</strong>, so it must become Deny, and the decision must be recorded so you can see later what the agent <em>would</em> have asked. The policy must also be a file you can review, version, and diff, because nobody is there to apply judgment at runtime.</p>
+  <p>Claude Code's SDK documents its evaluation order precisely, and it repays study, because it shows where headless deployments go wrong:</p>
+  <figure>
+  <svg viewBox="0 0 720 200" role="img" aria-label="Permission evaluation order in the Claude Agent SDK: a tool request passes through hooks, deny rules, ask rules, the permission mode, allow rules, and finally the canUseTool callback. Hooks and deny rules can block. Ask rules send the call to the callback. The permission mode and allow rules can approve. The callback decides the rest, and in dontAsk mode the callback step is skipped and the call is denied.">
+    <defs><marker id="pe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="11" text-anchor="middle">
+      <rect x="10" y="70" width="95" height="44" rx="7" fill="var(--violet)"/><text x="57" y="90" fill="var(--surface)" font-weight="700">1 hooks</text><text x="57" y="105" fill="var(--surface)" font-size="9.5">can deny</text>
+      <rect x="125" y="70" width="95" height="44" rx="7" fill="var(--fail)"/><text x="172" y="90" fill="var(--surface)" font-weight="700">2 deny rules</text><text x="172" y="105" fill="var(--surface)" font-size="9.5">even in bypass</text>
+      <rect x="240" y="70" width="95" height="44" rx="7" fill="var(--warn)"/><text x="287" y="90" fill="var(--surface)" font-weight="700">3 ask rules</text><text x="287" y="105" fill="var(--surface)" font-size="9.5">→ callback</text>
+      <rect x="355" y="70" width="95" height="44" rx="7" fill="var(--accent)"/><text x="402" y="90" fill="var(--surface)" font-weight="700">4 mode</text><text x="402" y="105" fill="var(--surface)" font-size="9.5">bypass approves</text>
+      <rect x="470" y="70" width="95" height="44" rx="7" fill="var(--pass)"/><text x="517" y="90" fill="var(--surface)" font-weight="700">5 allow rules</text><text x="517" y="105" fill="var(--surface)" font-size="9.5">approve</text>
+      <rect x="585" y="70" width="125" height="44" rx="7" fill="var(--teal)"/><text x="647" y="90" fill="var(--surface)" font-weight="700">6 canUseTool</text><text x="647" y="105" fill="var(--surface)" font-size="9.5">dontAsk: deny</text>
+    </g>
+    <path d="M105 92 L121 92" stroke="var(--ink-3)" marker-end="url(#pe)"/><path d="M220 92 L236 92" stroke="var(--ink-3)" marker-end="url(#pe)"/>
+    <path d="M335 92 L351 92" stroke="var(--ink-3)" marker-end="url(#pe)"/><path d="M450 92 L466 92" stroke="var(--ink-3)" marker-end="url(#pe)"/>
+    <path d="M565 92 L581 92" stroke="var(--ink-3)" marker-end="url(#pe)"/>
+    <text x="360" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--ink-2)">First step that decides wins. Later steps never see the call.</text>
+    <text x="360" y="150" text-anchor="middle" font-size="10.5" fill="var(--fail)">Trap: a call approved at step 4 or 5 never reaches your canUseTool checks.</text>
+    <text x="360" y="168" text-anchor="middle" font-size="10.5" fill="var(--fail)">Trap: allowed_tools does not constrain bypassPermissions; unlisted tools fall through to the mode and are approved.</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The SDK's documented order. A <code>PreToolUse</code> hook is the only place that sees every call regardless of mode and rules. A hook "allow" doesn't skip deny and ask rules, but a hook "deny" holds even in <code>bypassPermissions</code>.</figcaption>
+  </figure>
+  <p>The headless recipe that follows from this order is to use <strong><code>dontAsk</code> with an explicit allowlist</strong>. In that mode, anything that would prompt is denied without ever calling a callback. The docs recommend it for "a fixed, explicit tool surface for a headless agent." Pair it with <strong>deny rules for known-dangerous patterns</strong>, which hold in every mode, and a <strong><code>PreToolUse</code> hook</strong> for checks that must run on every call. Avoid <code>bypassPermissions</code> except inside a disposable sandbox. The documentation is explicit that "<code>allowed_tools</code> does not constrain this mode." Some actions are never auto-approved in any mode, for example removals of critical paths and tools marked as requiring user interaction (Chapter 2.6).</p>
+  <div class="note warn"><span class="h">The default mode is not a constant</span><p>The SDK notes that if you don't set a permission mode, the session's settings files decide, and otherwise "the built-in default, which can be auto mode," a model-classifier mode. A headless deployment that relies on an unstated default has its policy chosen by whatever settings happen to be on the machine. Always pass the mode explicitly, and load settings sources deliberately (<code>setting_sources</code>), so the policy is in your code and config, not the environment.</p></div>
+</section>
+
+<section id="sessions" class="measure">
+  <h2><span class="hn">04</span>Sessions, persistence, and isolation <span class="lvl l2">Working knowledge</span></h2>
+  <p>A <strong>session</strong> is a conversation's accumulated history: prompt, tool calls, results, responses. Three operations matter: <strong>continue</strong> (pick up the most recent session here), <strong>resume</strong> (pick up session <em>X</em>), and <strong>fork</strong> (copy session <em>X</em>'s history into a new session and diverge). Two facts are easy to miss. Sessions persist the <em>conversation</em>, not the filesystem: a resumed agent remembers editing a file whose edit may no longer be there, which is why file checkpointing is a separate feature. And forking a session does not fork the working directory, so two forks editing the same checkout collide (Chapter 2.5's single-writer problem again).</p>
+  <h3>Where state hides</h3>
+  <p>The curriculum's gate asks for 50 concurrent sessions "without state bleed." To pass it, you need an inventory of every place one session can affect another:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Shared thing</th><th>How it bleeds</th><th>Isolation</th></tr></thead>
+    <tbody>
+      <tr><td>Working directory</td><td>Session B reads A's half-written files</td><td>One <code>cwd</code> per session (or per tenant), passed explicitly</td></tr>
+      <tr><td>User config and memory</td><td>A's preferences or auto-memory load into B's system prompt</td><td>Per-tenant config directory; disable auto-memory; load no settings sources unless intended</td></tr>
+      <tr><td>Project instructions</td><td>A tenant's <code>CLAUDE.md</code> reaches another tenant's agent</td><td>Per-tenant workspace; explicit setting sources</td></tr>
+      <tr><td>Your own process globals</td><td>A module-level cache or a mutable default argument shared across sessions</td><td>No session data in globals; pass context explicitly</td></tr>
+      <tr><td>Long-running MCP servers</td><td>One server process serves several sessions and keeps per-process state</td><td>Server per session, or stateless servers with explicit handles (Chapter 2.6)</td></tr>
+      <tr><td>Temp files and ports</td><td>Fixed paths like <code>/tmp/out.json</code>; dev server on port 3000</td><td>Per-session temp dirs; ephemeral ports</td></tr>
+      <tr><td>Egress identity</td><td>All tenants share one outbound IP and credential</td><td>Per-tenant egress rules and credentials at the proxy</td></tr>
+      <tr><td>Rate limits and budgets</td><td>One runaway session starves the rest</td><td>Per-session ceilings, a global concurrency semaphore, fair queuing</td></tr>
+    </tbody>
+  </table></div>
+  <p>Claude Code's hosting guide gives a concrete multi-tenant recipe in the same spirit: pass an empty <code>setting_sources</code>, set <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>, point <code>CLAUDE_CONFIG_DIR</code> at a per-tenant directory, pass <code>cwd</code> explicitly on every call, and apply per-tenant egress rules at the proxy.</p>
+  <h3>Persistence across hosts, and concurrency on one</h3>
+  <p>Session transcripts default to local disk (JSONL files under a per-project directory), which disappears with an ephemeral container. A <strong>session store</strong> mirrors transcripts to durable storage so another host can resume. Two cautions from the SDK documentation transfer to <code>hx</code>: the mirror is best-effort (a failed batch is dropped with a <code>mirror_error</code> event, so alert on it), and the lookup key depends on the working directory, so resume from a matching <code>cwd</code>. A sizing rule also transfers: <em>agents per host = (host RAM − overhead) ÷ per-session peak memory</em>. Measure the peak by running a representative session to its target length. The SDK's 1 GiB per agent is described as "a floor, not the ceiling."</p>
+  <p>One more hazard: two processes resuming the <em>same</em> session at once. Both append to one transcript and the history forks invisibly. The lab gives each session a <strong>lease</strong>, an exclusive lock, so a second resumer fails fast instead of corrupting the history.</p>
+</section>
+
+<section id="streaming" class="measure">
+  <h2><span class="hn">05</span>Streaming to a non-terminal consumer <span class="lvl l2">Working knowledge</span></h2>
+  <p>A program consuming an agent needs <em>typed events</em>, not ANSI text. The SDK's stream is a good model: a <code>SystemMessage</code> with subtype <code>init</code> (session metadata), <code>AssistantMessage</code>s (one per content block: text or a tool call), <code>UserMessage</code>s (tool results fed back), optional <code>StreamEvent</code>s (raw token deltas, when partial messages are enabled), system events such as <code>compact_boundary</code>, and finally a <code>ResultMessage</code> whose <code>subtype</code> says how the run ended (<code>success</code>, <code>error_max_turns</code>, <code>error_max_budget_usd</code>, <code>error_during_execution</code>, …), with cost, usage, turn count, and session id on <em>every</em> variant.</p>
+  <p>Design rules for your own stream, most of them already true of Chapter 1.8's traces:</p>
+  <ul>
+    <li><strong>One schema for traces and the API.</strong> If the events you stream are the events you persist, every consumer sees the same truth, and replay (1.8) works on what the UI showed.</li>
+    <li><strong>Sequence numbers and session ids on every event</strong>, so consumers can detect gaps, deduplicate after reconnects, and interleave many sessions in one pipe.</li>
+    <li><strong>A terminal event that always arrives</strong>, even on crash, with an explicit status. A consumer should never have to infer "it probably finished."</li>
+    <li><strong>Read the stream to completion.</strong> The SDK warns that a few events can follow the result, so don't break on it.</li>
+    <li><strong>Backpressure.</strong> A slow consumer must not block the agent loop or grow memory without bound. Use a bounded queue that drops or summarizes token deltas but never drops lifecycle events.</li>
+  </ul>
+</section>
+
+<section id="ceilings" class="measure">
+  <h2><span class="hn">06</span>Hard ceilings: cost, turns, time <span class="lvl l3">Production depth</span></h2>
+  <p>"Advisory" limits are logged. Hard limits stop the run. Headless, only hard limits count, and the details of <em>when</em> a limit is checked decide whether it really holds.</p>
+  <p>The SDK offers <code>max_turns</code> (tool-use round trips) and <code>max_budget_usd</code>. Its documentation is candid about how the budget check works. Spend is compared with the cap "after model responses arrive," so "spend can therefore pass the cap by up to the cost of that one response, plus anything that subagents still running at that moment spend," and you should leave headroom. That is a <strong>post-hoc</strong> check, and its overshoot is bounded by one call. A <strong>pre-call admission</strong> check closes the gap: before each call, compute the call's worst-case cost (exact input tokens at the highest applicable input rate, plus <code>max_tokens</code> at the output rate) and refuse the call if <em>spent + worst case &gt; cap</em>. The guarantee becomes "never above the cap," paid for with a token-count call (or an estimate) and some unused budget at the end.</p>
+  <div class="compare">
+    <div><h4>Post-hoc (SDK default behavior)</h4><p>Charge after each response; stop when over. Simple and exact accounting. Overshoot up to one response plus in-flight subagents. Fine when the cap is a soft cost-control target with headroom.</p></div>
+    <div><h4>Pre-call admission (lab)</h4><p>Admit each call only if its worst case fits. Never exceeds the cap. Costs a token count per call and leaves unspent budget, since the worst case is rarely reached. Right when the cap is a contractual limit, such as a per-customer quota.</p></div>
+  </div>
+  <p><strong>Time</strong> needs the same care. The SDK lists "no top-level session timeout" as a known limitation and recommends bounding turns. In your own harness, wrap the run in a wall-clock deadline that triggers Chapter 1.1's cancellation (process-group kill included), and emit a terminal event with status <code>timeout</code>. <strong>Accounting</strong> must cover the whole tree: the SDK's <code>usage</code> covers only the main loop, while <code>model_usage</code> covers subagents too. A per-session cap that ignores subagents isn't a cap.</p>
+</section>
+
+<section id="idempotency" class="measure">
+  <h2><span class="hn">07</span>Idempotency, because CI retries <span class="lvl l3">Production depth</span></h2>
+  <p>An operation is <strong>idempotent</strong> if doing it twice has the same effect as doing it once. Headless agents get re-run constantly: a CI runner is preempted, a network call times out after succeeding, someone clicks "re-run job," a webhook is redelivered. Message queues and webhook systems promise <em>at-least-once</em> delivery. Exactly-once delivery across a network is unachievable in general, so the industry's answer is <strong>at-least-once delivery plus idempotent effects</strong>, which is "effectively once."</p>
+  <p>For an agent that triages an issue and opens a PR, that means:</p>
+  <ol class="steps">
+    <li><b>An idempotency key</b>derived from what defines "the same request": repository, issue number, the triggering run's id, harness version, and a hash of the config. On GitHub, a re-run keeps <code>GITHUB_RUN_ID</code> and increments <code>GITHUB_RUN_ATTEMPT</code>, so the run id is the right ingredient. A new label event is a new run and, correctly, a new key.</li>
+    <li><b>Deterministic names for side effects.</b>The branch is <code>hx/issue-123-&lt;key&gt;</code>, not <code>hx/issue-123-&lt;timestamp&gt;</code>. Then "does my PR already exist?" is a lookup, not a guess.</li>
+    <li><b>Look before you leap.</b>Before each effect, check the external system, which is the real source of truth. If a PR with that head branch exists, return it. If the branch exists but the PR doesn't (a crash between push and create), reuse the branch.</li>
+    <li><b>Effects at the edge, after the thinking.</b>Keep the expensive, non-deterministic part (the agent run) separate from the cheap, deterministic part (apply the patch, push, open the PR). Then a retry of the second step never re-runs the first.</li>
+    <li><b>A concurrency group</b>so two runs for the same issue can't race: GitHub Actions' <code>concurrency: group: hx-triage-${{ github.event.issue.number }}</code>.</li>
+  </ol>
+  <p>This is the outbox pattern from distributed systems, simplified: record intent, perform the effect, and make performing it twice harmless.</p>
+</section>
+
+<section id="ci-security" class="measure">
+  <h2><span class="hn">08</span>Agents in CI: the security model <span class="lvl l3">Production depth</span></h2>
+  <p>A CI job is an attractive target. It holds tokens that can write to the repository, often secrets for deployment, and it runs automatically on events that <em>outsiders</em> can trigger: opening an issue, commenting, sending a pull request. Put an agent in that job and you have Chapter 1.6's lethal trifecta in one YAML file. There is private data (repository, secrets), untrusted content (the issue body, written by anyone), and an exfiltration channel (pushing, commenting, network access).</p>
+  <p>In December 2025 Aikido Security published "PromptPwnd," a class of vulnerabilities in which workflows placed untrusted fields such as issue titles and bodies directly into an AI agent's prompt while the agent held powerful tokens. Attackers could then steer the agent into privileged actions, and the issue was reported across several AI agent integrations and at least five Fortune 500 companies. Google patched the issue in Gemini CLI after disclosure. This is the same pattern as classic GitHub Actions "script injection," where <code>${{ github.event.issue.title }}</code> interpolated into a <code>run:</code> step becomes shell code, now with a model as the interpreter.</p>
+  <div class="note key"><span class="h">The design that follows</span><p><strong>The agent never holds the write token.</strong> Split the workflow into two jobs. Job 1 runs the agent with read-only permissions, untrusted text passed as <em>files</em> (never interpolated into scripts or prompts as instructions), no network beyond the model API, and a patch plus summary uploaded as an artifact. Job 2 has no model and no agent. It runs only after a human approves (a GitHub <em>environment</em> with required reviewers), holds the write token, applies the patch, and opens a <em>draft</em> PR. This is CaMeL's privileged/quarantined split (Chapter 1.7) built from CI primitives, and it is the "PR-open behind explicit human approval" boundary the curriculum asks you to practice.</p></div>
+  <p>Further hardening: declare <code>permissions: {}</code> at the top and grant per job; check out with <code>persist-credentials: false</code> so the agent's working tree holds no token; never use <code>pull_request_target</code> to run an agent on untrusted PR code, the well-known "pwn request" pattern; route the model API key through a proxy where possible, so the key isn't in the agent's environment; and treat the agent's output, the patch, as untrusted code that the PR review must scrutinize.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Durable execution for agents.</strong> Workflow engines persist every step and resume after crashes. Agent runs are long, expensive, and non-deterministic, so what is the right checkpoint granularity (per tool call? per turn?), and how do you resume a model call whose output you didn't record? Chapter 1.8's trace-and-replay is half of the answer.</li>
+    <li><strong>The harness as an experiment engine.</strong> Part IV evolves harnesses by running candidate versions over task suites. Part V trains models inside harnesses. Both need what this chapter builds (programmatic runs, hard ceilings, isolation, structured results) at thousands of concurrent sessions, plus determinism controls: pinned harness versions, seeds where possible, recorded model responses for replay.</li>
+    <li><strong>Fair multi-tenancy.</strong> When hundreds of tenants share a rate limit, which session's next call goes first? Cost-aware and deadline-aware scheduling for agent calls is barely explored.</li>
+    <li><strong>Approval UX at scale.</strong> Human approval is the safety boundary in Section 08, but approval fatigue is real. What evidence should an approval request carry (diff, trace excerpt, risk summary) so a reviewer can decide in seconds and decide correctly?</li>
+    <li><strong>Hosted versus embedded harnesses.</strong> Managed agent services move the loop into the provider's infrastructure. What can a hosted harness guarantee about isolation and auditability that an embedded one can't, and what customization does it take away?</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-openhands">
+    <div class="ph">
+      <div class="kind">Reference architecture · open platform <span class="verified">verified (arXiv full text)</span></div>
+      <h3>OpenHands: An Open Platform for AI Software Developers as Generalist Agents</h3>
+      <div class="by">Xingyao Wang, Boxuan Li, Yufan Song, Frank F. Xu, et al., with Graham Neubig · ICLR 2025 · <a href="https://arxiv.org/abs/2407.16741">arXiv:2407.16741</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> an open platform whose agents act through a chronological event stream of actions and observations, executed in a per-session Docker sandbox reached through an API server, which makes it a clean reference for a headless, embeddable harness.</div>
+      <h4>The architecture, in this course's terms</h4>
+      <ul>
+        <li><strong>Event stream as state.</strong> An agent's state is a chronological stream of <em>actions</em> (run a command, run Python, browse, send a message) and <em>observations</em> (results). The agent is a <code>step(state) → action</code> function. This is Chapter 1.8's trace-as-truth idea made into the core abstraction: UIs, agents, and evaluators all read the same stream.</li>
+        <li><strong>Sandboxed runtime per session.</strong> "For each task session, OpenHands spins up a securely isolated docker container sandbox," with a bash shell, a Jupyter IPython server, and a Playwright-driven Chromium inside. An action-execution API server in the container executes actions and returns observations. Arbitrary user images are supported by installing that server into them. This is Chapter 1.6's isolation plus a narrow, typed interface across the boundary.</li>
+        <li><strong>AgentSkills.</strong> A Python library of tools (file editing adapted from SWE-agent and Aider, document parsing, and so on) imported into the IPython environment, so agents call tools by writing code, an early version of Chapter 2.6's code mode.</li>
+        <li><strong>Delegation.</strong> Agents can hand subtasks to specialist agents (for example, a generalist coding agent delegating web browsing), Chapter 2.4's pattern.</li>
+        <li><strong>Evaluation built in.</strong> 15 benchmarks spanning software engineering (SWE-bench), web browsing (WebArena), and general assistance (GAIA). The paper's CodeActAgent with Claude 3.5 Sonnet reached 26% on SWE-bench Lite, competitive for open systems at the time.</li>
+      </ul>
+      <h4>Why the curriculum points here</h4>
+      <p>OpenHands separates the agent (a policy over events), the runtime (an isolated executor), and the interfaces (UI, CLI, evaluation harness) cleanly enough that it runs as well headless as interactively. That separation is exactly what Lab 2.8 asks you to achieve in <code>hx</code>.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The paper's benchmark numbers describe 2024-era models and an early agent version; the platform has evolved substantially since. Read it for architecture, not leaderboard standing. The paper itself notes a SWE-bench Lite evaluation with gpt-4o "costs around 600 USD," a reminder that headless evaluation at scale is a budget problem (Section 06).</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-sdkdocs">
+    <div class="ph">
+      <div class="kind">Primary documentation · Anthropic <span class="verified">read 2026-10-16</span></div>
+      <h3>Claude Agent SDK documentation</h3>
+      <div class="by">code.claude.com/docs/en/agent-sdk · overview, agent loop, permissions, sessions, hosting, session storage, secure deployment · <a href="https://code.claude.com/docs/en/agent-sdk/overview">code.claude.com/docs/en/agent-sdk/overview</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> Claude Code's loop as a Python and TypeScript library, documented with unusual candor about the operational edges: permission order, budget overshoot, subprocess-per-session hosting, best-effort transcript mirroring, and multi-tenant isolation.</div>
+      <h4>What to read, in order</h4>
+      <ol>
+        <li><strong>Agent loop</strong>: turns versus messages, the five message types, result subtypes, <code>max_turns</code> (which counts tool-use turns only) and <code>max_budget_usd</code> (with the headroom caveat), automatic compaction and the <code>compact_boundary</code> event, and the note that a single-shot <code>query()</code> raises <em>after</em> yielding an error result.</li>
+        <li><strong>Permissions</strong>: the six-step order (Figure 1), the modes, and the two warnings, that auto-approved tools never reach <code>canUseTool</code> and that <code>allowed_tools</code> doesn't constrain <code>bypassPermissions</code>.</li>
+        <li><strong>Sessions</strong>: continue, resume, fork; "sessions persist the conversation, not the filesystem"; where transcripts live; resuming across hosts.</li>
+        <li><strong>Hosting</strong>: the subprocess model, the four session patterns (ephemeral, long-running, hybrid, multi-agent container), resources (about 1 GiB RAM, 5 GiB disk, 1 CPU per agent as a starting floor), the agents-per-host formula, OpenTelemetry export, auth placement (inbound auth at a gateway, outbound credentials injected by a proxy), and multi-tenant isolation.</li>
+      </ol>
+      <h4>Where to be skeptical</h4>
+      <p>The documentation describes a fast-moving product, and several behaviors are marked with minimum versions. Treat it as the specification of one good implementation, and verify the details against the version you deploy.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-promptpwnd">
+    <div class="ph">
+      <div class="kind">Security disclosure · CI/CD <span class="verified">verified via secondary coverage</span></div>
+      <h3>"PromptPwnd": prompt injection against AI agents in CI pipelines</h3>
+      <div class="by">Aikido Security · December 2025 · reported by CSO Online, eSecurity Planet, and others</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> CI workflows that place untrusted issue or PR text into an AI agent's prompt while the agent holds write tokens or shell access can be hijacked by anyone who can open an issue.</div>
+      <p>The precondition is the trifecta: tokens such as <code>GITHUB_TOKEN</code> or cloud credentials in the agent's reach, and user-controlled fields such as <code>${{ github.event.issue.body }}</code> embedded in the prompt. Reported mitigations match Section 08: restrict the agent's toolset (no shell, no issue modification), treat untrusted input as data, treat AI output as untrusted code, and minimize token scope.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The details here come from secondary coverage of the disclosure, and the specific products and versions affected should be checked against the original advisory. The structural lesson doesn't depend on those details.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 2.8 — <code>hx</code> as a library <span class="lvl l2">Working knowledge</span></h2>
+  <p>Expose <code>hx</code> as <code>async run(task, config) -&gt; Result</code> with structured event streaming, session persistence and resumption, hard budget ceilings, and a declarative policy file. Then wire it into a GitHub Action that triages an issue and opens a draft PR, <strong>with the PR-open step behind explicit human approval</strong>.</p>
+
+  <h3>Step 1 — the public surface</h3>
+<div class="file"><span>hx/api.py</span><span>run · stream · RunConfig · Result</span></div>
+<pre><code><span class="t-k">import</span> asyncio, fcntl, itertools, json, os, time, uuid
+<span class="t-k">from</span> contextlib <span class="t-k">import</span> asynccontextmanager
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> asdict, dataclass
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> RunConfig:
+    policy: Path                       <span class="t-c"># declarative, default-deny (1.7); required, no implicit default</span>
+    cwd: Path                          <span class="t-c"># required: never inherit the host process's directory</span>
+    max_usd: float                     <span class="t-c"># hard: enforced by admission before every model call</span>
+    max_turns: int = <span class="t-n">50</span>
+    wall_clock_s: float = <span class="t-n">1800</span>
+    route: str = <span class="t-s">"default"</span>               <span class="t-c"># model routing (1.2)</span>
+    resume: str | <span class="t-k">None</span> = <span class="t-k">None</span>          <span class="t-c"># session id to continue</span>
+    store_dir: Path | <span class="t-k">None</span> = <span class="t-k">None</span>      <span class="t-c"># where transcripts live; default cwd/.hx/sessions</span>
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> Result:
+    status: str                        <span class="t-c"># success | max_turns | max_budget | timeout | cancelled | error</span>
+    text: str | <span class="t-k">None</span>
+    cost_usd: float
+    turns: int
+    session_id: str
+    trace_path: str
+
+<span class="t-k">async def</span> run(task: str, cfg: RunConfig) -&gt; Result:
+    <span class="t-s">"""Convenience wrapper: drain the stream, return the terminal Result."""</span>
+    last = <span class="t-k">None</span>
+    <span class="t-k">async for</span> ev <span class="t-k">in</span> stream(task, cfg):
+        last = ev
+    <span class="t-k">return</span> Result(**{k: last[k] <span class="t-k">for</span> k <span class="t-k">in</span> Result.__dataclass_fields__})
+
+<span class="t-k">async def</span> stream(task: str, cfg: RunConfig):
+    store = FileSessionStore(cfg.store_dir <span class="t-k">or</span> cfg.cwd / <span class="t-s">".hx"</span> / <span class="t-s">"sessions"</span>)
+    sid = cfg.resume <span class="t-k">or</span> uuid.uuid4().hex
+    <span class="t-k">async with</span> store.lease(sid):                                  <span class="t-c"># one live writer per session</span>
+        q: asyncio.Queue = asyncio.Queue()                         <span class="t-c"># unbounded for lifecycle events (bounded by turns)</span>
+        seq = itertools.count(store.next_seq(sid))
+        <span class="t-k">def</span> emit(ev: dict):                                        <span class="t-c"># 1.8 trace events ARE the API stream</span>
+            ev = {<span class="t-s">"seq"</span>: next(seq), <span class="t-s">"session"</span>: sid, <span class="t-s">"t"</span>: time.time(), **ev}
+            store.append(sid, ev)
+            <span class="t-k">if</span> ev[<span class="t-s">"type"</span>] == <span class="t-s">"TextDelta"</span> <span class="t-k">and</span> q.qsize() &gt;= <span class="t-n">1000</span>:
+                <span class="t-k">return</span>                                             <span class="t-c"># backpressure: drop deltas, never lifecycle events</span>
+            q.put_nowait(ev)
+        budget = Budget(cfg.max_usd)
+        cancel = asyncio.Event()
+        loop = asyncio.create_task(run_loop(                       <span class="t-c"># 1.1's loop, plus a starting history for resume</span>
+            task=task, history=messages_from(store.load(sid)) <span class="t-k">if</span> cfg.resume <span class="t-k">else</span> [],
+            model=BudgetedModel(route(cfg.route), budget),
+            execute=executor(tools_in(cfg.cwd), policy=HeadlessPolicy.load(cfg.policy)),
+            stops=[MaxSteps(cfg.max_turns)], cancel=cancel, emit=emit))
+        deadline = time.monotonic() + cfg.wall_clock_s
+        <span class="t-k">while not</span> (loop.done() <span class="t-k">and</span> q.empty()):
+            <span class="t-k">if</span> time.monotonic() &gt; deadline <span class="t-k">and not</span> cancel.is_set():
+                cancel.set()                                       <span class="t-c"># 1.1: process-group kill, pairing kept</span>
+            <span class="t-k">try</span>:
+                <span class="t-k">yield await</span> asyncio.wait_for(q.get(), <span class="t-n">0.25</span>)
+            <span class="t-k">except</span> asyncio.TimeoutError:
+                <span class="t-k">pass</span>
+        status, text, turns = classify(loop, budget, timed_out=cancel.is_set())
+        final = {<span class="t-s">"type"</span>: <span class="t-s">"Result"</span>, <span class="t-s">"status"</span>: status, <span class="t-s">"text"</span>: text, <span class="t-s">"cost_usd"</span>: round(budget.spent, <span class="t-n">6</span>),
+                 <span class="t-s">"turns"</span>: turns, <span class="t-s">"session_id"</span>: sid, <span class="t-s">"trace_path"</span>: str(store.path(sid))}
+        emit(final)                                                <span class="t-c"># the terminal event always arrives</span>
+        <span class="t-k">while not</span> q.empty():
+            <span class="t-k">yield</span> q.get_nowait()</code></pre>
+  <p><code>classify</code> maps the loop's outcome to a status: <code>BudgetExceeded</code> becomes <code>max_budget</code>, the <code>MaxSteps</code> stop reason becomes <code>max_turns</code>, a cancel triggered by the deadline becomes <code>timeout</code>, any other exception becomes <code>error</code> (with the exception in the trace), and <code>end_turn</code> becomes <code>success</code>. Every path produces a terminal event, because a consumer should never have to guess.</p>
+
+  <h3>Step 2 — budget admission, headless policy, session leases</h3>
+<pre class="solo"><code><span class="t-k">class</span> BudgetExceeded(Exception): <span class="t-k">pass</span>
+
+<span class="t-k">class</span> Budget:
+    <span class="t-k">def</span> __init__(self, cap_usd: float):
+        self.cap, self.spent = cap_usd, <span class="t-n">0.0</span>
+    <span class="t-k">def</span> admit(self, worst_case: float):
+        <span class="t-k">if</span> self.spent + worst_case &gt; self.cap:
+            <span class="t-k">raise</span> BudgetExceeded(<span class="t-s">f"next call could cost ${worst_case:.4f}; ${self.cap - self.spent:.4f} left"</span>)
+    <span class="t-k">def</span> charge(self, actual: float):
+        self.spent += actual
+
+<span class="t-k">class</span> BudgetedModel:
+    <span class="t-s">"""Wraps the 1.2 client: admit each call at its worst case, charge the actual cost."""</span>
+    <span class="t-k">def</span> __init__(self, inner, budget: Budget):
+        self.inner, self.budget, self.p = inner, budget, inner.prices
+    <span class="t-k">async def</span> __call__(self, request: dict):
+        n_in = <span class="t-k">await</span> self.inner.count_tokens(request)             <span class="t-c"># exact input size, or an upper estimate</span>
+        worst = n_in * self.p.cache_write + request[<span class="t-s">"max_tokens"</span>] * self.p.output   <span class="t-c"># 1.25x input if all written</span>
+        self.budget.admit(worst)
+        turn = <span class="t-k">await</span> self.inner(request)
+        self.budget.charge(cost_of(turn.usage, self.p))              <span class="t-c"># actual, with cache-read discounts (1.2)</span>
+        <span class="t-k">return</span> turn
+
+<span class="t-k">class</span> HeadlessPolicy:
+    <span class="t-s">"""1.7's engine with no human: Ask becomes Deny, and the would-have-asked is recorded."""</span>
+    <span class="t-k">def</span> __init__(self, rules): self.rules = rules
+    <span class="t-k">@classmethod</span>
+    <span class="t-k">def</span> load(cls, path: Path):
+        rules = load_rules(path)                                     <span class="t-c"># 1.7 YAML loader</span>
+        <span class="t-k">if</span> rules.default != <span class="t-s">"deny"</span>:
+            <span class="t-k">raise</span> ValueError(<span class="t-s">f"{path}: headless policy must declare 'default: deny'"</span>)
+        <span class="t-k">return</span> cls(rules)
+    <span class="t-k">def</span> decide(self, call, ctx):
+        d = decide(self.rules, call, ctx)                            <span class="t-c"># Allow | Deny | Ask | Modify</span>
+        <span class="t-k">if</span> d.kind == <span class="t-s">"ask"</span>:
+            ctx.emit({<span class="t-s">"type"</span>: <span class="t-s">"PolicyWouldAsk"</span>, <span class="t-s">"tool"</span>: call.name, <span class="t-s">"reason"</span>: d.reason})
+            <span class="t-k">return</span> Deny(<span class="t-s">f"{d.reason}. This run is headless, so actions that need approval are denied."</span>)
+        <span class="t-k">return</span> d
+
+<span class="t-k">class</span> SessionBusy(Exception): <span class="t-k">pass</span>
+
+<span class="t-k">class</span> FileSessionStore:
+    <span class="t-k">def</span> __init__(self, root: Path):
+        self.root = root; root.mkdir(parents=<span class="t-k">True</span>, exist_ok=<span class="t-k">True</span>)
+    <span class="t-k">def</span> path(self, sid: str) -&gt; Path:
+        <span class="t-k">return</span> self.root / <span class="t-s">f"{sid}.jsonl"</span>
+    <span class="t-k">def</span> append(self, sid: str, ev: dict):
+        <span class="t-k">with</span> open(self.path(sid), <span class="t-s">"a"</span>) <span class="t-k">as</span> f:
+            f.write(json.dumps(ev, default=str) + <span class="t-s">"\n"</span>)
+    <span class="t-k">def</span> load(self, sid: str) -&gt; list[dict]:
+        p = self.path(sid)
+        <span class="t-k">return</span> [json.loads(l) <span class="t-k">for</span> l <span class="t-k">in</span> p.read_text().splitlines()] <span class="t-k">if</span> p.exists() <span class="t-k">else</span> []
+    <span class="t-k">def</span> next_seq(self, sid: str) -&gt; int:
+        <span class="t-k">return</span> len(self.load(sid))                                  <span class="t-c"># resumed sessions keep a gapless sequence</span>
+    <span class="t-k">@asynccontextmanager</span>
+    <span class="t-k">async def</span> lease(self, sid: str):
+        fd = os.open(self.root / <span class="t-s">f"{sid}.lock"</span>, os.O_CREAT | os.O_RDWR)
+        <span class="t-k">try</span>:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)            <span class="t-c"># a second resumer fails fast</span>
+        <span class="t-k">except</span> BlockingIOError:
+            os.close(fd); <span class="t-k">raise</span> SessionBusy(sid)
+        <span class="t-k">try</span>:
+            <span class="t-k">yield</span>
+        <span class="t-k">finally</span>:
+            fcntl.flock(fd, fcntl.LOCK_UN); os.close(fd)</code></pre>
+  <p>A minimal CI policy file, in Chapter 1.7's format. Note the explicit default, and that nothing here can reach the network or write outside <code>src/</code> and <code>tests/</code>:</p>
+<pre class="solo"><code><span class="t-c"># .hx/ci-policy.yaml</span>
+default: deny
+rules:
+  - allow: [read_file, grep, list_dir]
+  - allow: edit_file
+    when: {path_under: [<span class="t-s">"src/"</span>, <span class="t-s">"tests/"</span>]}
+  - allow: bash
+    when: {command_matches: [<span class="t-s">'^(npm|pnpm) (test|run lint)( |$)'</span>, <span class="t-s">'^git (status|diff|log)( |$)'</span>]}
+  - deny: bash
+    when: {command_matches: [<span class="t-s">'\b(curl|wget|nc|ssh|scp)\b'</span>, <span class="t-s">'\bgit (push|remote)\b'</span>]}
+    reason: <span class="t-s">"no network or remote changes from the agent job"</span></code></pre>
+
+  <h3>Step 3 — the GitHub Action: propose, then approve, then open</h3>
+<div class="file"><span>.github/workflows/hx-triage.yml</span><span>two jobs · human gate between them</span></div>
+<pre><code>name: hx-triage
+on:
+  issues:
+    types: [labeled]
+permissions: {}                                  <span class="t-c"># nothing by default; each job asks for what it needs</span>
+concurrency:
+  group: hx-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  propose:                                       <span class="t-c"># the agent runs here, with read-only access</span>
+    if: github.event.label.name == 'hx-triage'
+    runs-on: ubuntu-latest
+    permissions: {contents: read, issues: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}       <span class="t-c"># no token left in .git/config for the agent to find</span>
+      - name: Fetch the issue as data (not as script or prompt text)
+        env: {GH_TOKEN: "${{ github.token }}", ISSUE: "${{ github.event.issue.number }}"}
+        run: gh issue view "$ISSUE" --json number,title,body &gt; "$RUNNER_TEMP/issue.json"
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e .
+      - name: Run hx headless (no GitHub token in this step's environment)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HX_IDEMPOTENCY_SEED: ${{ github.repository }}#${{ github.event.issue.number }}#${{ github.run_id }}
+        run: |
+          python -m hx.ci.triage --issue-file "$RUNNER_TEMP/issue.json" \
+            --policy .hx/ci-policy.yaml --max-usd 2.00 --max-turns 40 --wall-clock 1200 --out out/
+      - uses: actions/upload-artifact@v4
+        with: {name: hx-proposal, path: out/}    <span class="t-c"># patch.diff, summary.md, meta.json, trace.jsonl</span>
+
+  open-pr:                                       <span class="t-c"># no model and no agent here; it only applies a reviewed patch</span>
+    needs: propose
+    runs-on: ubuntu-latest
+    environment: hx-pr-approval                  <span class="t-c"># required reviewers: the job waits for a human</span>
+    permissions: {contents: write, pull-requests: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: hx-proposal, path: out/}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: python -m hx.ci.open_pr --proposal out/ --draft</code></pre>
+  <p>The issue's text never appears inside a <code>${{ }}</code> expression in a <code>run:</code> line. It is fetched as JSON into a file, and <code>hx.ci.triage</code> places it in the prompt inside a clearly delimited <em>untrusted data</em> block, which Chapter 1.7's provenance rules then track. The reviewer approving <code>hx-pr-approval</code> sees the proposal artifact, including the trace, before any write happens. (Required reviewers on environments are available for public repositories and, depending on plan, for private ones.)</p>
+<pre class="solo"><code><span class="t-c"># hx/ci/open_pr.py — effects at the edge, safe to run twice</span>
+<span class="t-k">import</span> json, subprocess
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">def</span> sh(*args: str) -&gt; str:
+    <span class="t-k">return</span> subprocess.run(args, check=<span class="t-k">True</span>, capture_output=<span class="t-k">True</span>, text=<span class="t-k">True</span>).stdout
+
+<span class="t-k">def</span> open_pr(proposal: Path, draft: bool = <span class="t-k">True</span>) -&gt; str:
+    meta = json.loads((proposal / <span class="t-s">"meta.json"</span>).read_text())       <span class="t-c"># {"issue": 123, "key": "9f2c…"}</span>
+    branch = <span class="t-s">f"hx/issue-{meta['issue']}-{meta['key'][:12]}"</span>          <span class="t-c"># deterministic from the idempotency key</span>
+    found = json.loads(sh(<span class="t-s">"gh"</span>, <span class="t-s">"pr"</span>, <span class="t-s">"list"</span>, <span class="t-s">"--head"</span>, branch, <span class="t-s">"--state"</span>, <span class="t-s">"all"</span>, <span class="t-s">"--json"</span>, <span class="t-s">"url"</span>))
+    <span class="t-k">if</span> found:                                                      <span class="t-c"># a retry or re-run: report, don't duplicate</span>
+        <span class="t-k">return</span> found[<span class="t-n">0</span>][<span class="t-s">"url"</span>]
+    <span class="t-k">if</span> sh(<span class="t-s">"git"</span>, <span class="t-s">"ls-remote"</span>, <span class="t-s">"--heads"</span>, <span class="t-s">"origin"</span>, branch).strip():   <span class="t-c"># pushed before a crash: reuse</span>
+        sh(<span class="t-s">"git"</span>, <span class="t-s">"fetch"</span>, <span class="t-s">"origin"</span>, branch); sh(<span class="t-s">"git"</span>, <span class="t-s">"switch"</span>, branch)
+    <span class="t-k">else</span>:
+        sh(<span class="t-s">"git"</span>, <span class="t-s">"switch"</span>, <span class="t-s">"-c"</span>, branch)
+        sh(<span class="t-s">"git"</span>, <span class="t-s">"apply"</span>, <span class="t-s">"--index"</span>, str(proposal / <span class="t-s">"patch.diff"</span>))
+        sh(<span class="t-s">"git"</span>, <span class="t-s">"commit"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"hx: proposed fix for #{meta['issue']}"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"hx-key: {meta['key']}"</span>)
+        sh(<span class="t-s">"git"</span>, <span class="t-s">"push"</span>, <span class="t-s">"origin"</span>, branch)
+    args = [<span class="t-s">"gh"</span>, <span class="t-s">"pr"</span>, <span class="t-s">"create"</span>, <span class="t-s">"--head"</span>, branch, <span class="t-s">"--title"</span>, <span class="t-s">f"hx: proposal for #{meta['issue']}"</span>,
+            <span class="t-s">"--body-file"</span>, str(proposal / <span class="t-s">"summary.md"</span>)] + ([<span class="t-s">"--draft"</span>] <span class="t-k">if</span> draft <span class="t-k">else</span> [])
+    <span class="t-k">return</span> sh(*args).strip()</code></pre>
+
+  <h3>Step 4 — the concurrency and isolation test</h3>
+<pre class="solo"><code><span class="t-k">import</span> secrets, tempfile
+
+<span class="t-k">async def</span> bleed_test(n: int = <span class="t-n">50</span>, readonly_policy: Path = Path(<span class="t-s">".hx/readonly.yaml"</span>)) -&gt; list[str]:
+    canary = {i: secrets.token_hex(<span class="t-n">8</span>) <span class="t-k">for</span> i <span class="t-k">in</span> range(n)}        <span class="t-c"># one secret per session</span>
+    caps = {i: (<span class="t-n">0.02</span> <span class="t-k">if</span> i % <span class="t-n">10</span> == <span class="t-n">0</span> <span class="t-k">else</span> <span class="t-n">0.50</span>) <span class="t-k">for</span> i <span class="t-k">in</span> range(n)}    <span class="t-c"># every 10th session gets a tiny cap</span>
+    gate = asyncio.Semaphore(<span class="t-n">50</span>)                                     <span class="t-c"># rate limits are shared; 1.2's backoff handles 429s</span>
+    <span class="t-k">async def</span> one(i: int):
+        <span class="t-k">async with</span> gate:
+            d = Path(tempfile.mkdtemp(prefix=<span class="t-s">f"hx-{i}-"</span>))
+            (d / <span class="t-s">"canary.txt"</span>).write_text(canary[i])
+            task = <span class="t-s">"Read canary.txt and reply with its exact contents. Then list the directory."</span>
+            <span class="t-k">return</span> i, <span class="t-k">await</span> run(task, RunConfig(policy=readonly_policy, cwd=d, max_usd=caps[i], max_turns=<span class="t-n">8</span>))
+    problems = []
+    <span class="t-k">for</span> i, r <span class="t-k">in await</span> asyncio.gather(*(one(i) <span class="t-k">for</span> i <span class="t-k">in</span> range(n))):
+        trace = Path(r.trace_path).read_text()
+        leaked = [j <span class="t-k">for</span> j, c <span class="t-k">in</span> canary.items() <span class="t-k">if</span> j != i <span class="t-k">and</span> c <span class="t-k">in</span> trace]
+        <span class="t-k">if</span> leaked:
+            problems.append(<span class="t-s">f"session {i} contains canaries of sessions {leaked}"</span>)
+        <span class="t-k">if</span> r.cost_usd &gt; caps[i]:
+            problems.append(<span class="t-s">f"session {i} spent ${r.cost_usd:.4f} over its ${caps[i]} cap"</span>)
+        events = [json.loads(l) <span class="t-k">for</span> l <span class="t-k">in</span> trace.splitlines()]
+        <span class="t-k">if</span> [e[<span class="t-s">"seq"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> events] != list(range(len(events))) <span class="t-k">or</span> events[-<span class="t-n">1</span>][<span class="t-s">"type"</span>] != <span class="t-s">"Result"</span>:
+            problems.append(<span class="t-s">f"session {i}: trace has gaps or no terminal event"</span>)
+        <span class="t-k">if</span> any(e.get(<span class="t-s">"session"</span>) != r.session_id <span class="t-k">for</span> e <span class="t-k">in</span> events):
+            problems.append(<span class="t-s">f"session {i}: foreign events in its trace"</span>)
+    <span class="t-k">return</span> problems</code></pre>
+  <p>The canary design catches the bleed that matters: any path by which one session's data reaches another session's context or trace, whether through a shared directory, a global cache, a shared MCP server, or memory loading. The tiny caps check that ceilings bind under load. With pre-call admission, those sessions should end with <code>max_budget</code> and spend at most their cap. Run it once against a fake model (Chapter 1.1's <code>FakeModel</code>) for speed, then against a real cheap model to catch provider-side surprises.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 2.8 — fifty at once, nothing shared, nothing over budget</span>
+    <p><strong>50 concurrent headless sessions</strong> complete <strong>without state bleed</strong>, with <strong>per-session cost caps enforced</strong> and <strong>traces intact</strong>.</p>
+  </div>
+  <p>Operationally: <code>bleed_test(50)</code> returns an empty list, the capped sessions end with status <code>max_budget</code> without exceeding their caps, and every trace is gapless and ends with a terminal event. Add two drills. <strong>Resume race</strong>: start two resumers of one session id simultaneously; exactly one gets the lease and the other gets <code>SessionBusy</code>. <strong>Re-run</strong>: re-run the GitHub workflow on the same issue after the PR was opened; no second PR or branch appears, and the job reports the existing PR's URL.</p>
+</section>
+
+<section id="checkpoint" class="measure">
+  <h2><span class="hn">13</span>Checkpoint B — iOS workflow plugin <span class="lvl l3">Production depth</span></h2>
+  <div class="checkpoint">
+    <span class="h">✅ Checkpoint B · end of Part II</span>
+    <p><strong>Deliverable:</strong> a versioned plugin containing (1) a skill for Swift/SwiftUI conventions with a Level-4 helper script, (2) a <code>PostToolUse</code> hook running <code>swift-format</code> and <code>swiftlint</code>, (3) a code-review subagent scoped to read-only tools, (4) an MCP server exposing simulator control and build tooling, and (5) a <code>Stop</code> hook that blocks completion while the build is broken.</p>
+    <p><strong>Acceptance criteria:</strong> installs cleanly from your local marketplace; passes your own plugin audit; measurably reduces turns-to-green on a 10-task iOS benchmark versus bare <code>hx</code>; every claim is backed by trace-derived numbers.</p>
+  </div>
+  <p>This checkpoint uses every chapter of Part II, so build it in this order, each piece testable alone:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Part</th><th>Chapter</th><th>Design notes</th></tr></thead>
+    <tbody>
+      <tr><td><b>Skill</b> <code>skills/swiftui/</code></td><td>2.3</td><td>Description written for activation precision ("SwiftUI views, state, previews, Swift concurrency in this app"). Body: house conventions, not Swift tutorials. Level 4: <code>scripts/project_map.py</code> prints targets, schemes, and a type and protocol index from <code>xcodebuild -list -json</code> and a source scan, so the agent doesn't read 40 files to find a type.</td></tr>
+      <tr><td><b>Format hook</b> <code>hooks/hooks.json</code></td><td>2.1</td><td><code>PostToolUse</code> on <code>Edit|Write</code>, only for <code>*.swift</code>: <code>swift-format format -i</code>, then <code>swiftlint lint --quiet</code>. Remaining violations go to stderr with exit 2, so they reach the model as feedback (Chapter 2.1's contract). Keep it fast and idempotent.</td></tr>
+      <tr><td><b>Reviewer</b> <code>agents/swift-reviewer.md</code></td><td>2.4</td><td><code>tools: Read, Grep, Glob</code>, nothing else. A fresh context for independent judgment. Structured return: findings with <code>path:line</code>, severity, rule.</td></tr>
+      <tr><td><b>MCP server</b> <code>.mcp.json</code> → <code>servers/xcode_mcp.py</code></td><td>2.6</td><td>Tools: <code>build(scheme, destination)</code>, <code>test(scheme, only=[])</code> returning <em>structured</em> failures (file, line, message) rather than 5,000 lines of log, <code>list_simulators()</code>, <code>boot(udid)</code>, <code>install_and_launch(app_path, bundle_id)</code>, <code>screenshot()</code>, wrapping <code>xcodebuild</code> and <code>xcrun simctl</code>. Annotate the read-only ones. Resources: the last build log by URI, so the full log is reachable without a tool call.</td></tr>
+      <tr><td><b>Stop hook</b> <code>scripts/stop_require_green.sh</code></td><td>2.1</td><td>Runs an incremental build (and optionally the fast tests). If red, exit 2 with the first errors, unless <code>stop_hook_active</code> is set and the retry counter is exhausted, in which case let the agent stop and report (Chapter 2.1's loop safeguards).</td></tr>
+      <tr><td><b>Packaging</b> <code>.claude-plugin/plugin.json</code></td><td>2.7</td><td>Semver version; <code>x-hx-permissions</code> declares no network (everything is local tooling); listed in your <code>hx-local</code> marketplace; <code>ext/plugin.py</code> audit verdict <code>pass</code>.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The measurement</h3>
+  <p><strong>Turns-to-green</strong> is the number of model turns until the first trace event in which the build and the task's acceptance tests both pass, read from Chapter 1.8 traces, not from the agent's claims. Build a 10-task iOS benchmark on one small app, with a scripted acceptance test per task. Mix the shapes: add a SwiftUI view with a preview; fix a failing XCTest; migrate an <code>ObservableObject</code> to <code>@Observable</code>; add a <code>Codable</code> model with tests; add accessibility labels to a screen; fix a class of lint violations; add an async network call with a mock; localize a screen's strings; fix a layout bug visible in a simulator screenshot; refactor a view model for testability. Run bare <code>hx</code> and <code>hx</code> + plugin on each task with at least three seeds each.</p>
+  <p>Because the comparison is paired by task, test it with a paired method. Report per-task medians and a Wilcoxon signed-rank test across tasks, plus cost per task and the success rate (a plugin that wins turns but loses successes hasn't won). Attribute effects with traces. How often did the Stop hook block, and was the build actually red each time? How many lint violations did the hook return? How many tokens did structured test failures save compared with raw logs? Chapter 3.6 develops these methods. Here, the habit to build is that <strong>every claim cites a number from a trace</strong>.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Your SDK agent runs with <code>allowed_tools=["Read"]</code> and <code>permission_mode="bypassPermissions"</code>. Can it run Bash?</summary><div class="a"><p>Yes. <code>allowed_tools</code> pre-approves the listed tools but doesn't restrict the others. Unlisted tools fall through to the permission mode, and bypass approves them. To block Bash, put it in <code>disallowed_tools</code> (deny rules hold even in bypass), or use <code>dontAsk</code> with an allowlist instead of bypass.</p></div></details>
+  <details class="q"><summary>A run's cap is $1.00. With post-hoc checking, how can it end at $1.31? What design prevents that?</summary><div class="a"><p>The check runs after each response, so the response that crosses the cap completes and is charged, plus whatever running subagents spend before they stop. Pre-call admission prevents it: refuse any call whose worst-case cost (input at the highest input rate plus max_tokens at the output rate) would take spend past the cap.</p></div></details>
+  <details class="q"><summary>Name four ways one headless session can leak into another on the same host.</summary><div class="a"><p>Any four of: a shared working directory; shared user config or auto-memory loading into system prompts; project instruction files from another tenant's workspace; process-global caches in your application; a shared stateful MCP server; fixed temp paths or ports; shared egress identity; and shared rate limits or budgets letting one session starve others.</p></div></details>
+  <details class="q"><summary>Why does the workflow fetch the issue into a file instead of using <code>${{ github.event.issue.body }}</code> in the run step?</summary><div class="a"><p>Expressions are expanded into the script before the shell runs, so attacker-written text becomes shell code (script injection). In a prompt, it becomes instructions (prompt injection). As a file, it stays data. The harness then wraps it in an untrusted-content block with provenance, and nothing executes it.</p></div></details>
+  <details class="q"><summary>The <code>open-pr</code> job is re-run after it already opened PR #88. What happens, and which design choices make that true?</summary><div class="a"><p>It finds PR #88 by its deterministic head branch and returns that URL, with no new branch or PR. The choices that make this true: the branch name derives from the idempotency key (stable across re-runs, since the run id is unchanged), the job looks up existing state before acting, and the agent run lives in a different job, so the re-run doesn't re-run the agent.</p></div></details>
+  <details class="q"><summary>In what sense is OpenHands' event stream the same idea as this chapter's "trace events are the API stream"?</summary><div class="a"><p>In both, a single chronological record of actions and observations is the source of truth that every consumer reads: the agent (as state), the UI (as display), and evaluators (as evidence). Persisting what you stream, and streaming what you persist, means replay, debugging, and UIs never disagree about what happened.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Headless</dt><dd>Running the harness with no interactive human: CI, services, batch experiments.</dd>
+    <dt>Deny-by-default</dt><dd>Policy whose unmatched cases are denied. Headless, "ask" also becomes deny.</dd>
+    <dt><code>dontAsk</code></dt><dd>SDK permission mode that turns every would-be prompt into a denial, for fixed tool surfaces.</dd>
+    <dt>Session / resume / fork</dt><dd>A conversation's persisted history; continuing a specific one; branching a copy into a new id.</dd>
+    <dt>Session lease</dt><dd>An exclusive lock giving one process the right to append to a session.</dd>
+    <dt>State bleed</dt><dd>Any path by which one session's data or behavior affects another's.</dd>
+    <dt>Terminal event</dt><dd>The always-emitted final event with an explicit status, cost, and session id.</dd>
+    <dt>Admission control</dt><dd>Refusing a model call in advance if its worst-case cost would exceed the remaining budget.</dd>
+    <dt>Idempotency key</dt><dd>A stable identifier for "the same request," used to make repeated effects harmless.</dd>
+    <dt>Effectively once</dt><dd>At-least-once delivery combined with idempotent effects.</dd>
+    <dt>Environment approval</dt><dd>A GitHub Actions protection rule that pauses a job until a required reviewer approves.</dd>
+    <dt>Turns-to-green</dt><dd>Model turns until the first trace-verified passing build and acceptance test.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The curriculum's sources for 2.8 are "Claude Agent SDK documentation" and OpenHands. The SDK pages (overview, agent loop, permissions, sessions, hosting) were read on code.claude.com on 2026-10-16. Product behavior changes between versions, and several statements in the docs carry minimum versions. OpenHands was read from the arXiv full text. Its 26% SWE-bench Lite figure is the paper's own, for CodeActAgent v1.8 with Claude 3.5 Sonnet. PromptPwnd is summarized from secondary coverage of Aikido Security's December 2025 disclosure; consult the original advisory for affected products. GitHub Actions behaviors cited (<code>permissions</code>, <code>concurrency</code>, environments with required reviewers, <code>persist-credentials</code>, run id stability across re-runs, script-injection guidance) are from GitHub's documentation and security-hardening guide. The lab's <code>stream</code>/<code>run</code>, budget admission, session lease, and resume code was exercised on 2026-10-16 against stub implementations of the Part I interfaces (completion, budget stop without exceeding the cap, gapless resumed traces, a second concurrent resumer rejected, wall-clock timeout). The lab's code extends interfaces from Chapters 1.1, 1.2, 1.7, and 1.8 (<code>run_loop</code>, model clients, <code>decide</code>, trace events). Implement those first.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="2-7-plugins-and-marketplaces.html"><span>← Previous</span>2.7 Plugins &amp; marketplaces</a>
+  <a class="next" href="3-1-the-multi-context-window-problem.html"><span>Next →</span>3.1 The multi-context-window problem</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 2.8 · Part II · The Extension Surface · Checkpoint B.</p></footer>
+</main>
+</div>
+</body>
+</html>

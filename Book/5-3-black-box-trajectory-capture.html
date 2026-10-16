@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5.3 Black-Box Trajectory Capture — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 5.3: using an agent's model API traffic as the RL interface. Polar's black-box proxy, token-faithful reconstruction and why retokenization corrupts gradients, prefix merging and its exactness condition, staged rollout gateways, what to do when you can't train at all (Agentic Monte Carlo), search during rollout generation (TSR), the ethics of proxying, and a lab that captures 100 sessions from two harnesses and verifies every trace by replay.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 5.3</div>
+  <nav id="toc">
+    <a href="#traffic"><span class="n">01</span><span>Traffic as the interface</span><i class="lv dot1"></i></a>
+    <a href="#capture"><span class="n">02</span><span>What the proxy records</span><i class="lv dot2"></i></a>
+    <a href="#fidelity"><span class="n">03</span><span>Token fidelity</span><i class="lv dot2"></i></a>
+    <a href="#merging"><span class="n">04</span><span>Per-request vs prefix merging</span><i class="lv dot3"></i></a>
+    <a href="#arch"><span class="n">05</span><span>Gateways and staging</span><i class="lv dot3"></i></a>
+    <a href="#amc"><span class="n">06</span><span>When you can't train</span><i class="lv dot4"></i></a>
+    <a href="#tsr"><span class="n">07</span><span>Better rollouts by search</span><i class="lv dot4"></i></a>
+    <a href="#ethics"><span class="n">08</span><span>Ethics and legality</span><i class="lv dot1"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 5.3</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-2-harness-native-rl.html"><b>← Previous</b>5.2 Harness-native RL</a>
+    <a href="5-4-data-flywheels.html"><b>Next →</b>5.4 Data flywheels</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part V — Harnesses That Train Models / Phase 14</div>
+  <span class="badge">Chapter 5.3 · Weeks 32–34</span>
+  <h1>Black-Box Trajectory Capture</h1>
+  <p class="standfirst">Polar's insight is to stop integrating with harnesses at all. Treat the harness as a sealed box, proxy its model API calls, record the exact tokens in and out, and rebuild training trajectories from that traffic. Any system that talks to a model endpoint becomes trainable, including closed CLIs you can't modify. The hard part is one word: <em>exact</em>. Training data must contain precisely the tokens the model saw and produced. A single retokenized token attaches the gradient to something the policy never did. This chapter explains why, shows the reconstruction that preserves exactness, covers what to do when you can't train at all, and builds a proxy whose output you verify by replay.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P14 · weeks 32–34</dd></div>
+    <div><dt>Lab output</dt><dd><code>train/proxy.py</code>, <code>train/reconstruct.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>1.2, 1.4, 2.4, 5.1, 5.2</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Record the traffic; rebuild the trajectory.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Token IDs, loss masks, provider translation.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Chains, merging, and when merging is exact.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>RL without weights; search inside rollouts.</div>
+  </div>
+</header>
+
+<section id="traffic" class="measure">
+  <h2><span class="hn">01</span>API traffic as the RL interface <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A flight recorder doesn't need to understand how the plane flies. It records every instrument reading and control input, and after the flight you can reconstruct exactly what happened. A proxy between a harness and its model is a flight recorder for agent behavior.</p>
+  <p>OpenForge RL (5.2) already put a proxy between harness and model. Polar commits fully to the idea: the proxy is <em>the only</em> integration point. It doesn't need to understand how the harness plans, manages tools, compacts, or spawns subagents. "It only needs to preserve API compatibility and record enough information to reconstruct training samples." That lowers the cost of supporting a new harness to a configuration change: set its base URL.</p>
+</section>
+
+<section id="capture" class="measure">
+  <h2><span class="hn">02</span>What the proxy records <span class="lvl l2">Working knowledge</span></h2>
+  <p>For each model request, Polar's gateway does four things:</p>
+  <ol class="steps">
+    <li><strong>Detect the provider API</strong> from path and headers: Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, or Gemini-style generateContent.</li>
+    <li><strong>Normalize the request</strong> into the Chat Completions shape your inference server understands, translating roles, content parts, tool definitions, and stop controls, and adding the fields training needs, such as log-probs.</li>
+    <li><strong>Capture token-level data</strong>: request and response messages, <em>prompt token IDs, sampled response token IDs</em>, finish reason, and log-probabilities from the inference backend.</li>
+    <li><strong>Return the provider's shape</strong> to the harness. For streaming requests it fetches a non-streaming upstream response and emits a synthetic stream, which keeps capture exact while satisfying harnesses that expect server-sent events.</li>
+  </ol>
+  <p>Step 3 is why black-box capture requires an inference server <em>you control</em> (vLLM, SGLang). Commercial APIs return text, not token IDs. Against them you can record text trajectories for analysis or supervised data, but not token-faithful RL data.</p>
+</section>
+
+<section id="fidelity" class="measure">
+  <h2><span class="hn">03</span>Token fidelity: the hard problem <span class="lvl l2">Working knowledge</span></h2>
+  <p>The tempting shortcut is to log the messages as text and tokenize them later for training. It fails in a quiet way. Tokenizers can represent the same text with different token sequences: "the" can be one token, or "th" + "e", or "t" + "h" + "e". The server's tokenizer always produces one canonical sequence when it encodes text, but a model <em>sampling</em> tokens can produce a non-canonical one. Decode that to text, re-encode it, and you get different token IDs. This is called <strong>retokenization drift</strong>.</p>
+  <p>Why it matters: a policy gradient raises or lowers the probability of <em>specific tokens in specific contexts</em>. If the training sample holds tokens the model didn't sample, or contexts it didn't see, the update pushes on behavior that never happened, and the log-probability ratios PPO and GRPO depend on are computed against the wrong sequence. The curriculum calls this off-by-one corruption "where most naive implementations fail."</p>
+  <p>Polar's rule, following the same principle as vLLM's and Agent Lightning's work on drift: <strong>generated assistant tokens are copied from the inference response, non-generated tokens come from the canonical prompt tokenization, and the loss mask marks only behavior-policy tokens as trainable.</strong> In the lab, a naive text round-trip would have corrupted 15% of captured calls.</p>
+</section>
+
+<section id="merging" class="measure">
+  <h2><span class="hn">04</span>Per-request traces vs prefix merging <span class="lvl l3">Production depth</span></h2>
+  <p>A coding session can make hundreds of model calls. How do you turn them into training samples?</p>
+  <div class="compare">
+    <div><h4>Per-request</h4><p>Each call becomes its own trace: its exact prompt, its exact response. Lossless and trivially faithful. But it fragments one session into hundreds of short samples, which overloads the trainer, and it invites a credit-assignment trap. Polar tried broadcasting the session's reward to every per-request trace and "observed significant reward hacking."</p></div>
+    <div><h4>Prefix merging</h4><p>Group calls into <strong>chains</strong> where each prompt strictly extends the previous one, which is what an append-only conversation looks like. Merge each chain into one sequence: z = p₁ ‖ a₁ ‖ u₁ ‖ a₂ ‖ u₂ ‖ … ‖ a<sub>K</sub>. The a's are the raw sampled tokens (mask 1). The u's are the interstitials the harness inserted, such as tool results, taken from the next prompt (mask 0). Compaction, subagents, and rewritten histories break the prefix relation, so they naturally form separate chains.</p></div>
+  </div>
+  <p>The payoff is large. In Polar's ablation over three training steps, prefix merging cut 1,185 request-level updates to 218 merged traces, cut wall-clock time from 189.5 to 35.2 minutes (5.39×), and kept rollout GPUs 87.7% utilized against 20.4% for per-request.</p>
+  <h3>When is merging exact?</h3>
+  <p>One subtlety follows directly from §03. When the model sampled a non-canonical tokenization of its answer, the harness sends that answer back as text, and the server re-encodes it canonically in the <em>next</em> prompt. The merged trace keeps the raw sampled tokens (correctly trainable), but the context for every later answer in that chain now differs slightly from what the model actually saw. Polar's invariant, "every trainable token matches the behavior policy," still holds. The <em>conditioning context</em> of later tokens is what drifts.</p>
+  <p>The lab measures this and offers a strict alternative: split a chain wherever the next prompt doesn't contain the previous answer's sampled tokens verbatim. Every merged trace is then exact, at a modest cost in sample count. How often this matters depends on how often your model samples non-canonical tokenizations, so measure it.</p>
+</section>
+
+<section id="arch" class="measure">
+  <h2><span class="hn">05</span>Gateways and staging <span class="lvl l3">Production depth</span></h2>
+  <p>Each Polar rollout node runs four stage-isolated worker pools: <strong>INIT</strong> (start runtime, prepare), a bounded <strong>READY</strong> buffer, <strong>RUNNING</strong> (execute the harness), and <strong>POSTRUN</strong> (build trajectories, run evaluators, send callbacks, tear down). They expose asynchronous service endpoints that independent trainers consume. You built this design in 5.2. Two details are worth copying:</p>
+  <ul>
+    <li><strong>Evaluator prewarm.</strong> When an evaluator needs a clean runtime, the gateway starts preparing it <em>during</em> the agent run.</li>
+    <li><strong>Partial traces survive timeouts.</strong> If a harness times out after making model calls, the gateway still enters post-run, recovers the captured calls, and marks the trajectory with a terminal timeout status. That's useful for analysis even when it's excluded from training.</li>
+  </ul>
+  <p>Results: with plain GRPO, Polar improved Qwen3.5-4B on SWE-bench Verified by 22.6, 4.8, 0.6, and 6.2 points with the Codex, Claude Code, Qwen Code, and Pi harnesses respectively. Note the spread: the same algorithm and model gained 0.6 points in one harness and 22.6 in another. That's 5.2's "some harnesses are harder to learn" again, and a reason to report results per harness.</p>
+</section>
+
+<section id="amc" class="measure">
+  <h2><span class="hn">06</span>When you can't train at all: Agentic Monte Carlo <span class="lvl l4">Research frontier</span></h2>
+  <p>Black-box capture still needs the model's weights. What if the agent runs on a proprietary API? <strong>Agentic Monte Carlo (AMC)</strong> uses a known equivalence between RL and Bayesian inference. The optimal KL-regularized policy is a posterior over trajectories: the frozen model's distribution (the prior) reweighted by exp(reward/β). So instead of <em>training</em> toward it, you can try to <em>sample</em> from it at test time.</p>
+  <p>AMC does this with Sequential Monte Carlo. Run several partial trajectories (particles) of the unchanged black-box agent, weight each by a small learned <strong>value function</strong> that estimates future reward, resample (dropping low-weight particles, duplicating promising ones), and continue. On three AgentGym environments (WebShop, SciWorld, TextCraft) it beat prompting baselines and, as test-time compute scaled, outperformed GRPO-trained models.</p>
+  <p>The trade-off: training cost becomes inference cost on every task. For a harness engineer, AMC is a principled version of best-of-N with a learned verifier, and it fits inside a harness as a control loop around a black-box model.</p>
+</section>
+
+<section id="tsr" class="measure">
+  <h2><span class="hn">07</span>Better rollouts by search: TSR <span class="lvl l4">Research frontier</span></h2>
+  <p>TSR (Trajectory-Search Rollouts, IBM Research) moves search in the other direction: from test time into <em>training-time</em> rollout generation. With sparse or delayed rewards and stochastic environments, naive sampling produces many uninformative trajectories and can trigger mode collapse. TSR runs lightweight tree search (best-of-N, beam, or lookahead) per turn while generating rollouts, so the policy trains on better trajectories. The policy-gradient optimizer is unchanged.</p>
+  <p>On Sokoban, FrozenLake, and WebShop with Qwen2.5-0.5B and 3B, TSR improved success by up to 15 points and converged in fewer steps. The authors show the gains come from structured search, not just from spending more samples, and the trained policy needs no search at inference. Its "corner trap" example in Sokoban is a good intuition: a naive rollout pushes a box into a deadlock, which looks like progress, while best-of-4 picks the trajectory that avoids the dead end.</p>
+</section>
+
+<section id="ethics" class="measure">
+  <h2><span class="hn">08</span>Ethics and legality <span class="lvl l1">Foundations</span></h2>
+  <div class="note danger"><span class="h">Only instrument what you're authorized to instrument</span><p>A proxy that records model traffic is a capability with obvious misuse potential. Proxy only systems you own or are explicitly authorized to instrument. Never use it to extract another provider's model behavior in violation of their terms, for example by distilling a proprietary model through captured traffic where that's prohibited. Captured traffic contains whatever users typed and whatever files the agent read, so treat it as sensitive data with access controls and retention limits (3.7), and get consent where people's sessions are involved (5.4).</p></div>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-polar">
+    <div class="ph">
+      <div class="kind">Systems paper · primary text <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Polar: Agentic RL on Any Harness at Scale</h3>
+      <div class="by">Binfeng Xu, Hao Zhang, Shaokun Zhang, Songyang Han, Mingjie Liu, et al. · NVIDIA · arXiv:2605.24220 (May 2026) · <a href="https://arxiv.org/abs/2605.24220">arxiv.org/abs/2605.24220</a> · <a href="https://github.com/NVIDIA-NeMo/ProRL-Agent-Server">code</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> proxy a black-box harness's model calls, record token-level data, reconstruct token-faithful trajectories, and serve them asynchronously to any trainer.</div>
+      <p>Polar rewrites the team's earlier ProRL Agent and is registered as a NeMo Gym environment. Besides RL, it's used for offline data generation, producing SFT trajectories from custom harnesses in a released format. The paper's comparison table against other agent-RL frameworks is a useful map of the design space.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The SWE results use a 4B model and simple GRPO. The claim is about infrastructure, not state-of-the-art scores. Per-harness gains vary 40× (0.6 to 22.6), and the paper doesn't fully explain why.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-amc">
+    <div class="ph">
+      <div class="kind">Research paper · inference-time RL for black boxes <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Agentic Monte Carlo: Simulating Reinforcement Learning for Black-Box Agents</h3>
+      <div class="by">Dae Yon Hwang, Raunaq Suri, Valentin Villecroze, Anthony L. Caterini, et al. · Layer 6 AI · arXiv:2606.05296 (June 2026) · <a href="https://arxiv.org/abs/2606.05296">arxiv.org/abs/2606.05296</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> sample from the RL-optimal policy of a frozen black-box agent using Sequential Monte Carlo guided by a learned soft value function.</div>
+      <p>The value function is the only trained component, regressed on rollouts of the frozen agent. It's small and task-specific, and the base model is untouched.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-tsr">
+    <div class="ph">
+      <div class="kind">Research paper · rollout generation <span class="verified">verified (arXiv full text, v4)</span></div>
+      <h3>TSR: Trajectory-Search Rollouts for Multi-Turn RL of LLM Agents</h3>
+      <div class="by">Aladin Djuhera, Swanand Kadhe, et al. · IBM Research · arXiv:2602.11767 (v4, September 2026) · <a href="https://arxiv.org/abs/2602.11767">arxiv.org/abs/2602.11767</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> spend training-time compute on per-turn search while generating rollouts, so policies learn from better trajectories and need no search when deployed.</div>
+      <p>For black-box capture, TSR's lesson is that the rollout generator is a design surface too. A gateway can run several continuations per turn and keep the best, as long as reconstruction tracks exactly which tokens were sampled under which context.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 5.3 — a recording proxy, verified by replay <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build <code>train/proxy.py</code>: an OpenAI- or Anthropic-compatible proxy that records exact request/response token sequences, reconstructs trajectories with turn boundaries and reward attachment points, and verifies token-faithfulness by replaying a reconstructed trajectory and asserting identity with the original. Point <code>hx</code> at it, then point a <em>different</em> agent CLI at it, and capture both.</p>
+
+  <h3>Step 1 — the proxy</h3>
+<div class="file"><span>train/proxy.py</span><span>session in the URL path · records IDs · returns the provider shape</span></div>
+<pre><code><span class="t-c"># train/proxy.py — an OpenAI-compatible recording proxy: the harness's base URL is http://proxy/s/&lt;session&gt;/v1</span>
+<span class="t-k">import</span> json, re, threading, time, urllib.request
+<span class="t-k">from</span> http.server <span class="t-k">import</span> BaseHTTPRequestHandler, ThreadingHTTPServer
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">class</span> Store:
+    <span class="t-s">"""Append-only JSONL per session: the raw material for reconstruction. Nothing is derived here."""</span>
+    <span class="t-k">def</span> __init__(self, root: Path):
+        self.root, self.lock = root, threading.Lock()
+        root.mkdir(parents=<span class="t-k">True</span>, exist_ok=<span class="t-k">True</span>)
+    <span class="t-k">def</span> append(self, session: str, record: dict):
+        <span class="t-k">with</span> self.lock, open(self.root / <span class="t-s">f"</span>{session}<span class="t-s">.jsonl</span><span class="t-s">"</span>, <span class="t-s">"a"</span>) <span class="t-k">as</span> f:
+            f.write(json.dumps(record) + <span class="t-s">"\n"</span>)
+    <span class="t-k">def</span> load(self, session: str) -&gt; list[dict]:
+        <span class="t-k">return</span> [json.loads(l) <span class="t-k">for</span> l <span class="t-k">in</span> open(self.root / <span class="t-s">f"</span>{session}<span class="t-s">.jsonl</span><span class="t-s">"</span>)]
+
+<span class="t-k">def</span> make_handler(upstream: str, store: Store, policy_version: int):
+    <span class="t-k">class</span> Proxy(BaseHTTPRequestHandler):
+        <span class="t-k">def</span> log_message(self, *a): <span class="t-k">pass</span>
+        <span class="t-k">def</span> do_POST(self):
+            m = re.fullmatch(<span class="t-s">r"/s/([\w.-]+)/v1/chat/completions"</span>, self.path)
+            <span class="t-k">if</span> <span class="t-k">not</span> m:
+                self.send_error(<span class="t-n">404</span>); <span class="t-k">return</span>
+            session = m.group(<span class="t-n">1</span>)
+            req = json.loads(self.rfile.read(int(self.headers[<span class="t-s">"Content-Length"</span>])))
+            <span class="t-k">if</span> req.get(<span class="t-s">"stream"</span>):
+                self.send_error(<span class="t-n">400</span>, <span class="t-s">"enable non-streaming in the harness, or add an SSE re-emitter"</span>); <span class="t-k">return</span>
+            fwd = dict(req, return_token_ids=<span class="t-k">True</span>, logprobs=<span class="t-k">True</span>)            <span class="t-c"># ask for what training needs</span>
+            r = urllib.request.urlopen(urllib.request.Request(
+                upstream + <span class="t-s">"/v1/chat/completions"</span>, json.dumps(fwd).encode(),
+                {<span class="t-s">"Content-Type"</span>: <span class="t-s">"application/json"</span>}), timeout=<span class="t-n">600</span>)
+            resp = json.loads(r.read())
+            ch = resp[<span class="t-s">"choices"</span>][<span class="t-n">0</span>]
+            store.append(session, {
+                <span class="t-s">"t"</span>: time.time(), <span class="t-s">"policy_version"</span>: policy_version,
+                <span class="t-s">"messages"</span>: req[<span class="t-s">"messages"</span>], <span class="t-s">"tools"</span>: req.get(<span class="t-s">"tools"</span>),
+                <span class="t-s">"prompt_ids"</span>: resp.pop(<span class="t-s">"prompt_token_ids"</span>),                  <span class="t-c"># exactly what the model saw</span>
+                <span class="t-s">"response_ids"</span>: ch.pop(<span class="t-s">"token_ids"</span>),                         <span class="t-c"># exactly what it sampled</span>
+                <span class="t-s">"logprobs"</span>: ch.pop(<span class="t-s">"logprobs"</span>), <span class="t-s">"finish"</span>: ch[<span class="t-s">"finish_reason"</span>]})
+            out = json.dumps(resp).encode()                                  <span class="t-c"># provider shape, extras removed</span>
+            self.send_response(<span class="t-n">200</span>); self.send_header(<span class="t-s">"Content-Type"</span>, <span class="t-s">"application/json"</span>)
+            self.send_header(<span class="t-s">"Content-Length"</span>, str(len(out))); self.end_headers(); self.wfile.write(out)
+    <span class="t-k">return</span> Proxy
+
+<span class="t-k">def</span> serve(port: int, upstream: str, store: Store, policy_version: int = <span class="t-n">0</span>) -&gt; ThreadingHTTPServer:
+    <span class="t-k">return</span> ThreadingHTTPServer((<span class="t-s">"127.0.0.1"</span>, port), make_handler(upstream, store, policy_version))</code></pre>
+  <p>The session ID lives in the base URL path (<code>http://proxy/s/&lt;session&gt;/v1</code>), so any harness that lets you set a base URL can be attributed without code changes. This version handles OpenAI Chat Completions without streaming. A real CLI will need the provider detection and synthetic streaming from §02.</p>
+
+  <h3>Step 2 — reconstruction and the replay check</h3>
+<div class="file"><span>train/reconstruct.py</span><span>per-request · chains · strict split · merge · replay</span></div>
+<pre><code><span class="t-c"># train/reconstruct.py — token-faithful traces from captured calls, and the replay check that proves it</span>
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field
+
+@dataclass
+<span class="t-k">class</span> Trace:
+    prompt_ids: list[int]
+    response_ids: list[int]        <span class="t-c"># everything after the prompt: sampled and inserted tokens</span>
+    loss_mask: list[int]           <span class="t-c"># 1 = sampled by the policy, 0 = inserted by the harness/server</span>
+    old_logprobs: list[float]      <span class="t-c"># behavior-policy log-probs; placeholders where mask = 0</span>
+    starts: list[int] = field(default_factory=list)   <span class="t-c"># where each call's sampled answer begins in response_ids</span>
+    reward: float | <span class="t-k">None</span> = <span class="t-k">None</span>
+
+<span class="t-k">def</span> per_request(calls: list[dict]) -&gt; list[Trace]:
+    <span class="t-s">"""Lossless: one trace per model call. Fragments long sessions into many short samples."""</span>
+    <span class="t-k">return</span> [Trace(c[<span class="t-s">"prompt_ids"</span>], c[<span class="t-s">"response_ids"</span>], [<span class="t-n">1</span>] * len(c[<span class="t-s">"response_ids"</span>]), c[<span class="t-s">"logprobs"</span>], [<span class="t-n">0</span>])
+            <span class="t-k">for</span> c <span class="t-k">in</span> calls]
+
+<span class="t-k">def</span> chains(calls: list[dict]) -&gt; list[list[dict]]:
+    <span class="t-s">"""A call continues a chain only if its prompt strictly extends that chain's last prompt.
+    Compaction, subagents and rewritten histories therefore start new chains."""</span>
+    out: list[list[dict]] = []
+    <span class="t-k">for</span> c <span class="t-k">in</span> calls:
+        <span class="t-k">for</span> ch <span class="t-k">in</span> reversed(out):
+            last = ch[-<span class="t-n">1</span>][<span class="t-s">"prompt_ids"</span>]
+            <span class="t-k">if</span> len(c[<span class="t-s">"prompt_ids"</span>]) &gt; len(last) <span class="t-k">and</span> c[<span class="t-s">"prompt_ids"</span>][:len(last)] == last:
+                ch.append(c); <span class="t-k">break</span>
+        <span class="t-k">else</span>:
+            out.append([c])
+    <span class="t-k">return</span> out
+
+<span class="t-k">def</span> split_inexact(chain: list[dict], end_id: int) -&gt; list[list[dict]]:
+    <span class="t-s">"""Strict mode: cut a chain wherever the next prompt does not contain the previous answer verbatim
+    (the model sampled a non-canonical tokenization and the server re-rendered it). Every merged trace is then exact."""</span>
+    out, cur = [], [chain[<span class="t-n">0</span>]]
+    <span class="t-k">for</span> prev, nxt <span class="t-k">in</span> zip(chain, chain[<span class="t-n">1</span>:]):
+        a = prev[<span class="t-s">"response_ids"</span>]
+        body = a[:-<span class="t-n">1</span>] <span class="t-k">if</span> a <span class="t-k">and</span> a[-<span class="t-n">1</span>] == end_id <span class="t-k">else</span> a
+        <span class="t-k">if</span> nxt[<span class="t-s">"prompt_ids"</span>][len(prev[<span class="t-s">"prompt_ids"</span>]):][:len(body)] == body:
+            cur.append(nxt)
+        <span class="t-k">else</span>:
+            out.append(cur); cur = [nxt]
+    <span class="t-k">return</span> out + [cur]
+
+<span class="t-k">def</span> merge(chain: list[dict], end_id: int) -&gt; Trace:
+    <span class="t-s">"""Prefix merging (after Polar): z = p1 | a1 | u1 | a2 | ... | aK. The a's are the raw sampled tokens
+    (trainable); the u's are the interstitials taken from the next prompt's canonical tail (masked)."""</span>
+    resp, mask, lps, starts = [], [], [], []
+    <span class="t-k">for</span> m, c <span class="t-k">in</span> enumerate(chain):
+        a = c[<span class="t-s">"response_ids"</span>]
+        starts.append(len(resp))
+        resp += a; mask += [<span class="t-n">1</span>] * len(a); lps += c[<span class="t-s">"logprobs"</span>]
+        <span class="t-k">if</span> m + <span class="t-n">1</span> &lt; len(chain):
+            tail = chain[m + <span class="t-n">1</span>][<span class="t-s">"prompt_ids"</span>][len(c[<span class="t-s">"prompt_ids"</span>]):]
+            k = tail.index(end_id) <span class="t-k">if</span> end_id <span class="t-k">in</span> tail <span class="t-k">else</span> -<span class="t-n">1</span>          <span class="t-c"># the server's rendering of a ends here</span>
+            u = tail[k + <span class="t-n">1</span>:]
+            resp += u; mask += [<span class="t-n">0</span>] * len(u); lps += [<span class="t-n">0.0</span>] * len(u)
+    <span class="t-k">return</span> Trace(chain[<span class="t-n">0</span>][<span class="t-s">"prompt_ids"</span>], resp, mask, lps, starts)
+
+<span class="t-k">def</span> replay_check(trace: Trace, chain: list[dict]) -&gt; dict:
+    <span class="t-s">"""Rebuild, from the trace alone, what the model saw before each sampled answer and compare it token-for-token
+    with what the proxy captured. Also check that every trainable token is exactly a sampled token."""</span>
+    seen_ok = [trace.prompt_ids + trace.response_ids[:s] == c[<span class="t-s">"prompt_ids"</span>] <span class="t-k">for</span> s, c <span class="t-k">in</span> zip(trace.starts, chain)]
+    trainable = [t <span class="t-k">for</span> t, m <span class="t-k">in</span> zip(trace.response_ids, trace.loss_mask) <span class="t-k">if</span> m]
+    <span class="t-k">return</span> {<span class="t-s">"contexts_identical"</span>: all(seen_ok), <span class="t-s">"calls"</span>: len(seen_ok), <span class="t-s">"calls_identical"</span>: sum(seen_ok),
+            <span class="t-s">"trainable_is_sampled"</span>: trainable == [t <span class="t-k">for</span> c <span class="t-k">in</span> chain <span class="t-k">for</span> t <span class="t-k">in</span> c[<span class="t-s">"response_ids"</span>]],
+            <span class="t-s">"aligned"</span>: len(trace.response_ids) == len(trace.loss_mask) == len(trace.old_logprobs)}
+
+<span class="t-k">def</span> text_roundtrip_ok(call: dict, encode, decode) -&gt; bool:
+    <span class="t-s">"""The naive alternative: keep text, re-tokenize later. Breaks whenever sampling was non-canonical."""</span>
+    <span class="t-k">return</span> encode(decode(call[<span class="t-s">"response_ids"</span>][:-<span class="t-n">1</span>])) == call[<span class="t-s">"response_ids"</span>][:-<span class="t-n">1</span>]</code></pre>
+  <p><code>replay_check</code> is the lab's core. From the trace alone, it rebuilds the exact token sequence the model saw before each sampled answer and compares it with what the proxy captured. It also checks that the trainable tokens, in order, are exactly the sampled tokens. A trace that passes is token-faithful by construction, not by assumption.</p>
+
+  <h3>How we tested it</h3>
+  <p>On 2026-10-16 we ran the proxy against a stand-in inference server that renders a chat template, tokenizes with a toy BPE-style tokenizer, and samples a <em>non-canonical</em> tokenization about 15% of the time, as real models occasionally do. Two different toy harnesses drove it. Harness A is a ReAct loop with tool messages. Harness B uses different prompts, spawns a subagent call, and compacts its history mid-session. Both reached the proxy only through a base URL. Across 100 sessions (50 per harness, 459 model calls):</p>
+  <div class="tw"><table>
+    <thead><tr><th>Reconstruction</th><th>Training samples</th><th>Replay-exact</th></tr></thead>
+    <tbody>
+      <tr><td>Per-request</td><td>459</td><td>459 / 459</td></tr>
+      <tr><td>Prefix merging (Polar-style)</td><td>191</td><td>151 / 191 chains (trainable tokens = sampled tokens in all 191)</td></tr>
+      <tr><td><b>Prefix merging, strict split</b></td><td><b>233</b></td><td><b>233 / 233</b></td></tr>
+      <tr><td><i>Naive text round-trip (for contrast)</i></td><td>—</td><td><i>390 / 459 calls (15% corrupted)</i></td></tr>
+    </tbody>
+  </table></div>
+  <p>Harness A produced one chain per session. Harness B produced 2.8 on average: the main conversation, the subagent, and the post-compaction conversation, each correctly separated by the prefix rule. Strict merging gave about half as many samples as per-request while staying exact. Polar-style merging gave the fewest samples, but 21% of its chains had later contexts that differed from what the model saw. Whether that approximation is acceptable is a training decision. Now you can measure it instead of assuming it.</p>
+  <div class="note warn"><span class="h">What the test doesn't cover</span><p>The stand-in server and tokenizer are scaffolding. With a real model, run the same checks against vLLM or SGLang configured to return token IDs, and against a harness you didn't write, as the gate requires. Expect real CLIs to need streaming support and provider translation (Anthropic Messages, OpenAI Responses), which is where most integration bugs live.</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 5.3 — byte-for-byte, two harnesses</span>
+    <p><strong>Token-faithful reconstruction verified byte-for-byte on 100 trajectories</strong>, from <strong>at least two different harnesses</strong>, one of which you did not write.</p>
+  </div>
+  <p>Submit the <code>replay_check</code> results for every trajectory, the reconstruction mode you'll train with and its sample count, the fraction of chains where merged contexts would drift (and how you handle them), and one trajectory from the third-party harness walked through by hand: chains, masks, and reward attachment.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why can't you log text and tokenize it later for RL?</summary><div class="a"><p>Re-encoding produces the canonical tokenization, but the model may have sampled a different one. The training sample would then contain tokens and contexts the policy never produced, corrupting gradients and log-prob ratios.</p></div></details>
+  <details class="q"><summary>Why does compaction start a new chain?</summary><div class="a"><p>Compaction rewrites history, so the next prompt no longer strictly extends the previous one. The prefix relation fails and the call begins a new append-only conversation.</p></div></details>
+  <details class="q"><summary>Prefix merging keeps trainable tokens equal to sampled tokens. What can still be inexact?</summary><div class="a"><p>The context of later answers. If an earlier answer was sampled non-canonically, the next prompt contains its canonical re-encoding, so the merged sequence differs from what the model saw when sampling later turns.</p></div></details>
+  <details class="q"><summary>Why did per-request traces with broadcast rewards lead to reward hacking in Polar?</summary><div class="a"><p>Every request-level fragment received the whole session's reward regardless of its contribution, which is noisy credit assignment the policy could exploit without session normalization or process rewards.</p></div></details>
+  <details class="q"><summary>What does AMC do when weights are inaccessible?</summary><div class="a"><p>It samples from the RL-optimal policy at test time with Sequential Monte Carlo: run several partial trajectories of the frozen agent, weight them with a learned value function, and resample toward promising ones.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Black-box capture</dt><dd>Recording a harness's model traffic without modifying the harness.</dd>
+    <dt>Token-faithful</dt><dd>Training data containing exactly the token IDs the model saw and sampled.</dd>
+    <dt>Retokenization drift</dt><dd>Different token IDs from decoding text and re-encoding it.</dd>
+    <dt>Interstitial tokens</dt><dd>Tokens the harness or server inserted between sampled answers; masked from the loss.</dd>
+    <dt>Chain</dt><dd>A sequence of calls whose prompts strictly extend each other (an append-only conversation).</dd>
+    <dt>Prefix merging</dt><dd>Combining a chain into one training sequence with a loss mask.</dd>
+    <dt>Sequential Monte Carlo</dt><dd>Sampling sequentially with weighted particles that are periodically resampled.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>Polar, AMC, and TSR were read from arXiv full text. The observation in §04 that merged contexts drift after non-canonical samples follows from Polar's own construction (raw sampled tokens kept, interstitials taken from the canonical next prompt). The lab's strict split is this book's addition, not Polar's method. The lab was run on 2026-10-16 with stand-in inference and tokenizer components, as described in §10.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-2-harness-native-rl.html"><span>← Previous</span>5.2 Harness-native RL</a>
+  <a class="next" href="5-4-data-flywheels.html"><span>Next →</span>5.4 Data flywheels</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 5.3 · Part V · Harnesses That Train Models.</p></footer>
+</main>
+</div>
+</body>
+</html>

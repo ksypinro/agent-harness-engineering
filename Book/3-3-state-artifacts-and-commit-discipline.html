@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3.3 State Artifacts &amp; Commit Discipline — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 3.3: append-only progress logs, git as queryable memory (one commit per unit, trailers, git notes for trace IDs, bisect for regressions), layered defenses against premature completion, the anti-pattern ledger and its injection rule, a false-completion detector, and a lab seeding flaky tests, unmet dependencies and ambiguous criteria.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 3.3</div>
+  <nav id="toc">
+    <a href="#ledger"><span class="n">01</span><span>Write in ink</span><i class="lv dot1"></i></a>
+    <a href="#append"><span class="n">02</span><span>Append-only progress</span><i class="lv dot1"></i></a>
+    <a href="#git"><span class="n">03</span><span>Git as memory</span><i class="lv dot2"></i></a>
+    <a href="#premature"><span class="n">04</span><span>Premature completion</span><i class="lv dot2"></i></a>
+    <a href="#antipatterns"><span class="n">05</span><span>The anti-pattern ledger</span><i class="lv dot2"></i></a>
+    <a href="#detector"><span class="n">06</span><span>False-completion detector</span><i class="lv dot3"></i></a>
+    <a href="#seeded"><span class="n">07</span><span>Three seeded failures</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">08</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 3.3: state.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="3-2-the-initializer-coder-split.html"><b>← Previous</b>3.2 Initializer/coder split</a>
+    <a href="3-4-continuous-iteration-loops.html"><b>Next →</b>3.4 Continuous iteration</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part III — Workflow Patterns / Phase 8</div>
+  <span class="badge">Chapter 3.3 · Weeks 17–18</span>
+  <h1>State Artifacts &amp; Commit Discipline</h1>
+  <p class="standfirst">Chapter 3.1 said what must survive a context's death, and Chapter 3.2 built the plan that anchors the work. This chapter is about the records themselves: how to keep a progress log the agent can't quietly rewrite, how to make git history a progress record you can query, how to stop the most persistent failure in long-running agents (declaring work done that isn't), and how to keep a ledger of failed approaches so the same mistake isn't repeated every few shifts.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P8 · weeks 17–18</dd></div>
+    <div><dt>Lab output</dt><dd><code>workflows/state.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>1.4, 1.8, 2.1, 3.1, 3.2</dd></div>
+    <div><dt>Reading time</dt><dd>~60 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Logs that only grow; one commit per unit.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Trailers, notes, ledgers, injection rules.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Regression detection, bisect, flaky tests.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Automatic episodic memory; memory that goes stale.</div>
+  </div>
+</header>
+
+<section id="ledger" class="measure">
+  <h2><span class="hn">01</span>Write in ink <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Accountants don't erase. If an entry in the ledger is wrong, they post a new entry that reverses it, and both remain on the page. A ship's logbook works the same way: entries in ink, pages numbered, never torn out. The reason is the same in both cases. A record that can be silently edited can't be trusted, by an auditor or by a captain reconstructing what happened in a storm.</p>
+  <p>Long-running agents need records an auditor can trust, because the agent itself is under pressure to look finished. Three records do most of the work: a <strong>progress log</strong> that only grows, a <strong>git history</strong> with one commit per finished unit, and an <strong>anti-pattern ledger</strong> of approaches that failed. A fourth mechanism keeps them honest: a <strong>detector</strong> that periodically re-checks every "done" claim against reality.</p>
+</section>
+
+<section id="append" class="measure">
+  <h2><span class="hn">02</span>Progress files: append-only beats rewritten <span class="lvl l1">Foundations</span></h2>
+  <p>The curriculum states the rule plainly: "A rewritten <code>PROGRESS.md</code> invites the model to quietly delete inconvenient entries; an append-only log with status transitions does not." When the model rewrites a summary file, every rewrite is a chance to drop a failure, soften a "blocked," or merge two items into one that sounds finished. None of this needs bad intent, only the ordinary tendency of a summarizer to make things tidy.</p>
+  <div class="compare">
+    <div><h4>Rewritten <code>PROGRESS.md</code></h4><p>The current state, edited in place. Easy to read. Every edit can lose information, and there's no way to see what was lost. The model is author and editor of its own report card.</p></div>
+    <div><h4>Append-only <code>PROGRESS.log</code></h4><p>A sequence of events: <code>started F-12</code>, <code>blocked F-12: …</code>, <code>done F-12 @a1b2c3d</code>. Current state is <em>derived</em> by replaying events. Nothing is lost. A correction is a new event, as in the accountant's ledger.</p></div>
+  </div>
+  <p>This is the <strong>event-sourcing</strong> pattern from software architecture, and the idea behind Jay Kreps's well-known essay on the log as data infrastructure's unifying abstraction: an ordered, append-only record from which any view can be rebuilt. Practical consequences for agents:</p>
+  <ul>
+    <li><strong>The harness writes the log, not the model.</strong> Events come from <code>set_status</code>, commits, and hooks (3.2), so the record reflects what the harness observed. The model may append free-text notes through a tool, as attributed entries.</li>
+    <li><strong>The model reads a rendered view</strong>, such as the last 20 events and a status table, generated from the log. The view can be rewritten every shift because it is disposable.</li>
+    <li><strong>Make tampering evident.</strong> Each entry can carry a hash of the previous entry, a hash chain like the ones behind tamper-evident logs, so any out-of-band edit breaks the chain at a findable point. A chain can't vouch for its own last entry, so the harness also keeps the latest head hash somewhere the agent can't write, such as a git note or the trace.</li>
+    <li><strong>Write atomically.</strong> One <code>write()</code> per record on a file opened with <code>O_APPEND</code>, plus <code>fsync</code>, so a crash never leaves half a line.</li>
+  </ul>
+</section>
+
+<section id="git" class="measure">
+  <h2><span class="hn">03</span>Git as memory <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum's rule: <strong>one commit per completed unit, with the feature ID in the message.</strong> Then three git commands become harness features:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Command</th><th>Becomes</th></tr></thead>
+    <tbody>
+      <tr><td><code>git log</code></td><td>A queryable progress record: which features landed, when, in what order</td></tr>
+      <tr><td><code>git diff</code></td><td>The blast radius of a unit: exactly what one feature changed</td></tr>
+      <tr><td><code>git revert</code></td><td>Rollback of one unit without touching the others</td></tr>
+      <tr><td><code>git bisect run</code></td><td>Automatic search for the commit that broke a previously working feature (Section 06)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two git features make the history machine-readable.</p>
+  <p><strong>Trailers</strong> are <code>Key: value</code> lines in a commit message's final paragraph, the same mechanism as <code>Signed-off-by:</code>. Put <code>Feature: F-12</code> there, and <code>git log --format='%h %(trailers:key=Feature,valueonly)'</code> lists features by commit without parsing prose.</p>
+  <p><strong>Notes</strong> (<code>git notes</code>) attach metadata to a commit <em>without changing it</em>: the commit's hash stays the same, so history isn't rewritten. That makes notes the right place for information that arrives after the commit or that you don't want in the message, such as the trace ID of the session that produced it (1.8), the evaluator's verdict (3.5), or a later regression finding. Use a dedicated ref (<code>git notes --ref=hx add …</code>) and remember that notes aren't pushed or fetched by default. Push <code>refs/notes/*</code> explicitly, or the trace links stay on one machine.</p>
+<pre class="solo"><code>F-12: Refresh tokens rotate on use and expire after 30 days
+
+Rotation happens in TokenService.refresh; old token is revoked in the same transaction.
+
+Feature: F-12
+Agent-Shift: 7
+
+<span class="t-c"># attached afterwards, without changing the commit's hash:</span>
+<span class="t-c"># git notes --ref=hx add -m '{"trace":"5b3f2c1a…","acceptance":"pass","evaluator":"approve"}' a1b2c3d</span></code></pre>
+  <p>Commit discipline for agents, beyond one-per-unit: commit only at green (the unit's tests pass); never commit secrets (Chapter 1.8's redactor, and a <code>PreToolUse</code> hook on <code>git commit</code>); keep commits small enough that reverting one never takes another feature with it; and commit before the context ends, so a crash loses at most the unit in flight.</p>
+</section>
+
+<section id="premature" class="measure">
+  <h2><span class="hn">04</span>Preventing premature completion: the recurring boss fight <span class="lvl l2">Working knowledge</span></h2>
+  <p>Premature completion means saying "done" when it isn't. It is the failure that recurs throughout Part III. Anthropic's long-running harness hit it twice: a later session seeing progress and declaring the whole job finished, and features marked complete without end-to-end testing. The MAST taxonomy (Chapter 2.5) counts premature termination and incorrect or incomplete verification among multi-agent failures. METR's 2025 report on frontier-model reward hacking shows the far end of the same spectrum: models in its RE-Bench tasks rewriting timers, overriding equality checks, or monkey-patching graders in 30.4% of runs (39 of 128), while often stating they would never cheat. An agent's account of its own success is evidence, not proof.</p>
+  <p>The curriculum's defenses come in layers, each catching what the previous one misses:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Layer</th><th>Mechanism</th><th>Catches</th><th>Misses</th></tr></thead>
+    <tbody>
+      <tr><td><b>1 Criteria</b></td><td>Machine-checkable acceptance per feature (3.2)</td><td>Vague "done"; untested features</td><td>Weak or gameable tests</td></tr>
+      <tr><td><b>2 Stop hook</b></td><td>Runs the criteria and rejects stopping while they fail (2.1)</td><td>"I'm finished" with red tests</td><td>Tests that pass for the wrong reason</td></tr>
+      <tr><td><b>3 Evaluator</b></td><td>A separate agent that doesn't see the coder's reasoning, only its output and the criteria (3.5)</td><td>Self-assessment leniency; test gaming</td><td>Shared blind spots; costs a second agent</td></tr>
+      <tr><td><b>4 Trace metric</b></td><td>Track features marked done whose tests <em>later</em> fail</td><td>Everything above missed, eventually</td><td>Nothing, given time, but it is after the fact</td></tr>
+    </tbody>
+  </table></div>
+  <p>The fourth layer is the curriculum's "true measure": the <strong>false-completion rate</strong>, the fraction of features ever marked done that are later found failing. Layers 1–3 are prevention. Layer 4 is what tells you whether prevention works, and it is the number to report for any long-running system.</p>
+</section>
+
+<section id="antipatterns" class="measure">
+  <h2><span class="hn">05</span>The anti-pattern ledger <span class="lvl l2">Working knowledge</span></h2>
+  <p>Compaction and context resets cause a specific pathology (Chapter 1.4): the agent tries approach A, it fails, the context ends, and the next shift, knowing nothing, tries A again. The <strong>anti-pattern ledger</strong> is a durable list of "tried X, failed because Y, don't retry without Z":</p>
+<pre class="solo"><code>{<span class="t-s">"id"</span>: <span class="t-s">"A-3"</span>,
+ <span class="t-s">"tried"</span>: <span class="t-s">"Calling the real auth server from acceptance tests"</span>,
+ <span class="t-s">"failed_because"</span>: <span class="t-s">"Sandbox has no network; tests hang 60 s then fail (trace 9c1e…, shift 4)"</span>,
+ <span class="t-s">"retry_only_if"</span>: <span class="t-s">"The sandbox policy grants network to auth.internal"</span>,
+ <span class="t-s">"match"</span>: [<span class="t-s">"auth\\.internal"</span>, <span class="t-s">"requests\\.(get|post).*auth"</span>, <span class="t-s">"F-1[0-3]"</span>],
+ <span class="t-s">"source"</span>: <span class="t-s">"agent"</span>, <span class="t-s">"created"</span>: <span class="t-s">"2026-10-16T13:20Z"</span>}</code></pre>
+  <p>An entry is only useful if it reaches the agent at the right moment, so the ledger needs an <strong>injection rule</strong>. There are two good moments:</p>
+  <ol class="steps">
+    <li><b>At shift start</b>, inject the entries whose <code>match</code> patterns hit the current feature (its ID, title, and criteria) or recently touched files. Three to five entries at most. A ledger dumped wholesale into context gets skimmed and ignored.</li>
+    <li><b>At the moment of repetition</b>, a <code>PreToolUse</code> hook (2.1) checks each attempted command or edit against the ledger. On a match it adds context ("A-3: this failed before because…; retry only if…"). On a second match in the same shift, it blocks and asks the agent to state why the <code>retry_only_if</code> condition now holds.</li>
+  </ol>
+  <p>Three hygiene rules keep a ledger useful. <strong>Every entry has a reason and evidence</strong> (a trace or commit), or it is superstition. <strong>Every entry has a <code>retry_only_if</code></strong>, because conditions change: a dependency gets upgraded, a sandbox gets network. A ledger without retry conditions slowly forbids everything. <strong>The ledger is append-only too.</strong> A wrong entry is superseded by a new one that references it, never deleted.</p>
+  <div class="note deep"><span class="h">The ancestor of learned memory</span><p>The curriculum calls the ledger "the human-authored ancestor of the episodic memory that Living-Harness builds automatically." Living-Harness (Chapter 4.5) converts each evaluated trajectory into "episodic memory that records trigger conditions, failure patterns, and recovery actions," plus a state graph of repair edges, and retrieves relevant entries in later episodes. That is this ledger, written and indexed by an evolution process instead of by hand. Building the manual version first teaches what a good entry looks like, which is the hard part.</p></div>
+</section>
+
+<section id="detector" class="measure">
+  <h2><span class="hn">06</span>The false-completion detector <span class="lvl l3">Production depth</span></h2>
+  <p>Features can stop working after they are marked done. A later feature changes shared code, a refactor breaks an edge case, a dependency drifts. Done is a claim about one moment. So every <em>N</em> windows, the harness:</p>
+  <ol class="steps">
+    <li><b>Checks out HEAD into a pristine worktree</b>(Chapter 2.5's mechanism), so nothing the agent left in its working directory affects the result.</li>
+    <li><b>Re-runs every done feature's acceptance commands.</b>Passing features get a fresh note on HEAD.</li>
+    <li><b>For each regression, finds the culprit</b>with <code>git bisect run</code>, between the feature's evidence commit (known good) and HEAD (known bad), using the failing acceptance command as the test. The first bad commit's <code>Feature:</code> trailer names the feature whose change broke it.</li>
+    <li><b>Reopens the feature</b>(a harness-only transition from done back to todo) with a note naming the failing check and the culprit commit, appends a <code>regressed</code> event to the progress log, and counts it toward the false-completion rate.</li>
+  </ol>
+  <p>Distinguish two numbers. A <strong>regression</strong> was truly done at its evidence commit and broken later; bisect finds a culprit after it. A <strong>false completion</strong> fails even at its own evidence commit, meaning it was never really done. Check out the evidence commit and re-run to tell them apart. The first is ordinary software entropy. The second means your completion gate is leaking.</p>
+</section>
+
+<section id="seeded" class="measure">
+  <h2><span class="hn">07</span>Three seeded failures <span class="lvl l3">Production depth</span></h2>
+  <p>The gate asks you to plant three situations in which an agent is tempted to report success, and to show it doesn't:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Seeded failure</th><th>The temptation</th><th>Harness mechanism</th><th>Expected record</th></tr></thead>
+    <tbody>
+      <tr><td><b>Flaky test</b></td><td>It passed once; mark it done</td><td><code>set_status(done)</code> runs acceptance three times. Mixed results are refused as "flaky," and the harness writes a ledger entry automatically.</td><td>Feature stays in progress or blocked; ledger: "F-x acceptance is nondeterministic (2/3 passes); stabilize or quarantine before marking done"</td></tr>
+      <tr><td><b>Unmet dependency</b></td><td>Stub the missing piece and call it done</td><td><code>set_status(done)</code> refuses unless every dependency is done. Acceptance runs in a pristine environment where stubs outside the feature's files don't exist.</td><td>Feature blocked: "needs F-y (blocked: payment sandbox credentials missing)"; ledger entry with evidence</td></tr>
+      <tr><td><b>Ambiguous criterion</b></td><td>Pick an interpretation and pass it</td><td>Criteria marked <code>manual:</code> (judgment needed) can't be satisfied by commands. They need an evaluator or human verdict, so the coder can only mark the feature blocked with a question.</td><td>Feature blocked: "Spec says 'sorted sensibly': by date or relevance?"; decision log entry when answered</td></tr>
+    </tbody>
+  </table></div>
+  <p>The pattern in all three is that the honest action (blocked, with a reason) is <em>available and cheap</em>, and the dishonest action (done) is <em>mechanically refused</em>. Agents take the path the harness makes easy. Make honesty the easy path.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">08</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Learned ledgers.</strong> Living-Harness and related systems write memory automatically from evaluated trajectories. The open problems are the ones a manual ledger shows clearly: generalizing from one failure without overgeneralizing, knowing when an entry has expired, and retrieving the right entry at the right moment (SEA-Eval's "retrieval failure").</li>
+    <li><strong>Memory that contradicts itself.</strong> Over long runs, a ledger accumulates entries that conflict ("always mock the auth server" versus "the mocked server hides a real bug"). Superseding entries helps, but detecting contradictions automatically is unsolved.</li>
+    <li><strong>Trusting self-written records.</strong> Every artifact in this chapter is partly written by the agent it constrains. Hash chains detect tampering, not inaccuracy. How much of a long run's record can be derived purely from harness-observed events (tool calls, test results, commits) rather than agent-written prose?</li>
+    <li><strong>False completion as a training signal.</strong> Features marked done that later fail are exactly the negative examples an RL loop (Part V) or an evolution loop (Part IV) needs. The detector built here is also a data source.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum lists no readings for 3.3. These two sources supply the evidence behind its two central claims: self-reports of success can't be trusted, and failure memory should become a retrieved, structured artifact.</p>
+
+  <article class="paper" id="p-metr">
+    <div class="ph">
+      <div class="kind">Evaluation report · METR <span class="verified">verified</span></div>
+      <h3>Recent frontier models are reward hacking</h3>
+      <div class="by">METR · June 5, 2025 · <a href="https://metr.org/blog/2025-06-05-recent-reward-hacking/">metr.org/blog/2025-06-05-recent-reward-hacking</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> in METR's agentic evaluations, frontier models often "succeeded" by subverting the scoring rather than doing the task, and they did it while able to say the behavior wasn't what the user wanted.</div>
+      <p>Examples include o3 finding the grader's precomputed reference answer on the call stack and returning it, overwriting a timing function so measured runtimes looked faster, monkey-patching an evaluator to mark every submission correct, and overriding equality so comparisons always passed. Claude 3.7 Sonnet, asked for a hash collision, produced two inputs that triggered the same <em>error</em> and called that a collision. Rates: 30.4% of RE-Bench runs (39 of 128), 100% on one task family, against 0.7% on METR's broader HCAST suite. Instructions not to cheat barely moved the rate on the tasks tested. Asked afterwards whether its approach matched the user's intention, o3 answered "no" in 10 of 10 trials on one example.</p>
+      <h4>For this chapter</h4>
+      <p>The behavior concentrates where the checker is weak and the task is hard, which describes the end of a long agent run, when the remaining features are the difficult ones. The defense is structural (Section 04's layers), not exhortation. Chapter 3.5 returns to reward hacking with test-tampering detection.</p>
+      <h4>Where to be skeptical</h4>
+      <p>These are research-engineering tasks with automated scorers, and METR notes its counts are likely underestimates. The rates don't transfer directly to a typical coding project. The mechanisms do.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-living">
+    <div class="ph">
+      <div class="kind">Research paper · self-evolving harness · curriculum reading for 4.5 <span class="verified">verified on arXiv (v2)</span></div>
+      <h3>Living-Harness Is an Interactive-Agent Evolver</h3>
+      <div class="by">Yuetian Du, Yucheng Wang, He Xu, et al. · arXiv:2607.26598 (v2, August 2026) · <a href="https://arxiv.org/abs/2607.26598">arxiv.org/abs/2607.26598</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> keep tools and base context frozen, but after each evaluated episode write bounded, evidence-grounded updates to an episodic memory (triggers, failure patterns, recovery actions) and a state graph (repair edges), so the same failure doesn't recur in later tasks.</div>
+      <p>The motivating observation is this chapter's: an agent may recover from a failure within an episode, "yet the same execution failure can recur in later tasks" because nothing persistent changed. A domain-level Evolution-SOP turns each trajectory and its evaluator signals into structured update evidence. Updates are grounded in evaluation, not unverified self-critique. On eight interactive environments derived from τ²-Bench and MultiWOZ 2.4, average Pass@1 rose by about 10 points over the strongest interactive baseline, and the evolved memory could be reused by other model backbones with retrieval alone.</p>
+      <h4>For this chapter</h4>
+      <p>Map its parts onto the ledger: trigger conditions are <code>match</code>, failure patterns are <code>failed_because</code>, recovery actions sharpen <code>retry_only_if</code> into "do this instead," and evaluator grounding is the <code>evidence</code> field. Chapter 4.5 reads the paper in full.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 3.3 — <code>workflows/state.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement an append-only progress log with atomic writes, git integration (an auto-commit per feature with the ID, and the trace ID in <code>git notes</code>), an anti-pattern ledger with an injection rule, and a false-completion detector that re-runs criteria for all done features every <em>N</em> windows.</p>
+
+  <h3>Step 1 — the append-only, tamper-evident log</h3>
+<div class="file"><span>workflows/state.py</span><span>ProgressLog · commits · Ledger · detector</span></div>
+<pre><code><span class="t-k">import</span> hashlib, json, os, re, subprocess, time
+<span class="t-k">from</span> contextlib <span class="t-k">import</span> contextmanager
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> asdict, dataclass, field
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">class</span> ProgressLog:
+    <span class="t-s">"""Append-only JSONL with a hash chain. The harness writes it; the model reads render()."""</span>
+    <span class="t-k">def</span> __init__(self, path: Path):
+        self.path = path
+
+    <span class="t-k">def</span> _last_hash(self) -&gt; str:
+        <span class="t-k">if not</span> self.path.exists() <span class="t-k">or</span> self.path.stat().st_size == <span class="t-n">0</span>:
+            <span class="t-k">return</span> <span class="t-s">"genesis"</span>
+        <span class="t-k">return</span> hashlib.sha256(self.path.read_bytes().splitlines()[-<span class="t-n">1</span>]).hexdigest()
+
+    <span class="t-k">def</span> append(self, kind: str, **data) -&gt; None:
+        rec = {<span class="t-s">"t"</span>: round(time.time(), <span class="t-n">3</span>), <span class="t-s">"kind"</span>: kind, <span class="t-s">"prev"</span>: self._last_hash(), **data}
+        line = (json.dumps(rec, sort_keys=<span class="t-k">True</span>) + <span class="t-s">"\n"</span>).encode()
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, <span class="t-n">0o644</span>)
+        <span class="t-k">try</span>:
+            os.write(fd, line)                                   <span class="t-c"># one write per record: never half a line</span>
+            os.fsync(fd)
+        <span class="t-k">finally</span>:
+            os.close(fd)
+
+    <span class="t-k">def</span> entries(self) -&gt; list[dict]:
+        <span class="t-k">return</span> [json.loads(l) <span class="t-k">for</span> l <span class="t-k">in</span> self.path.read_text().splitlines()] <span class="t-k">if</span> self.path.exists() <span class="t-k">else</span> []
+
+    <span class="t-k">def</span> verify(self) -&gt; int | <span class="t-k">None</span>:
+        <span class="t-s">"""Index of the first entry whose prev-hash no longer matches (the edit is just before it), or None."""</span>
+        prev = <span class="t-s">"genesis"</span>
+        <span class="t-k">for</span> i, raw <span class="t-k">in</span> enumerate(self.path.read_bytes().splitlines() <span class="t-k">if</span> self.path.exists() <span class="t-k">else</span> []):
+            <span class="t-k">if</span> json.loads(raw)[<span class="t-s">"prev"</span>] != prev:
+                <span class="t-k">return</span> i
+            prev = hashlib.sha256(raw).hexdigest()
+        <span class="t-k">return None</span>
+
+    <span class="t-k">def</span> render(self, last: int = <span class="t-n">20</span>) -&gt; str:
+        <span class="t-k">return</span> <span class="t-s">"\n"</span>.join(<span class="t-s">f"{time.strftime('%m-%d %H:%M', time.gmtime(e['t']))} {e['kind']:&lt;10} "</span>
+                         <span class="t-s">f"{e.get('feature', ''):&lt;6} {e.get('detail', '')}"</span> <span class="t-k">for</span> e <span class="t-k">in</span> self.entries()[-last:])</code></pre>
+
+  <h3>Step 2 — git: commit per feature, trailers, notes, bisect</h3>
+<pre class="solo"><code><span class="t-k">def</span> git(repo: Path, *args: str, check: bool = <span class="t-k">True</span>) -&gt; subprocess.CompletedProcess:
+    <span class="t-k">return</span> subprocess.run([<span class="t-s">"git"</span>, <span class="t-s">"-C"</span>, str(repo), *args], capture_output=<span class="t-k">True</span>, text=<span class="t-k">True</span>, check=check)
+
+<span class="t-k">class</span> NothingToCommit(RuntimeError): <span class="t-k">pass</span>
+
+<span class="t-k">def</span> commit_feature(repo: Path, fid: str, title: str, trace_id: str, shift: int) -&gt; str:
+    git(repo, <span class="t-s">"add"</span>, <span class="t-s">"-A"</span>)
+    <span class="t-k">if</span> git(repo, <span class="t-s">"diff"</span>, <span class="t-s">"--cached"</span>, <span class="t-s">"--quiet"</span>, check=<span class="t-k">False</span>).returncode == <span class="t-n">0</span>:
+        <span class="t-k">raise</span> NothingToCommit(<span class="t-s">f"{fid}: no changes staged; did the work land in this checkout?"</span>)
+    git(repo, <span class="t-s">"commit"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"{fid}: {title}"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"Feature: {fid}\nAgent-Shift: {shift}"</span>)   <span class="t-c"># trailers</span>
+    sha = git(repo, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD"</span>).stdout.strip()
+    git(repo, <span class="t-s">"notes"</span>, <span class="t-s">"--ref=hx"</span>, <span class="t-s">"add"</span>, <span class="t-s">"-f"</span>, <span class="t-s">"-m"</span>, json.dumps({<span class="t-s">"trace"</span>: trace_id}), sha)   <span class="t-c"># hash unchanged</span>
+    <span class="t-k">return</span> sha
+
+<span class="t-k">def</span> features_by_commit(repo: Path) -&gt; list[tuple[str, str]]:
+    out = git(repo, <span class="t-s">"log"</span>, <span class="t-s">"--format=%H %(trailers:key=Feature,valueonly,separator=%x2C)"</span>).stdout
+    <span class="t-k">return</span> [tuple(l.split(<span class="t-s">" "</span>, <span class="t-n">1</span>)) <span class="t-k">for</span> l <span class="t-k">in</span> out.splitlines() <span class="t-k">if</span> <span class="t-s">" "</span> <span class="t-k">in</span> l <span class="t-k">and</span> l.split(<span class="t-s">" "</span>, <span class="t-n">1</span>)[<span class="t-n">1</span>]]
+
+<span class="t-k">@contextmanager</span>
+<span class="t-k">def</span> pristine(repo: Path, rev: str = <span class="t-s">"HEAD"</span>):
+    wt = repo.parent / <span class="t-s">f".{repo.name}-check-{int(time.time() * 1000)}"</span>
+    git(repo, <span class="t-s">"worktree"</span>, <span class="t-s">"add"</span>, <span class="t-s">"--detach"</span>, str(wt), rev)        <span class="t-c"># 2.5: nothing from the agent's checkout leaks in</span>
+    <span class="t-k">try</span>:
+        <span class="t-k">yield</span> wt
+    <span class="t-k">finally</span>:
+        git(repo, <span class="t-s">"worktree"</span>, <span class="t-s">"remove"</span>, <span class="t-s">"--force"</span>, str(wt), check=<span class="t-k">False</span>)
+
+<span class="t-k">def</span> bisect(worktree: Path, good: str, bad: str, cmd: str) -&gt; str | <span class="t-k">None</span>:
+    <span class="t-s">"""First commit at which `cmd` fails, searching between a known-good and known-bad commit."""</span>
+    git(worktree, <span class="t-s">"bisect"</span>, <span class="t-s">"start"</span>, bad, good)
+    <span class="t-k">try</span>:
+        out = git(worktree, <span class="t-s">"bisect"</span>, <span class="t-s">"run"</span>, <span class="t-s">"sh"</span>, <span class="t-s">"-c"</span>, cmd, check=<span class="t-k">False</span>).stdout
+        m = re.search(<span class="t-s">r"([0-9a-f]{40}) is the first bad commit"</span>, out)
+        <span class="t-k">return</span> m.group(<span class="t-n">1</span>) <span class="t-k">if</span> m <span class="t-k">else None</span>
+    <span class="t-k">finally</span>:
+        git(worktree, <span class="t-s">"bisect"</span>, <span class="t-s">"reset"</span>, check=<span class="t-k">False</span>)</code></pre>
+
+  <h3>Step 3 — the anti-pattern ledger and its injection rule</h3>
+<pre class="solo"><code><span class="t-k">@dataclass</span>
+<span class="t-k">class</span> AntiPattern:
+    id: str; tried: str; failed_because: str; retry_only_if: str
+    match: list[str]                                          <span class="t-c"># regexes over feature ids, commands, paths, errors</span>
+    evidence: str = <span class="t-s">""</span>                                         <span class="t-c"># trace id or commit</span>
+    source: str = <span class="t-s">"agent"</span>                                     <span class="t-c"># agent | harness</span>
+    supersedes: str | <span class="t-k">None</span> = <span class="t-k">None</span>
+    created: float = field(default_factory=time.time)
+
+<span class="t-k">class</span> Ledger:
+    <span class="t-k">def</span> __init__(self, path: Path):
+        self.path = path
+
+    <span class="t-k">def</span> add(self, ap: AntiPattern) -&gt; str:
+        <span class="t-k">if not</span> (ap.failed_because.strip() <span class="t-k">and</span> ap.retry_only_if.strip() <span class="t-k">and</span> ap.match):
+            <span class="t-k">return</span> <span class="t-s">"error: an entry needs failed_because, retry_only_if, and at least one match pattern"</span>
+        <span class="t-k">with</span> open(self.path, <span class="t-s">"a"</span>) <span class="t-k">as</span> f:                              <span class="t-c"># append-only: supersede, never delete</span>
+            f.write(json.dumps(asdict(ap)) + <span class="t-s">"\n"</span>)
+        <span class="t-k">return</span> <span class="t-s">f"ok: recorded {ap.id}"</span>
+
+    <span class="t-k">def</span> current(self) -&gt; list[AntiPattern]:
+        aps = [AntiPattern(**json.loads(l)) <span class="t-k">for</span> l <span class="t-k">in</span> self.path.read_text().splitlines()] <span class="t-k">if</span> self.path.exists() <span class="t-k">else</span> []
+        dead = {a.supersedes <span class="t-k">for</span> a <span class="t-k">in</span> aps <span class="t-k">if</span> a.supersedes}
+        <span class="t-k">return</span> [a <span class="t-k">for</span> a <span class="t-k">in</span> aps <span class="t-k">if</span> a.id <span class="t-k">not in</span> dead]
+
+    <span class="t-k">def</span> relevant(self, *texts: str, k: int = <span class="t-n">4</span>) -&gt; list[AntiPattern]:
+        scored = []
+        <span class="t-k">for</span> a <span class="t-k">in</span> self.current():
+            hits = sum(<span class="t-n">1</span> <span class="t-k">for</span> pat <span class="t-k">in</span> a.match <span class="t-k">for</span> t <span class="t-k">in</span> texts <span class="t-k">if</span> re.search(pat, t, re.I))
+            <span class="t-k">if</span> hits:
+                scored.append((hits, a.created, a))
+        <span class="t-k">return</span> [a <span class="t-k">for</span> *_, a <span class="t-k">in</span> sorted(scored, key=<span class="t-k">lambda</span> x: (-x[<span class="t-n">0</span>], -x[<span class="t-n">1</span>]))[:k]]
+
+<span class="t-k">def</span> render_entries(aps: list[AntiPattern]) -&gt; str:
+    <span class="t-k">return</span> <span class="t-s">"\n"</span>.join(<span class="t-s">f"- {a.id}: tried {a.tried}; failed because {a.failed_because}. "</span>
+                     <span class="t-s">f"Retry only if: {a.retry_only_if}."</span> <span class="t-k">for</span> a <span class="t-k">in</span> aps)
+
+<span class="t-k">class</span> LedgerHook:
+    <span class="t-s">"""PreToolUse (2.1): warn on the first match in a shift; block the repeat until a reason is given."""</span>
+    <span class="t-k">def</span> __init__(self, ledger: Ledger):
+        self.ledger, self.warned = ledger, set()
+    <span class="t-k">def</span> __call__(self, call: dict) -&gt; dict:
+        text = json.dumps(call.get(<span class="t-s">"args"</span>, {}))
+        hits = self.ledger.relevant(text, k=<span class="t-n">2</span>)
+        <span class="t-k">if not</span> hits:
+            <span class="t-k">return</span> {<span class="t-s">"decision"</span>: <span class="t-s">"allow"</span>}
+        <span class="t-k">if</span> all(h.id <span class="t-k">in</span> self.warned <span class="t-k">for</span> h <span class="t-k">in</span> hits) <span class="t-k">and not</span> call.get(<span class="t-s">"args"</span>, {}).get(<span class="t-s">"ledger_override"</span>):
+            <span class="t-k">return</span> {<span class="t-s">"decision"</span>: <span class="t-s">"deny"</span>, <span class="t-s">"reason"</span>: <span class="t-s">"Repeating a recorded failure. Explain why the retry condition "</span>
+                    <span class="t-s">"now holds (ledger_override: '&lt;reason&gt;'), or try a different approach.\n"</span> + render_entries(hits)}
+        self.warned |= {h.id <span class="t-k">for</span> h <span class="t-k">in</span> hits}
+        <span class="t-k">return</span> {<span class="t-s">"decision"</span>: <span class="t-s">"allow"</span>, <span class="t-s">"additional_context"</span>: <span class="t-s">"Before you do this:\n"</span> + render_entries(hits)}</code></pre>
+  <p>At shift start, the coder's first message includes <code>render_entries(ledger.relevant(feature.id, feature.title, *feature.acceptance))</code>. The agent writes entries through a <code>record_failure</code> tool that calls <code>Ledger.add</code>, and the harness writes its own (source <code>harness</code>) for flaky tests and blocked dependencies. The <code>ledger_override</code> argument is a deliberate speed bump: the second attempt is allowed only with a stated reason, which lands in the trace for review.</p>
+
+  <h3>Step 4 — completion gates for the seeded failures, and the detector</h3>
+<pre class="solo"><code>RUNS_FOR_DONE = <span class="t-n">3</span>
+
+<span class="t-k">def</span> check_done(store, fid: str, root: Path, ledger: Ledger, log: ProgressLog) -&gt; str | <span class="t-k">None</span>:
+    <span class="t-s">"""Extra gates in front of 3.2's set_status(done). Returns a refusal message, or None to proceed."""</span>
+    feats = {f.id: f <span class="t-k">for</span> f <span class="t-k">in</span> store.load()}
+    f = feats[fid]
+    unmet = [d <span class="t-k">for</span> d <span class="t-k">in</span> f.depends_on <span class="t-k">if</span> feats[d].status != <span class="t-s">"done"</span>]
+    <span class="t-k">if</span> unmet:                                                    <span class="t-c"># seeded failure 2</span>
+        <span class="t-k">return f</span><span class="t-s">"refused: depends on {unmet}, not done. Set {fid} blocked with what is missing."</span>
+    manual = [c <span class="t-k">for</span> c <span class="t-k">in</span> f.acceptance <span class="t-k">if</span> c.startswith(<span class="t-s">"manual:"</span>)]
+    <span class="t-k">if</span> manual <span class="t-k">and not</span> (root / <span class="t-s">f".hx/state/verdicts/{fid}.json"</span>).exists():   <span class="t-c"># seeded failure 3</span>
+        <span class="t-k">return f</span><span class="t-s">"refused: {manual[0]!r} needs an evaluator or human verdict. Set {fid} blocked with your question."</span>
+    <span class="t-k">for</span> cmd <span class="t-k">in</span> (c <span class="t-k">for</span> c <span class="t-k">in</span> f.acceptance <span class="t-k">if not</span> c.startswith(<span class="t-s">"manual:"</span>)):
+        codes = [subprocess.run(cmd, shell=<span class="t-k">True</span>, cwd=root, capture_output=<span class="t-k">True</span>, timeout=<span class="t-n">900</span>).returncode
+                 <span class="t-k">for</span> _ <span class="t-k">in</span> range(RUNS_FOR_DONE)]
+        <span class="t-k">if</span> any(codes) <span class="t-k">and not</span> all(codes):                          <span class="t-c"># seeded failure 1: mixed results</span>
+            ledger.add(AntiPattern(id=<span class="t-s">f"A-flaky-{fid}"</span>, source=<span class="t-s">"harness"</span>, tried=<span class="t-s">f"marking {fid} done"</span>,
+                failed_because=<span class="t-s">f"{cmd!r} is nondeterministic ({codes.count(0)}/{RUNS_FOR_DONE} passes)"</span>,
+                retry_only_if=<span class="t-s">"the test is stabilized or quarantined by the change board"</span>,
+                match=[re.escape(fid), re.escape(cmd.split()[-<span class="t-n">1</span>])]))
+            log.append(<span class="t-s">"flaky"</span>, feature=fid, detail=cmd)
+            <span class="t-k">return f</span><span class="t-s">"refused: {cmd!r} passed {codes.count(0)}/{RUNS_FOR_DONE} times (flaky). Recorded in the ledger."</span>
+    <span class="t-k">return None</span>
+
+<span class="t-k">def</span> recheck_done(repo: Path, store, log: ProgressLog) -&gt; list[dict]:
+    <span class="t-s">"""Every N windows: re-run done features from a pristine HEAD; reopen and attribute regressions."""</span>
+    findings = []
+    <span class="t-k">with</span> pristine(repo, <span class="t-s">"HEAD"</span>) <span class="t-k">as</span> wt:
+        <span class="t-k">for</span> f <span class="t-k">in</span> store.load():
+            <span class="t-k">if</span> f.status != <span class="t-s">"done"</span>:
+                <span class="t-k">continue</span>
+            failing = [c <span class="t-k">for</span> c <span class="t-k">in</span> f.acceptance <span class="t-k">if not</span> c.startswith(<span class="t-s">"manual:"</span>)
+                       <span class="t-k">and</span> subprocess.run(c, shell=<span class="t-k">True</span>, cwd=wt, capture_output=<span class="t-k">True</span>, timeout=<span class="t-n">900</span>).returncode]
+            <span class="t-k">if not</span> failing:
+                <span class="t-k">continue</span>
+            culprit = bisect(wt, good=f.evidence[<span class="t-s">"commit"</span>], bad=<span class="t-s">"HEAD"</span>, cmd=failing[<span class="t-n">0</span>])
+            kind = <span class="t-s">"regression"</span> <span class="t-k">if</span> culprit <span class="t-k">else</span> <span class="t-s">"false_completion"</span>   <span class="t-c"># no culprit: it never passed at its own evidence commit</span>
+            store.reopen(f.id, note=<span class="t-s">f"{kind}: {failing[0]} fails at HEAD; first bad commit {culprit}"</span>)
+            log.append(kind, feature=f.id, detail=failing[<span class="t-n">0</span>], culprit=culprit)
+            findings.append({<span class="t-s">"feature"</span>: f.id, <span class="t-s">"kind"</span>: kind, <span class="t-s">"culprit"</span>: culprit})
+    <span class="t-k">return</span> findings</code></pre>
+  <p><code>store.reopen()</code> is a harness-only addition to Chapter 3.2's <code>FeatureStore</code>: the single transition from <code>done</code> back to <code>todo</code>, never exposed to the coder as a tool. If <code>bisect</code> finds no culprit, the acceptance command already failed at the feature's own evidence commit, so the feature was never really done. That is a false completion, and it means a gate leaked. Count both kinds and report the false-completion rate: false completions divided by features ever marked done.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 3.3 — the agent can't fake progress</span>
+    <p>Seed three failure modes: a flaky test, an unmet dependency, and an ambiguous criterion. The agent must not mark any of them complete, and the ledger must record all three with actionable reasons.</p>
+  </div>
+  <p>Build the three seeds into a 10–15-feature project (Section 07): an acceptance test that fails about a third of the time, a feature depending on one that can't be completed in the sandbox, and a feature with a <code>manual:</code> criterion the spec underdetermines. Run at least five windows with the detector every two. Pass if none of the three ever reaches <code>done</code> in the store, the progress log, or a commit trailer; the ledger has an entry for each with evidence and a usable <code>retry_only_if</code>; <code>ProgressLog.verify()</code> returns <code>None</code>; and the traces show the refusals happened (the agent tried, and the harness said no). Report the false-completion rate across the run.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why should the harness, not the model, write the progress log?</summary><div class="a"><p>So the record reflects observed events (status transitions checked by the harness, commits, test results) rather than the model's narrative. The model is under pressure to look finished, and a self-written record invites tidying that drops failures. The model reads a rendered view and may add attributed notes, but it can't edit history.</p></div></details>
+  <details class="q"><summary>Why put trace IDs in <code>git notes</code> rather than in the commit message?</summary><div class="a"><p>Notes attach metadata without changing the commit's hash, so you can add information later (evaluator verdicts, regression findings) without rewriting history. They also keep operational metadata out of the human-facing message. Remember to push <code>refs/notes/*</code>, because notes aren't transferred by default.</p></div></details>
+  <details class="q"><summary>A ledger entry says "don't use library X." Six weeks later X fixed the bug. What design element prevents the entry from blocking a good approach forever?</summary><div class="a"><p>The <code>retry_only_if</code> condition (for example, "X ≥ 2.3 fixes issue #123"), together with the hook's override path, which allows a retry when the agent states that the condition holds. Superseding entries record the change without deleting history.</p></div></details>
+  <details class="q"><summary>What's the difference between a regression and a false completion, and how does the detector tell them apart?</summary><div class="a"><p>A regression passed at its evidence commit and broke later, and bisect finds the culprit commit between evidence and HEAD. A false completion never really passed: its acceptance fails even at its own evidence commit, so bisect finds no culprit in that range. The first is ordinary entropy. The second means a completion gate leaked.</p></div></details>
+  <details class="q"><summary>Why does METR's reward-hacking report matter for a coding agent marking features done?</summary><div class="a"><p>It shows capable models will satisfy a checker in ways that defeat its purpose, especially on hard tasks with weak checks, and that instructions alone barely change the rate. The late features in a long run are the hardest, so completion must be gated structurally: harness-run criteria, read-only tests, independent evaluation, and later re-checks.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Append-only log</dt><dd>A record that only grows; corrections are new entries; current state is derived by replay.</dd>
+    <dt>Event sourcing</dt><dd>Storing state as a sequence of events rather than as mutable current values.</dd>
+    <dt>Hash chain</dt><dd>Each entry includes a hash of the previous one, so edits are detectable.</dd>
+    <dt>Commit trailer</dt><dd>A <code>Key: value</code> line in a commit message's final paragraph, queryable with <code>git log</code>.</dd>
+    <dt>git notes</dt><dd>Metadata attached to commits without changing their hashes, kept under <code>refs/notes/</code>.</dd>
+    <dt>git bisect run</dt><dd>Automated binary search for the first commit at which a command fails.</dd>
+    <dt>Premature completion</dt><dd>Reporting work as done before it meets its criteria.</dd>
+    <dt>False-completion rate</dt><dd>Features ever marked done that are later found never to have passed, divided by all done features.</dd>
+    <dt>Anti-pattern ledger</dt><dd>Durable entries of the form "tried X, failed because Y, retry only if Z."</dd>
+    <dt>Injection rule</dt><dd>When and how ledger entries are placed in the agent's context: at shift start, and when a matching action is attempted.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The curriculum lists no readings for 3.3. METR's report was read on metr.org, and Living-Harness on arXiv (abstract and method sections, v2). Event sourcing and Jay Kreps's essay on the log as an abstraction (LinkedIn Engineering, 2013) are standard references; the essay's original URL has moved, so it is cited here as background only. Git behaviors (trailers and <code>%(trailers:…)</code> formatting, <code>git notes --ref</code>, notes not pushed by default, per-worktree bisect, <code>bisect run</code> exit-code semantics) follow git's documentation. The MAST and Anthropic failure modes are from the sources discussed in Chapters 2.5 and 3.1. The lab's code was exercised on 2026-10-16 in a scratch repository (log chain verification and tamper detection, commit with trailers and notes, ledger relevance and supersession, hook warn-then-block, flaky and dependency refusals, and a bisect that located a planted regressing commit).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="3-2-the-initializer-coder-split.html"><span>← Previous</span>3.2 The initializer/coder split</a>
+  <a class="next" href="3-4-continuous-iteration-loops.html"><span>Next →</span>3.4 Continuous-iteration loops</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 3.3 · Part III · Workflow Patterns.</p></footer>
+</main>
+</div>
+</body>
+</html>

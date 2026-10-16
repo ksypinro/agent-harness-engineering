@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2.5 Agent Teams — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 2.5: peer-to-peer agent teams — the single-writer problem, isolation patterns from file locks to worktrees with a merge queue, atomic claims, leases and fencing tokens, anti-starvation, the economics of team size, Claude Code agent teams, the MAST failure taxonomy, and deep dives on Anthropic's C compiler experiment, Cursor's scaling experiments, and Google's scaling study.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 2.5</div>
+  <nav id="toc">
+    <a href="#crew"><span class="n">01</span><span>From delegation to a crew</span><i class="lv dot1"></i></a>
+    <a href="#single-writer"><span class="n">02</span><span>The single-writer problem</span><i class="lv dot1"></i></a>
+    <a href="#isolation"><span class="n">03</span><span>Isolation patterns</span><i class="lv dot2"></i></a>
+    <a href="#substrate"><span class="n">04</span><span>The coordination substrate</span><i class="lv dot2"></i></a>
+    <a href="#locks-to-hierarchy"><span class="n">05</span><span>Locks, optimism, hierarchy</span><i class="lv dot3"></i></a>
+    <a href="#when"><span class="n">06</span><span>When teams pay off</span><i class="lv dot3"></i></a>
+    <a href="#production"><span class="n">07</span><span>Teams in Claude Code</span><i class="lv dot3"></i></a>
+    <a href="#failures"><span class="n">08</span><span>How teams fail</span><i class="lv dot4"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 2.5: ext/team.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="2-4-subagents.html"><b>← Previous</b>2.4 Subagents</a>
+    <a href="2-6-mcp-and-connectors.html"><b>Next →</b>2.6 MCP &amp; connectors</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part II — The Extension Surface / Phase 6</div>
+  <span class="badge">Chapter 2.5 · Weeks 12–13</span>
+  <h1>Agent Teams</h1>
+  <p class="standfirst">A team is several agents working side by side as peers. They share a task list and a codebase, pick up work themselves, and coordinate without a parent that sees everything. Teams can do in days what one agent cannot do in weeks. They can also burn a budget producing work that overwrites itself. This chapter covers the engineering that separates the two outcomes: who is allowed to write where, how a task is claimed exactly once, what happens when an agent dies holding a task, and how to tell whether a fourth agent will help or hurt.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P6 · weeks 12–13</dd></div>
+    <div><dt>Lab output</dt><dd><code>ext/team.py</code> + 3-agent vs 1-agent study</dd></div>
+    <div><dt>Builds on</dt><dd>1.6, 1.7, 1.8, 2.4</dd></div>
+    <div><dt>Reading time</dt><dd>~75 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Peers versus parent-child; why concurrent edits lose work.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Worktrees, atomic claims, leases, the merge queue.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Scaling laws for team size, real deployments, Claude Code.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Failure taxonomies, error amplification, open problems.</div>
+  </div>
+</header>
+
+<section id="crew" class="measure">
+  <h2><span class="hn">01</span>From delegation to a crew <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Picture a house renovation. In Chapter 2.4's model, the general contractor sends an inspector to check the wiring and gets back a one-page report. A renovation is not run that way, though. An electrician, a plumber, and a carpenter work in the house at the same time. Each owns their trade, each checks the job board taped to the fridge, and they talk when their work meets, as when the plumber needs the carpenter to leave a gap in the wall. The contractor plans and inspects but does not relay every message.</p>
+  <p>That is an <strong>agent team</strong>. Teams are <em>peer-to-peer</em> rather than parent-child:</p>
+  <ul>
+    <li>several agents, each a full session with its own context window and tools;</li>
+    <li>a <strong>shared task list</strong> they read and update, claiming work for themselves;</li>
+    <li>a <strong>shared workspace</strong>, usually one repository;</li>
+    <li>and, optionally, <strong>direct messages</strong> between peers, not only to and from a lead.</li>
+  </ul>
+  <figure>
+  <svg viewBox="0 0 720 240" role="img" aria-label="Left: a parent agent sends briefs down to three subagents, which return results up to it; the subagents never communicate with each other. Right: a lead agent writes tasks to a shared task board; three teammates claim tasks from the board and update their status, and they also exchange direct messages with each other.">
+    <defs><marker id="tm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <text x="30" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">Subagents (Chapter 2.4): a tree</text>
+    <rect x="110" y="36" width="120" height="34" rx="6" fill="var(--accent)"/><text x="170" y="58" text-anchor="middle" font-size="12" font-weight="700" fill="var(--surface)">parent</text>
+    <rect x="30" y="160" width="84" height="32" rx="6" fill="var(--violet)"/><text x="72" y="181" text-anchor="middle" font-size="11" fill="var(--surface)">sub 1</text>
+    <rect x="128" y="160" width="84" height="32" rx="6" fill="var(--violet)"/><text x="170" y="181" text-anchor="middle" font-size="11" fill="var(--surface)">sub 2</text>
+    <rect x="226" y="160" width="84" height="32" rx="6" fill="var(--violet)"/><text x="268" y="181" text-anchor="middle" font-size="11" fill="var(--surface)">sub 3</text>
+    <path d="M150 72 L 80 156" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <path d="M170 72 L 170 156" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <path d="M190 72 L 260 156" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <text x="232" y="112" font-size="10.5" fill="var(--ink-3)">brief ↓ result ↑</text>
+    <text x="170" y="218" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">children never see each other</text>
+    <line x1="360" y1="20" x2="360" y2="225" stroke="var(--rule)" stroke-dasharray="3 4"/>
+    <text x="390" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">Team (this chapter): peers + a board</text>
+    <rect x="480" y="34" width="130" height="30" rx="6" fill="var(--accent)"/><text x="545" y="54" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--surface)">lead (plans, inspects)</text>
+    <rect x="470" y="98" width="150" height="48" rx="6" fill="var(--surface-2)" stroke="var(--teal)" stroke-width="2"/>
+    <text x="545" y="118" text-anchor="middle" font-size="12" font-weight="700" fill="var(--teal)">shared task board</text>
+    <text x="545" y="134" text-anchor="middle" font-size="10" fill="var(--ink-3)">claim · status · deps</text>
+    <path d="M545 66 L 545 94" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-end="url(#tm)"/>
+    <rect x="385" y="182" width="90" height="30" rx="6" fill="var(--teal)"/><text x="430" y="202" text-anchor="middle" font-size="11" fill="var(--surface)">mate A</text>
+    <rect x="500" y="192" width="90" height="30" rx="6" fill="var(--teal)"/><text x="545" y="212" text-anchor="middle" font-size="11" fill="var(--surface)">mate B</text>
+    <rect x="615" y="182" width="90" height="30" rx="6" fill="var(--teal)"/><text x="660" y="202" text-anchor="middle" font-size="11" fill="var(--surface)">mate C</text>
+    <path d="M440 180 L 500 148" stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <path d="M545 190 L 545 150" stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <path d="M650 180 L 592 148" stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-start="url(#tm)" marker-end="url(#tm)"/>
+    <path d="M477 205 L 498 207" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="3 2" fill="none"/>
+    <path d="M592 207 L 613 205" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="3 2" fill="none"/>
+    <text x="545" y="236" text-anchor="middle" font-size="10" fill="var(--warn)">- - - direct messages (cost both contexts)</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Two shapes of multi-agent work. Subagents form a tree with a narrow return channel. Teammates are peers that coordinate through a shared artifact, the board, and sometimes through messages. Every arrow on the right is a place where two independent contexts must agree about the world.</figcaption>
+  </figure>
+  <p>A team keeps the subagent's main benefit, context isolation (each teammate reasons in its own clean window), and drops its main limit, the single narrow return channel. In exchange it takes on a problem subagents mostly avoid: <strong>several agents writing to the same world at once.</strong> Chapter 2.4 recommended read-only subagents for exactly this reason. A team exists to write, so it has to solve the problem.</p>
+</section>
+
+<section id="single-writer" class="measure">
+  <h2><span class="hn">02</span>The single-writer problem <span class="lvl l1">Foundations</span></h2>
+  <p>Two people editing the same paragraph of a shared document at once will clobber each other, but they can see the cursor and talk. Two agents can't. Each agent's view of a file is the text it read into its context at some earlier moment. Nothing in its context window updates when the file changes on disk. Here is the classic failure, the <strong>lost update</strong>:</p>
+  <figure>
+  <svg viewBox="0 0 720 210" role="img" aria-label="Timeline with two agent lanes and a file-state lane between them. At t1 agent A reads config.py version 1. At t2 agent B reads version 1. At t3 A writes version 2 adding rate_limit. At t4 B writes its version, built on version 1, adding timeout. The file now has timeout but rate_limit is gone, and neither agent knows.">
+    <defs><marker id="lu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <text x="20" y="44" font-size="12" font-weight="700" fill="var(--accent)">Agent A</text>
+    <text x="20" y="108" font-size="12" font-weight="700" fill="var(--ink-2)">config.py</text>
+    <text x="20" y="172" font-size="12" font-weight="700" fill="var(--violet)">Agent B</text>
+    <line x1="110" y1="40" x2="700" y2="40" stroke="var(--rule-2)"/>
+    <line x1="110" y1="168" x2="700" y2="168" stroke="var(--rule-2)"/>
+    <rect x="110" y="88" width="250" height="30" rx="5" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="235" y="108" text-anchor="middle" font-size="11" fill="var(--ink-2)">v1</text>
+    <rect x="360" y="88" width="150" height="30" rx="5" fill="var(--pass)"/><text x="435" y="108" text-anchor="middle" font-size="11" fill="var(--surface)">v2: + rate_limit</text>
+    <rect x="510" y="88" width="190" height="30" rx="5" fill="var(--fail)"/><text x="605" y="102" text-anchor="middle" font-size="10.5" fill="var(--surface)">v2′: + timeout</text><text x="605" y="114" text-anchor="middle" font-size="9.5" fill="var(--surface)">rate_limit silently gone</text>
+    <circle cx="150" cy="40" r="5" fill="var(--accent)"/><text x="150" y="26" text-anchor="middle" font-size="10" fill="var(--ink-3)">t1 read v1</text>
+    <path d="M150 86 L150 46" stroke="var(--ink-3)" fill="none" marker-end="url(#lu)"/>
+    <circle cx="250" cy="168" r="5" fill="var(--violet)"/><text x="250" y="192" text-anchor="middle" font-size="10" fill="var(--ink-3)">t2 read v1</text>
+    <path d="M250 120 L250 162" stroke="var(--ink-3)" fill="none" marker-end="url(#lu)"/>
+    <circle cx="360" cy="40" r="5" fill="var(--accent)"/><text x="360" y="26" text-anchor="middle" font-size="10" fill="var(--ink-3)">t3 write</text>
+    <path d="M360 46 L360 86" stroke="var(--accent)" stroke-width="1.6" fill="none" marker-end="url(#lu)"/>
+    <circle cx="510" cy="168" r="5" fill="var(--violet)"/><text x="510" y="192" text-anchor="middle" font-size="10" fill="var(--ink-3)">t4 write (based on v1)</text>
+    <path d="M510 162 L510 120" stroke="var(--violet)" stroke-width="1.6" fill="none" marker-end="url(#lu)"/>
+  </svg>
+  <figcaption><b>Figure 2.</b> The lost update. Both writes "succeeded." The test A wrote for rate limiting may still be in the repository, now failing, and B is the agent that sees the failure. B has no idea what rate limiting was or why it was there.</figcaption>
+  </figure>
+  <p>Databases solved this decades ago with transactions. Version control solved it with branches and merges. The agent-specific twist is the <em>second</em> half of the failure: when a conflict appears, <strong>the agent that discovers it usually lacks the context to resolve it</strong>, because the other agent's reasoning lives in a different context window. B sees a failing test for a feature it never heard of. A plausible next move for B is to "fix" the failing test by deleting it.</p>
+  <p>Conflicts come in two kinds, and the second is worse:</p>
+  <ul>
+    <li><strong>Textual conflicts.</strong> Two changes touch the same lines; git refuses to merge automatically. These are loud.</li>
+    <li><strong>Semantic conflicts.</strong> Changes touch different lines, merge cleanly, and are still incompatible. A renames a function while B adds a new call to the old name. B adds a config key while A changes how config keys are validated. Only tests catch these, if they catch them at all.</li>
+  </ul>
+  <div class="note key"><span class="h">The principle</span><p>At any moment, every piece of shared state should have <strong>exactly one writer</strong>, or a mechanical process that serializes writers and checks the result. "The agents will coordinate" is not a mechanism. Agents follow coordination rules well when the rules are enforced by the harness and poorly when they are only stated in a prompt.</p></div>
+</section>
+
+<section id="isolation" class="measure">
+  <h2><span class="hn">03</span>Isolation patterns, weakest to strongest <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum lists four solutions in increasing order of robustness. Each closes a hole the previous one leaves open.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Pattern</th><th>How it works</th><th>What it prevents</th><th>What still breaks</th></tr></thead>
+    <tbody>
+      <tr><td><b>1. File-level locks</b></td><td>Before editing a file, an agent takes a lock on it (a lock file, a row in a table). Others wait or pick other work.</td><td>Two simultaneous writes to the same file.</td><td>Agents forget to take or release locks; an agent dies holding one; semantic conflicts across different files; contention turns parallel work serial.</td></tr>
+      <tr><td><b>2. Ownership partitioning</b></td><td>Each agent or task owns a set of paths (<code>api/</code>, <code>storage/</code>); writes outside the set are refused by the policy engine (Chapter 1.7).</td><td>Overlapping writes, without a runtime lock protocol.</td><td>Work that genuinely spans partitions; shared files (<code>package.json</code>, lockfiles, a registry module); semantic conflicts at interfaces.</td></tr>
+      <tr><td><b>3. Designated integrator</b></td><td>Agents produce patches; one integrator agent applies them to the shared tree and resolves conflicts.</td><td>Uncoordinated writes to the shared tree; conflicts are handled by one agent that sees all patches.</td><td>The integrator becomes a bottleneck, and its context fills with everyone's changes; agents still edit one checkout while they work.</td></tr>
+      <tr><td><b>4. Worktree per agent + explicit merge</b></td><td>Each agent works in its own checkout on its own branch; changes reach the main line only through a merge step that runs the tests.</td><td>Agents seeing each other's half-finished edits; any write to main that doesn't pass the gate.</td><td>Merge conflicts still happen, but at a defined point with tests attached; long-lived branches drift from main.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Git worktrees in two minutes</h3>
+  <p>A <strong>worktree</strong> is an extra working directory attached to the same repository. All worktrees share one object store and one set of branches, so creating one is cheap: no clone, no copy of history. Each has its own checked-out files, its own index, and its own <code>HEAD</code>. Git refuses to check out the same branch in two worktrees at once, which is exactly the single-writer rule applied to branches.</p>
+<pre class="solo"><code><span class="t-c"># one worktree per agent, outside the main checkout, each on its own branch</span>
+git worktree add -b team/a1 ../repo.wt/a1 main
+git worktree add -b team/a2 ../repo.wt/a2 main
+git worktree list                        <span class="t-c"># main checkout + two linked worktrees</span>
+git -C ../repo.wt/a1 commit -am "T03: wal" <span class="t-c"># commits land in the shared object store at once</span>
+git merge --no-ff team/a1                <span class="t-c"># visible from the main checkout without any fetch</span>
+git worktree remove ../repo.wt/a1</code></pre>
+  <p>Worktrees isolate <em>files</em>, not <em>processes</em>. Two agents in separate worktrees still share the machine, the network, any database the tests talk to, and port numbers. If both run a dev server on port 3000, one fails. If both run integration tests against one local Postgres, their test data collides. Full isolation per agent is the container or microVM layer from Chapter 1.6, which is why Anthropic's C compiler experiment gave every agent its own Docker container (deep dive below).</p>
+  <div class="note errata"><span class="h">What the published deployments actually did</span>
+    <p>The curriculum states that "worktree-per-agent plus an integrator is the only pattern that scales past three agents." The two largest published agent-team deployments support the first half and contradict the second:</p>
+    <ul>
+      <li><strong>Anthropic's C compiler</strong> (16 parallel agents): each agent had its own container and its own clone of a shared bare repository, so isolation per agent was in place. There was <strong>no integrator</strong>. Agents pulled, merged, resolved conflicts themselves, and pushed.</li>
+      <li><strong>Cursor's scaling experiments</strong> (hundreds of agents): Cursor <strong>tried an integrator role and removed it</strong> because it "created more bottlenecks than it solved." Workers handled their own conflicts and pushed to the same branch.</li>
+    </ul>
+    <p>The better-supported claim is this: <strong>per-agent isolation is necessary, and so is a mechanical gate on the main line</strong>, meaning tests that must pass before main moves. Whether a human-like integrator <em>agent</em> helps depends on how often merges need judgment. This chapter's lab uses worktrees plus a <em>mechanical</em> merge queue, with an LLM called only when a merge conflicts.</p>
+  </div>
+  <h3>The merge queue: the not-rocket-science rule</h3>
+  <p>Software teams faced this long before agents. Graydon Hoare, describing the bors bot used for Rust, called it the "not rocket science rule": keep a repository whose main branch always passes all the tests, by letting a bot (not people) merge changes one at a time, testing each merged result before it lands. GitHub's merge queue and similar tools implement the same idea. For agent teams it is a near-perfect fit. A queue serializes writers without slowing their work, because agents keep working in their worktrees while the queue drains. The test gate catches semantic conflicts that a clean textual merge hides. And main is always green, so every agent's next task starts from a working base.</p>
+</section>
+
+<section id="substrate" class="measure">
+  <h2><span class="hn">04</span>The coordination substrate <span class="lvl l2">Working knowledge</span></h2>
+  <p>A team needs a place to agree on who is doing what. The curriculum names three requirements: a shared task file with <strong>atomic claim semantics</strong>, <strong>status transitions</strong>, and an <strong>anti-starvation rule</strong>. This section adds a fourth, from distributed systems: <strong>leases with fencing</strong>. Without leases, a dead agent holds its task forever.</p>
+  <h3>Atomic claims</h3>
+  <p>"Check whether task 7 is free, then mark it mine" is two steps. Between them, another agent can do the same check, and both believe they own task 7. This is the check-then-act race, the same bug class as the TOCTOU race in Chapter 1.6. A claim must be <em>one indivisible operation</em> that succeeds for exactly one claimant. Mechanisms that provide this:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Mechanism</th><th>Atomic step</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Exclusive file create</td><td><code>open(path, O_CREAT|O_EXCL)</code> fails if the file exists</td><td>Simple and local. Stale lock files are the problem: who deletes them after a crash?</td></tr>
+      <tr><td>Atomic rename</td><td><code>rename(tmp, final)</code> within one filesystem</td><td>Good for publishing a complete status file; not a claim by itself.</td></tr>
+      <tr><td>SQLite transaction</td><td><code>BEGIN IMMEDIATE</code> takes the write lock <em>before</em> reading</td><td>Read, choose, and update in one transaction. The lab uses this.</td></tr>
+      <tr><td>Git push</td><td>A push is rejected if the remote moved since your last fetch</td><td>Effectively compare-and-swap on a branch. Carlini's agents claimed tasks by pushing a lock file to <code>current_tasks/</code>.</td></tr>
+      <tr><td>Claude Code task list</td><td>File locking on the task store</td><td>Documented as preventing races "when multiple teammates try to claim the same task simultaneously."</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Status transitions and leases</h3>
+  <figure>
+  <svg viewBox="0 0 720 230" role="img" aria-label="Task state machine. A task starts blocked if it has unfinished dependencies, and becomes pending, or ready, when they are all done. A worker claim moves it from pending to claimed, which records an owner, a lease expiry, and a fencing token. From claimed, a merged result moves it to done. A failure or an expired lease returns it to pending if attempts remain, or moves it to failed on the final attempt. A pending task whose dependency failed is swept to failed.">
+    <defs><marker id="sm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <rect x="20" y="90" width="100" height="44" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="70" y="110" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-2)">blocked</text><text x="70" y="125" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">deps unfinished</text>
+    <rect x="175" y="90" width="110" height="44" rx="8" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="2"/><text x="230" y="110" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent)">pending</text><text x="230" y="125" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">ready_since = t</text>
+    <rect x="360" y="90" width="130" height="44" rx="8" fill="var(--surface-2)" stroke="var(--teal)" stroke-width="2"/><text x="425" y="108" text-anchor="middle" font-size="12" font-weight="700" fill="var(--teal)">claimed</text><text x="425" y="124" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">owner · lease · token</text>
+    <rect x="590" y="40" width="110" height="44" rx="8" fill="var(--pass)"/><text x="645" y="67" text-anchor="middle" font-size="12" font-weight="700" fill="var(--surface)">done</text>
+    <rect x="590" y="150" width="110" height="44" rx="8" fill="var(--fail)"/><text x="645" y="177" text-anchor="middle" font-size="12" font-weight="700" fill="var(--surface)">failed</text>
+    <path d="M122 112 L171 112" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-end="url(#sm)"/><text x="146" y="104" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">deps done</text>
+    <path d="M287 106 L356 106" stroke="var(--ink-3)" stroke-width="1.4" fill="none" marker-end="url(#sm)"/><text x="322" y="98" text-anchor="middle" font-size="9.5" fill="var(--ink-3)">claim</text>
+    <path d="M356 122 L289 122" stroke="var(--warn)" stroke-width="1.4" fill="none" marker-end="url(#sm)"/><text x="322" y="146" text-anchor="middle" font-size="9.5" fill="var(--warn)">fail / lease expired</text><text x="322" y="158" text-anchor="middle" font-size="9.5" fill="var(--warn)">(attempts left)</text>
+    <path d="M492 100 L586 66" stroke="var(--pass)" stroke-width="1.6" fill="none" marker-end="url(#sm)"/><text x="530" y="72" text-anchor="middle" font-size="9.5" fill="var(--pass)">merged, token valid</text>
+    <path d="M492 126 L586 166" stroke="var(--fail)" stroke-width="1.4" fill="none" marker-end="url(#sm)"/><text x="548" y="132" text-anchor="middle" font-size="9.5" fill="var(--fail)">final attempt</text>
+    <path d="M230 136 C 240 215, 520 215, 586 180" stroke="var(--fail)" stroke-width="1.2" stroke-dasharray="4 3" fill="none" marker-end="url(#sm)"/><text x="400" y="212" text-anchor="middle" font-size="9.5" fill="var(--fail)">a dependency failed (sweep)</text>
+  </svg>
+  <figcaption><b>Figure 3.</b> The task lifecycle used in the lab. A failed attempt returns to <em>pending</em> but keeps its original <code>ready_since</code>, so it doesn't go to the back of the line. Every edge is one database transaction.</figcaption>
+  </figure>
+  <p>A <strong>lease</strong> is a claim with an expiry time. The owner renews it with heartbeats while it works. If the agent crashes, hangs, or loses its connection, the heartbeats stop, the lease runs out, and the task becomes claimable again. This is the fix for Cursor's first failure mode, where agents "could fail while holding locks." Leases are an old idea from distributed file systems (Gray and Cheriton, 1989).</p>
+  <p>Leases bring a subtle problem of their own. Suppose agent A stalls for 15 minutes on a slow test run. Its lease expires, B claims the task and starts again, and then A wakes up and submits its result. Now two results exist for one task, and A's is based on stale assumptions. The standard fix is a <strong>fencing token</strong>, a fresh random token issued with every claim. Completing a task requires presenting the current token. A's token no longer matches, so its completion is refused. Martin Kleppmann's analysis of distributed locking makes the general point: a lock without fencing is only advice, because the holder cannot know that it has stopped being the holder.</p>
+  <h3>Anti-starvation</h3>
+  <p><strong>Starvation</strong> means a task that is ready never gets done. In agent teams it happens for three reasons:</p>
+  <ol>
+    <li><strong>Agents choose easy work.</strong> If agents can browse the board and pick, they pick small, safe tasks. Cursor observed exactly this under optimistic coordination: agents "became risk-averse," avoided hard tasks, and made small, safe changes, so nobody owned the hard problems.</li>
+    <li><strong>Ownership collisions.</strong> A task that touches a busy directory keeps getting skipped while younger tasks in other directories get claimed.</li>
+    <li><strong>Retry penalties.</strong> A task that failed once goes to the back of the queue, fails again later, and drifts forever.</li>
+  </ol>
+  <p>The rules that prevent it are short. <strong>The board assigns tasks; agents don't choose.</strong> Assign the oldest ready task first, measured by when it became ready, not when it was last attempted. <strong>Age reserves paths.</strong> When a ready task has waited longer than a threshold and is blocked by an ownership conflict, younger tasks that overlap its paths may not be claimed until it runs. This is the writer-preference rule from reader-writer locks. <strong>Retries keep their place</strong>, and a retry cap turns repeated failure into a visible <code>failed</code> state instead of an infinite loop.</p>
+  <h3>Messages cost twice</h3>
+  <p>A message from one teammate to another is written once and read once. Both acts consume context: the sender spends output tokens and keeps the message in its history, and the receiver gets new input that stays in its window. A broadcast to <em>N−1</em> teammates costs <em>N−1</em> reads. Claude Code's documentation states that reaching everyone means "one message per recipient." With <em>N</em> agents there are <em>N(N−1)/2</em> possible conversations, the same count Fred Brooks used to explain why adding people to a late project makes it later.</p>
+  <p>The cheaper alternative is to coordinate through the shared artifact: write status into the board, write findings into a file, write the interface into a contract. Biologists call this <strong>stigmergy</strong>, coordination through traces left in the environment, as termites do with mud. Carlini's compiler agents did almost all of their coordinating this way, through git commits, lock files, and a progress document, with no chat at all.</p>
+</section>
+
+<section id="locks-to-hierarchy" class="measure">
+  <h2><span class="hn">05</span>Locks, optimism, hierarchy: one team's progression <span class="lvl l3">Production depth</span></h2>
+  <p>Cursor's January 2026 write-up is the clearest published record of trying coordination designs in order and watching each fail. Their three stages map onto classic concurrency control, with one twist that only shows up when the workers are language models.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Stage</th><th>Design</th><th>What happened</th><th>Lesson</th></tr></thead>
+    <tbody>
+      <tr><td><b>1. Pessimistic</b></td><td>Equal agents; shared status file; a lock per task claim</td><td>Agents held locks too long or never released them. <strong>Twenty agents ran at the throughput of two or three.</strong> Agents failed holding locks, re-acquired locks they held, or edited the file without locking.</td><td>A lock protocol that depends on the agent's diligence fails. Leases and harness-enforced claims don't.</td></tr>
+      <tr><td><b>2. Optimistic</b></td><td>Free reads; writes fail if state changed since your read</td><td>Simpler and more robust mechanically. But with no hierarchy, agents became risk-averse, avoided difficult tasks, and churned on small, safe edits.</td><td>Correct concurrency control doesn't create <em>ownership</em>. Somebody must be responsible for the hard parts.</td></tr>
+      <tr><td><b>3. Hierarchical</b></td><td><strong>Planners</strong> (and sub-planners) explore and create tasks; <strong>workers</strong> grind one task each and push; a <strong>judge</strong> decides at the end of each cycle whether to continue, and the next cycle starts fresh</td><td>Hundreds of workers pushed to one branch "with minimal conflicts" on a browser project that ran close to a week.</td><td>Separate the role that decides what to do from the role that does it. Fresh cycles counter drift.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The twist is stage 2. In human or database concurrency, optimistic control fails by <em>retrying</em> too much. Here it failed through a <em>behavioral</em> response: agents learned, within their contexts, that small edits succeed and large ones collide, and shifted toward small edits. The harness's coordination rule changed what the agents chose to attempt. This is the multi-agent version of a theme that runs through Part I: the harness shapes the policy the model ends up following.</p>
+  <div class="note warn"><span class="h">"Less structure, not more", read carefully</span><p>Cursor also concluded that the integrator was unnecessary and that "the prompts matter more" than harness or model. Both claims come from one team, on its own projects, with self-reported results, and the post itself calls the system "nowhere near optimal." Treat them as strong evidence about what <em>can</em> work at scale, not as proof that integrators never help. A codebase with weak tests gets little protection from "workers handle their own conflicts," because nothing catches the semantic ones.</p></div>
+</section>
+
+<section id="when" class="measure">
+  <h2><span class="hn">06</span>When teams pay off, in numbers <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum's guidance is that teams win when work splits into "genuinely independent long-running streams that each need their own full context and their own tools," such as three services built against a fixed interface contract, and that when streams need each other's intermediate state, one agent is better. Three quantitative tools make this sharper.</p>
+  <h3>Tool 1: work and span</h3>
+  <p>Draw the tasks as a dependency graph. The <strong>work</strong> <em>W</em> is the total effort, the sum over all tasks. The <strong>span</strong> <em>S</em> is the length of the longest dependency chain, the critical path. No number of agents can finish faster than <em>S</em>, and with <em>p</em> agents and a greedy scheduler the finish time obeys Brent's bound:</p>
+  <p style="text-align:center"><strong>max(W/p, S) ≤ T<sub>p</sub> ≤ W/p + S</strong></p>
+  <p>The lab's twelve-task plan has <em>W</em> = 12 task-units and a longest chain of 4 (T01 → T05 → T09 → T10). With <em>p</em> = 3 the finish time lies between 4 and 8 units, so the speedup over one agent lies between <strong>1.5× and 3×</strong>, <em>before</em> any coordination cost. A plan with a span of 10 tasks out of 12 can't benefit from a team at all. Before spawning teammates, compute W/S. It is the maximum parallelism the plan allows.</p>
+  <h3>Tool 2: the Universal Scalability Law</h3>
+  <p>Coordination isn't free, and it grows with team size. Neil Gunther's Universal Scalability Law, built for computer systems, describes it well. The speedup with <em>N</em> workers is</p>
+  <p style="text-align:center"><strong>C(N) = N / (1 + α(N−1) + βN(N−1))</strong></p>
+  <p>Here <strong>α</strong> is <em>contention</em>, the fraction of work that must happen one at a time: planning, the merge queue, the single giant task. <strong>β</strong> is <em>coherency</em>, the cost of keeping agents' views consistent: messages, conflicts, rework. It grows with the number of pairs. With β = 0 this is Amdahl's law. With β &gt; 0 the curve <em>peaks and then falls</em>, at <strong>N* = √((1−α)/β)</strong>.</p>
+  <figure>
+  <svg viewBox="0 0 720 280" role="img" aria-label="Line chart of speedup against number of agents from 1 to 16. A dashed line shows ideal linear speedup. An Amdahl curve with 5 percent serial work and no coordination cost rises to about 9 at 16 agents. A well-partitioned team curve with 5 percent serial work and small pairwise cost rises to about 5.5 near 14 agents and flattens. A coupled-work curve with 20 percent serial work and larger pairwise cost peaks around 2.3 at 6 agents and then declines to about 1.8 at 16 agents.">
+    <line x1="60" y1="230" x2="690" y2="230" stroke="var(--rule-2)"/>
+    <line x1="60" y1="30" x2="60" y2="230" stroke="var(--rule-2)"/>
+    <g font-size="10" fill="var(--ink-3)" text-anchor="end">
+      <text x="52" y="234">0</text><text x="52" y="194">2</text><text x="52" y="154">4</text><text x="52" y="114">6</text><text x="52" y="74">8</text><text x="52" y="34">10</text>
+    </g>
+    <g stroke="var(--rule)" stroke-dasharray="2 4"><line x1="60" y1="190" x2="690" y2="190"/><line x1="60" y1="150" x2="690" y2="150"/><line x1="60" y1="110" x2="690" y2="110"/><line x1="60" y1="70" x2="690" y2="70"/></g>
+    <g font-size="10" fill="var(--ink-3)" text-anchor="middle">
+      <text x="60" y="246">1</text><text x="142.7" y="246">3</text><text x="266.7" y="246">6</text><text x="349.3" y="246">8</text><text x="432" y="246">10</text><text x="514.7" y="246">12</text><text x="597.3" y="246">14</text><text x="680" y="246">16</text>
+    </g>
+    <text x="375" y="268" text-anchor="middle" font-size="11" fill="var(--ink-2)">agents (N)</text>
+    <text x="18" y="130" font-size="11" fill="var(--ink-2)" transform="rotate(-90 18 130)" text-anchor="middle">speedup</text>
+    <polyline points="60,210 432,30" fill="none" stroke="var(--ink-3)" stroke-dasharray="5 4"/>
+    <text x="440" y="34" font-size="10" fill="var(--ink-3)">linear</text>
+    <polyline points="60,210 101.3,191.9 142.7,175.5 184,160.4 266.7,134 349.3,111.5 432,92.1 514.7,75.2 597.3,60.3 680,47.1" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    <text x="684" y="42" font-size="10" fill="var(--accent)" text-anchor="end">Amdahl α=.05, β=0 → 9.1×</text>
+    <polyline points="60,210 101.3,192.3 142.7,176.9 184,163.9 266.7,144.3 349.3,131.8 432,124.7 514.7,121.4 597.3,120.6 680,121.5" fill="none" stroke="var(--teal)" stroke-width="2.2"/>
+    <circle cx="597.3" cy="120.6" r="4" fill="var(--teal)"/>
+    <text x="600" y="112" font-size="10" fill="var(--teal)" text-anchor="middle">partitioned α=.05, β=.005: peak ≈5.5× at N≈14</text>
+    <polyline points="60,210 101.3,197.7 142.7,190.5 184,186.5 266.7,183.8 349.3,184.5 432,186.5 514.7,188.9 597.3,191.3 680,193.6" fill="none" stroke="var(--fail)" stroke-width="2.2"/>
+    <circle cx="266.7" cy="183.8" r="4" fill="var(--fail)"/>
+    <text x="300" y="206" font-size="10" fill="var(--fail)">coupled α=.2, β=.02: peak ≈2.3× at N≈6, then falls</text>
+  </svg>
+  <figcaption><b>Figure 4.</b> Illustrative USL curves (parameters chosen for teaching, not fitted to agent data). The two team curves differ only in how much serial work and pairwise coordination the task forces. Past the peak, each added agent makes the whole team <em>slower</em>. Fitting α and β to your own runs at N = 1, 2, 3, 4 lets you predict where your peak is before paying for N = 8.</figcaption>
+  </figure>
+  <h3>Tool 3: the empirical evidence</h3>
+  <p>The most careful controlled study so far, Kim et al.'s "Towards a Science of Scaling Agent Systems" (deep dive below), matched token budgets across architectures and found results that line up with these models. Multi-agent coordination helped greatly on decomposable work: <strong>+80.8%</strong> for a centralized team on financial reasoning. It hurt on sequential work: <strong>−39% to −70%</strong> on a planning benchmark. Gains also shrank or turned negative once a single agent was already reasonably good. Carlini's compiler shows the same law in a single project. While the work was "make these failing tests pass," sixteen agents spread out naturally. When the work became "build the Linux kernel," one giant task with one failure at a time, every agent hit the same bug and they overwrote each other. In USL terms, α went to nearly 1. His fix was to restore parallelism, not to add coordination: use GCC as a known-good oracle so each agent could hunt bugs in a different random subset of files.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Situation</th><th>Use</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Answer a question that needs reading many files</td><td>Subagents</td><td>Read-only, compressible results (2.4)</td></tr>
+      <tr><td>Three services against a frozen API contract</td><td><b>Team</b></td><td>Independent streams, each needs full context and its own tools, low β</td></tr>
+      <tr><td>Hundreds of independent failing tests</td><td><b>Team</b></td><td>W/S is huge; each test is its own task</td></tr>
+      <tr><td>One elusive bug, several plausible causes</td><td><b>Team</b> (competing hypotheses)</td><td>Parallel investigation that resists anchoring; read-mostly</td></tr>
+      <tr><td>A refactor that renames a core type everywhere</td><td>One agent</td><td>Every change depends on the same decision; β is huge</td></tr>
+      <tr><td>A feature whose design is still being discovered</td><td>One agent, then maybe a team</td><td>Freeze the interface first; teams are for executing a settled design</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="production" class="measure">
+  <h2><span class="hn">07</span>Teams in Claude Code <span class="lvl l3">Production depth</span></h2>
+  <p>Claude Code ships agent teams as an <strong>experimental</strong> feature, off by default and enabled with <code>CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1</code>. Its design is a useful reference implementation of this chapter's ideas, including the parts it deliberately leaves to you.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Component</th><th>Implementation (docs read 2026-10-15)</th><th>Chapter concept</th></tr></thead>
+    <tbody>
+      <tr><td>Team lead</td><td>The main session; spawns teammates, creates tasks, synthesizes. Fixed for the session's lifetime.</td><td>Planner role</td></tr>
+      <tr><td>Teammates</td><td>Separate Claude Code instances with their own context windows. They load CLAUDE.md, MCP servers, and skills, plus the lead's spawn prompt, but <em>not</em> the lead's conversation history.</td><td>Workers with isolated context</td></tr>
+      <tr><td>Task list</td><td>Stored under <code>~/.claude/tasks/{team-name}/</code>; pending, in progress, completed; dependencies unblock automatically; <strong>file locking</strong> on claims.</td><td>Atomic claims, status transitions</td></tr>
+      <tr><td>Mailbox</td><td>One JSON file per agent at <code>~/.claude/teams/{team-name}/inboxes/{agent-name}.json</code>; messages delivered automatically.</td><td>Peer messaging</td></tr>
+      <tr><td>Quality gates</td><td>Hooks: <code>TeammateIdle</code>, <code>TaskCreated</code>, <code>TaskCompleted</code>; exit code 2 blocks the action and sends feedback.</td><td>Mechanical gates (Chapter 2.1)</td></tr>
+      <tr><td>File conflicts</td><td>No automatic per-teammate worktree. The guidance is to break up the work "so each teammate owns a different set of files."</td><td>Ownership partitioning (pattern 2)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Three design choices deserve attention.</p>
+  <p><strong>A <code>TaskCompleted</code> hook is the team's merge gate.</strong> A hook that runs the tests touched by a task and exits 2 on failure turns "the teammate says it's done" into "the tests say it's done." This applies Chapter 2.1's Stop-hook idea to every task in the team.</p>
+  <p><strong>Messages between agents are marked as such.</strong> When one agent messages another, Claude Code tells the recipient that the message came from another Claude session, not from the user. A teammate "can't approve a permission prompt or supply consent on your behalf," and a teammate denied an action can't ask another teammate to do it instead. This closes a privilege-escalation path that every team harness has. In policy-engine terms (Chapter 1.7), a peer's message is untrusted content with its provenance attached, never an authorization.</p>
+  <p><strong>Edit isolation comes from a separate feature.</strong> For true isolation Claude Code offers git worktrees: <code>claude --worktree &lt;name&gt;</code> starts a session in <code>.claude/worktrees/&lt;name&gt;/</code> on its own branch, and a subagent definition can declare <code>isolation: worktree</code>. While a session is isolated, Claude Code refuses edits to files in the main checkout, commands whose working directory is the main checkout, and git commands redirected into it. Its documentation is candid about the limits: the checks read paths and command text, so "a command that writes into the main checkout without running git there, such as <code>cp</code> or a shell redirect, isn't refused by them." That is Chapter 1.6's lesson again. Policy checks on command text are a guardrail, and only an OS-level sandbox is a wall. It is also why the lab checks the <em>actual diff</em> after each task.</p>
+  <p>The documented best practices match this chapter's numbers: start with <strong>3–5 teammates</strong>, aim for <strong>5–6 tasks per teammate</strong>, size each task to a clear deliverable such as a function or a test file, and expect token cost to grow linearly with team size. The documented limitations show where the hard problems are: in-process teammates are not restored on resume, task status can lag (a teammate forgets to mark work complete and blocks dependents, a starvation source), teams can't be nested, and teammates are not spawned in non-interactive (<code>-p</code>) or Agent SDK sessions.</p>
+</section>
+
+<section id="failures" class="measure">
+  <h2><span class="hn">08</span>How teams fail: the MAST taxonomy <span class="lvl l4">Research frontier</span></h2>
+  <p>To improve multi-agent systems you need a vocabulary for their failures. Cemri et al. built one by annotating 1,642 execution traces from seven open multi-agent frameworks (MetaGPT, ChatDev, HyperAgent, AppWorld, AG2, Magentic-One, OpenManus). The result is <strong>MAST</strong>, the Multi-Agent System Failure Taxonomy: 14 failure modes in 3 categories, with human inter-annotator agreement of κ = 0.88. Terminal-Bench and others now use it to label agent failures.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Category (share of failures)</th><th>Failure modes (prevalence)</th><th>Harness countermeasure</th></tr></thead>
+    <tbody>
+      <tr><td><b>FC1 System design</b> (~44%)</td><td>Disobey task spec (11.8%) · disobey role spec (1.5%) · <strong>step repetition (15.7%)</strong> · loss of conversation history (2.8%) · <strong>unaware of termination conditions (12.4%)</strong></td><td>Explicit task specs with acceptance tests; no-progress detection (1.1); stop conditions owned by the harness, not the agents</td></tr>
+      <tr><td><b>FC2 Inter-agent misalignment</b> (~32%)</td><td>Conversation reset (2.2%) · fail to ask for clarification (6.8%) · task derailment (7.4%) · information withholding (0.85%) · ignored other agent's input (1.9%) · <strong>reasoning–action mismatch (13.2%)</strong></td><td>Shared artifacts over chat; structured handoffs; trace-level checks that actions match stated plans</td></tr>
+      <tr><td><b>FC3 Task verification</b> (~24%)</td><td>Premature termination (6.2%) · no or incomplete verification (8.2%) · incorrect verification (9.1%)</td><td>Mechanical gates (tests, merge queue, <code>TaskCompleted</code> hooks); verifiers that check objectives, not just compilation</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">Category shares are the sums of the per-mode prevalences reported in the paper.</p>
+  <p>Two findings matter most for harness engineers. First, the most common failures are <em>system-design</em> failures, the harness's fault rather than the model's. Step repetition and not knowing when to stop are loop-control bugs (Chapter 1.1) that appear in multi-agent form. Second, <strong>having a verifier is not the same as verifying</strong>. Systems with an explicit verifier role failed less, but the authors found many verifiers performed only superficial checks, such as whether code compiles, even when prompted to verify thoroughly. In a ChatDev case study, adding a high-level objective check improved task success by 15.6%. The lesson for teams: the merge gate must check what the task was <em>for</em> (its witness test), not just that the build is green.</p>
+  <p>Kim et al. measured a related effect, <strong>error amplification</strong>. With independent parallel agents whose outputs are combined without cross-checking, errors propagated about <strong>17.2×</strong> more than in a single-agent baseline. With a centralized orchestrator that verified sub-results, the factor was <strong>4.4×</strong>. Peer teams without a verification choke point let one agent's wrong belief spread to the others. The merge queue is that choke point.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Semantic merge.</strong> Textual merges are solved. Merges that preserve both changes' <em>intent</em> are not. An LLM integrator can read both tasks' specs and diffs, but it is exactly the bottleneck Cursor removed. Can a resolver be called only for real conflicts and given just the two tasks' specs, and stay cheap?</li>
+    <li><strong>Fitting team scaling laws.</strong> The USL parameters α and β are measurable per project. No published work yet fits them across agent-team runs on coding tasks under equal budgets. Doing so would turn "how many teammates?" from folklore into a calculation (Chapter 4.7 develops the methods).</li>
+    <li><strong>Planner wake-up and drift.</strong> Cursor lists open problems: planners should wake when their tasks finish, agents sometimes run far too long, and periodic fresh starts are still needed against "drift and tunnel vision." These are long-horizon state problems, and Part III takes them up.</li>
+    <li><strong>Model choice per role.</strong> Cursor reports that model rankings differed by role: one model was a better planner even though another was trained specifically for coding, so they assign each role its best model. Role-specific routing (Chapter 1.2) is likely to matter more in teams than in single agents.</li>
+    <li><strong>Verification as the scaling limit.</strong> Carlini's most important lesson is that the tests had to be "nearly perfect," because agents optimize whatever the tests check. A team multiplies throughput, and so it also multiplies the damage done by test holes. Chapter 3.6 treats eval quality as the constraint on how far autonomy can scale.</li>
+    <li><strong>Unverified software at scale.</strong> Carlini ends uneasy: autonomous agents can produce large systems that no human has read, and passing tests "rarely" means the job is done. Teams make that easier. Review discipline (Chapter 3.7) has to scale with throughput.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum lists no readings for this chapter. The four below are the most informative published primary sources on agent teams as of this writing: two field reports from very large deployments, one controlled scaling study, and one failure taxonomy.</p>
+
+  <article class="paper" id="p-carlini">
+    <div class="ph">
+      <div class="kind">Engineering report · Anthropic <span class="verified">verified</span></div>
+      <h3>Building a C compiler with a team of parallel Claudes</h3>
+      <div class="by">Nicholas Carlini · February 5, 2026 · <a href="https://www.anthropic.com/engineering/building-c-compiler">anthropic.com/engineering/building-c-compiler</a> · code: <a href="https://github.com/anthropics/claudes-c-compiler">anthropics/claudes-c-compiler</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> sixteen Claude agents, coordinating only through git and lock files with no orchestrator, wrote a roughly 100,000-line Rust C compiler that builds a bootable Linux 6.9 on three architectures, in about two weeks and 2,000 sessions for just under $20,000, and the lessons are almost all about harness design rather than prompting.</div>
+      <h4>The harness</h4>
+      <p>The loop is the simplest possible: a shell <code>while true</code> that relaunches <code>claude --dangerously-skip-permissions</code> with a prompt file whenever a session ends. The author's advice is to run it in a container, and each agent did run in its own Docker container. A bare git repository was mounted at <code>/upstream</code>; each agent cloned it into its own <code>/workspace</code>, worked, then pulled, merged, and pushed. To claim a task, an agent wrote a text file into <code>current_tasks/</code> (for example <code>parse_if_statement.txt</code>) and pushed it. If two agents claimed the same task, git's push rejection forced the second to choose another. Merge conflicts were "frequent," and Claude resolved them. There was no orchestrator, no inter-agent messaging, and no high-level goal management; the author calls it a "very early research prototype."</p>
+      <h4>Lessons, in harness terms</h4>
+      <ol>
+        <li><strong>Write extremely high-quality tests.</strong> Agents solve whatever problem the verifier defines, so the verifier must be nearly perfect. A CI pipeline was added near the end so new commits could not break existing ones, a merge gate added after the fact.</li>
+        <li><strong>Design for an agent that starts with no context.</strong> To avoid context pollution, the test harness printed only a few lines and logged details to files, marked with <code>ERROR</code> for grep. To address time blindness, a <code>--fast</code> option ran a 1% or 10% random sample of tests, deterministic per agent but different across machines, so the team as a whole still covered everything (an ACI choice, Chapter 1.5).</li>
+        <li><strong>Make parallelism easy.</strong> Many independent failing tests parallelize naturally. Once the suite reached 99%, agents moved to compiling different real projects (SQLite, Redis, libjpeg, Lua, and others).</li>
+        <li><strong>Watch for one giant task.</strong> Compiling the kernel was a single interdependent job, so all agents hit the same bug and overwrote each other's fixes. The fix was a <strong>known-good oracle</strong>: compile most files with GCC and a random subset with the new compiler, so different agents could find different bugs. Delta debugging then found pairs of files that failed together.</li>
+        <li><strong>Specialize some agents.</strong> Some were assigned to deduplicating code, compiler performance, generated-code efficiency, design critique from a Rust developer's perspective, and documentation.</li>
+      </ol>
+      <h4>Results and limits</h4>
+      <p>About 2 billion input and 140 million output tokens. The compiler is a clean-room implementation using only the Rust standard library. It builds a bootable Linux 6.9 on x86, ARM, and RISC-V, compiles QEMU, FFmpeg, SQLite, Postgres, and Redis, passes 99% of most compiler test suites including the GCC torture tests, and runs Doom. Limits the author states: no 16-bit x86 code generator for real-mode boot (it calls GCC for that phase), no mature assembler or linker, output less efficient than GCC with optimizations off, and code quality below expert level, with new features often breaking existing ones.</p>
+      <h4>Where to be skeptical</h4>
+      <p>This is a single run on an unusually well-specified problem. C has a standard, decades of test suites, and a perfect oracle in GCC. Most software has none of the three. The $20,000 bought a project with near-ideal verification. Take its coordination lessons (stigmergy works, oracles restore parallelism) more seriously than its productivity figures.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-cursor">
+    <div class="ph">
+      <div class="kind">Engineering report · Cursor <span class="verified">verified · self-reported numbers</span></div>
+      <h3>Scaling long-running autonomous coding</h3>
+      <div class="by">Wilson Lin · January 14, 2026 · <a href="https://cursor.com/blog/scaling-agents">cursor.com/blog/scaling-agents</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> flat teams with locks collapsed to the throughput of two or three agents, optimistic coordination made agents timid, and a planner/worker/judge hierarchy let hundreds of agents work on one codebase for weeks; an integrator role was tried and removed.</div>
+      <p>The three-stage progression is described in section 05. The results are large: a web browser built from scratch over close to a week, with over a million lines across about 1,000 files; a migration of Cursor's own codebase from Solid to React over three weeks (+266K/−193K lines, passing CI but "still needs careful review"); a video renderer made 25× faster and merged; and ongoing projects (a Java language server with 550K lines, a Windows 7 emulator with 1.2M, an Excel clone with 1.6M).</p>
+      <h4>Lessons the post draws</h4>
+      <ul>
+        <li><strong>Hierarchy, but thin.</strong> Planners don't code and workers don't plan. A lone agent would have to hold both the whole goal and the current task in mind, so splitting the roles is context management.</li>
+        <li><strong>Remove the integrator.</strong> Its quality-control role created more bottlenecks than it solved.</li>
+        <li><strong>Balance structure.</strong> Too little produces conflicts, duplicated work, and drift. Too much produces fragility. Models borrowed from distributed systems and organizational design don't all fit agents.</li>
+        <li><strong>Model per role.</strong> GPT-5.2 was much better at extended autonomous work than the alternatives they tried; Opus 4.5 "tended to stop earlier and take shortcuts." These are point-in-time observations about specific model versions.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>No baseline, no budget accounting beyond "trillions of tokens" deployed overall, and quality assessed by the authors. Line counts measure output, not value. What makes the post valuable is its documented failures, which are specific and match concurrency theory, more than its successes.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-scaling">
+    <div class="ph">
+      <div class="kind">Controlled study · Google Research, Google DeepMind, MIT <span class="verified">verified on arXiv (v3)</span></div>
+      <h3>Towards a Science of Scaling Agent Systems</h3>
+      <div class="by">Yubin Kim, Ken Gu, Chanwoo Park, Chunjong Park, Samuel Schmidgall, et al. · arXiv:2512.08296 · v1 Dec 2025, v3 Apr 2026 · <a href="https://arxiv.org/abs/2512.08296">arxiv.org/abs/2512.08296</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> under matched token budgets, multi-agent architectures range from +80.8% to −70% relative to a single agent depending on the task's structure, and a small set of measurable task and capability features predicts the best architecture for 87% of held-out configurations.</div>
+      <h4>Design</h4>
+      <p>Five architectures: a <strong>single agent</strong>; <strong>independent</strong> agents whose outputs are concatenated with no cross-checking; <strong>centralized</strong>, where an orchestrator coordinates rounds and acts as a verification bottleneck; <strong>decentralized</strong>, where peers debate toward consensus; and <strong>hybrid</strong>, an orchestrator plus limited peer exchange. These ran across six benchmarks (Finance-Agent, BrowseComp-Plus, PlanCraft, WorkBench, SWE-bench Verified, Terminal-Bench) and three model families (OpenAI, Google, Anthropic), 260 configurations in v3. Budgets were matched on total reasoning tokens, a mean of about 4,800 per trial: multi-agent systems split the budget across agents, and the single agent got more reasoning rounds.</p>
+      <h4>Findings</h4>
+      <ul>
+        <li><strong>Task structure decides.</strong> Centralized coordination gained +80.8% on decomposable financial reasoning; every multi-agent variant lost on sequential planning (PlanCraft: −39.1% hybrid to −70.0% independent).</li>
+        <li><strong>Capability saturation.</strong> Where a single agent already exceeded about 45% accuracy, adding agents gave negative returns.</li>
+        <li><strong>Tool-heavy tasks pay more overhead</strong> under a fixed budget.</li>
+        <li><strong>Error amplification</strong>: 17.2× for independent agents versus 4.4× with centralized verification.</li>
+        <li>A predictive model (cross-validated R² = 0.373 in v3, higher with a task-grounded capability measure) picks the best architecture for 87% of held-out configurations.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>The budget is tiny compared with real agent-team runs: thousands of tokens per trial, not the billions in Carlini's experiment. These "teams" are short reasoning collaborations, not week-long coding crews with worktrees. Numbers changed across versions (v1 reported R² = 0.513 on four benchmarks), so cite the version you read. The direction of the findings (structure decides, verification contains errors, strong single agents leave little headroom) is more robust than any single percentage.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-mast">
+    <div class="ph">
+      <div class="kind">Failure taxonomy · UC Berkeley et al. <span class="verified">verified on arXiv (v3)</span></div>
+      <h3>Why Do Multi-Agent LLM Systems Fail?</h3>
+      <div class="by">Mert Cemri, Melissa Z. Pan, Shuyi Yang, Lakshya A. Agrawal, Bhavya Chopra, Rishabh Tiwari, Kurt Keutzer, Aditya Parameswaran, Dan Klein, Kannan Ramchandran, Matei Zaharia, Joseph E. Gonzalez, Ion Stoica · arXiv:2503.13657 · v1 Mar 2025, v3 Oct 2025 · <a href="https://arxiv.org/abs/2503.13657">arxiv.org/abs/2503.13657</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> multi-agent systems often barely beat single agents, and a grounded taxonomy of 14 failure modes across 1,642 annotated traces shows that most failures come from system design and inter-agent misalignment, not from the underlying model's knowledge.</div>
+      <h4>Method</h4>
+      <p>The authors developed the taxonomy with grounded theory on 150 traces, validated it with multiple expert annotators (κ = 0.88), then scaled up with an LLM-as-judge pipeline. With few-shot examples, an o1-based judge matched humans with 94% accuracy (κ = 0.77) and held up on unseen systems (κ = 0.79). The full table of modes is in section 08.</p>
+      <h4>Interventions</h4>
+      <p>Two simple fixes in ChatDev: improved role specifications (+9.4% task success) and a high-level verification step (+15.6% on their ProgramDev benchmark). The authors are explicit that these are partial. Many failures need structural changes, not better prompts, and they call a verifier "not a silver bullet."</p>
+      <h4>Using it</h4>
+      <p>MAST gives your traces (Chapter 1.8) a label set. When the lab's team fails, label the failure: a stale-lease completion is a system-design failure, a teammate that deletes another's test is ignored input or incorrect verification, and a team that declares victory with tasks pending is premature termination. Counting labels across runs tells you which harness mechanism to strengthen next. That is the first step of the weakness mining in Part IV (Chapter 4.3).</p>
+      <h4>Where to be skeptical</h4>
+      <p>The frameworks studied are 2024–2025 research systems with conversational coordination, mostly not long-running coding teams with shared repositories. The percentages describe that population. The category structure transfers better than the numbers.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 2.5 — <code>ext/team.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build a shared task list with atomic claims, a git worktree per agent, an integrator that merges and resolves, and a deadlock/starvation detector. Then run 3 agents on a 12-task decomposition and measure wall-clock speedup, total token cost, and merge-conflict rate against one agent. The design follows this chapter: <strong>leases with fencing tokens</strong> for claims, <strong>the board assigns oldest-ready-first</strong> for anti-starvation, <strong>ownership checked twice</strong> (by policy while the agent works, by the actual diff afterwards), and a <strong>mechanical merge queue</strong> as the integrator, with an optional LLM resolver for textual conflicts.</p>
+
+  <h3>Step 1 — the plan</h3>
+  <p>A small key-value service in three modules, with the interface frozen in <code>contracts/</code> before any agent starts, and every task's acceptance test written in advance. Carlini's first lesson applies: the tests are the spec. <code>contracts/</code> and <code>tests/</code> belong to no task, so any write there is out of bounds.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Task</th><th>Owns</th><th>Needs</th><th>Witness test</th></tr></thead>
+    <tbody>
+      <tr><td>T01 in-memory store</td><td><code>kv/storage/memory.py</code></td><td>—</td><td><code>tests/test_t01.py</code></td></tr>
+      <tr><td>T02 write-ahead log</td><td><code>kv/storage/wal.py</code></td><td>T01</td><td><code>tests/test_t02.py</code></td></tr>
+      <tr><td>T03 log compaction</td><td><code>kv/storage/compact.py</code></td><td>T02</td><td><code>tests/test_t03.py</code></td></tr>
+      <tr><td>T04 TTL expiry</td><td><code>kv/storage/ttl.py</code></td><td>T01</td><td><code>tests/test_t04.py</code></td></tr>
+      <tr><td>T05 HTTP handlers</td><td><code>kv/api/handlers.py</code></td><td>T01</td><td><code>tests/test_t05.py</code></td></tr>
+      <tr><td>T06 batch endpoint</td><td><code>kv/api/batch.py</code></td><td>T05</td><td><code>tests/test_t06.py</code></td></tr>
+      <tr><td>T07 auth middleware</td><td><code>kv/api/auth.py</code></td><td>—</td><td><code>tests/test_t07.py</code></td></tr>
+      <tr><td>T08 metrics endpoint</td><td><code>kv/api/metrics.py</code></td><td>—</td><td><code>tests/test_t08.py</code></td></tr>
+      <tr><td>T09 CLI get/put/del</td><td><code>kv/cli/commands.py</code></td><td>T05</td><td><code>tests/test_t09.py</code></td></tr>
+      <tr><td>T10 import/export</td><td><code>kv/cli/io.py</code></td><td>T09</td><td><code>tests/test_t10.py</code></td></tr>
+      <tr><td>T11 watch command</td><td><code>kv/cli/watch.py</code></td><td>T09</td><td><code>tests/test_t11.py</code></td></tr>
+      <tr><td>T12 shell completion</td><td><code>kv/cli/completion.py</code></td><td>T09</td><td><code>tests/test_t12.py</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>W = 12, span = 4 (T01 → T05 → T09 → T10), so W/S = 3. Three agents is the most this plan can use, and section 06's bound says to expect between 1.5× and 3×. Ownership is per file, so tasks in the same module can still run in parallel. Package <code>__init__.py</code> files are created in advance so no task needs a shared file.</p>
+
+  <h3>Step 2 — the board</h3>
+<div class="file"><span>ext/team.py</span><span>board: claims, leases, fencing, aging</span></div>
+<pre><code><span class="t-k">import</span> asyncio, json, sqlite3, subprocess, time, uuid
+<span class="t-k">from</span> collections <span class="t-k">import</span> Counter
+<span class="t-k">from</span> contextlib <span class="t-k">import</span> contextmanager
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+MAX_ATTEMPTS = <span class="t-n">3</span>
+LEASE_S = <span class="t-n">600</span>        <span class="t-c"># a claim lapses unless the worker heartbeats</span>
+STARVE_S = <span class="t-n">900</span>       <span class="t-c"># a ready task older than this reserves its paths against younger claims</span>
+
+SCHEMA = <span class="t-s">"""
+CREATE TABLE IF NOT EXISTS tasks(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
+  owns TEXT NOT NULL,                      -- JSON list of paths this task may write
+  witness TEXT,                            -- test that must pass on main from now on
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | claimed | done | failed
+  owner TEXT, token TEXT, lease_until REAL,
+  attempts INTEGER NOT NULL DEFAULT 0, ready_since REAL, sha TEXT);
+CREATE TABLE IF NOT EXISTS deps(task TEXT NOT NULL, needs TEXT NOT NULL, PRIMARY KEY(task, needs));
+CREATE TABLE IF NOT EXISTS log(t REAL, task TEXT, agent TEXT, event TEXT, detail TEXT);
+"""</span>
+UNMET = <span class="t-s">"""SELECT 1 FROM deps d LEFT JOIN tasks u ON u.id = d.needs
+           WHERE d.task = tasks.id AND (u.status IS NULL OR u.status != 'done')"""</span>
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> Claim:
+    task_id: str; title: str; spec: str; owns: tuple[str, ...]; witness: str | <span class="t-k">None</span>
+    agent: str; token: str; attempt: int
+
+<span class="t-k">class</span> StaleClaim(Exception):
+    <span class="t-s">"""This claim's token is no longer current: the task was re-issued to someone else."""</span>
+
+<span class="t-k">def</span> inside(path: str, prefix: str) -&gt; bool:
+    <span class="t-k">return</span> path == prefix <span class="t-k">or</span> path.startswith(prefix.rstrip(<span class="t-s">"/"</span>) + <span class="t-s">"/"</span>)
+
+<span class="t-k">def</span> overlaps(a, b) -&gt; bool:
+    <span class="t-k">return</span> any(inside(x, y) <span class="t-k">or</span> inside(y, x) <span class="t-k">for</span> x <span class="t-k">in</span> a <span class="t-k">for</span> y <span class="t-k">in</span> b)
+
+<span class="t-k">class</span> TaskBoard:
+    <span class="t-k">def</span> __init__(self, path: Path):
+        self.db = sqlite3.connect(path, isolation_level=<span class="t-k">None</span>, timeout=<span class="t-n">30</span>)   <span class="t-c"># we write BEGIN/COMMIT ourselves</span>
+        self.db.row_factory = sqlite3.Row
+        self.db.execute(<span class="t-s">"PRAGMA journal_mode=WAL"</span>)
+        self.db.executescript(SCHEMA)
+
+    <span class="t-k">@contextmanager</span>
+    <span class="t-k">def</span> tx(self):
+        self.db.execute(<span class="t-s">"BEGIN IMMEDIATE"</span>)   <span class="t-c"># write lock BEFORE the reads: no check-then-act gap</span>
+        <span class="t-k">try</span>:
+            <span class="t-k">yield</span> self.db
+        <span class="t-k">except</span> BaseException:
+            self.db.execute(<span class="t-s">"ROLLBACK"</span>); <span class="t-k">raise</span>
+        <span class="t-k">else</span>:
+            self.db.execute(<span class="t-s">"COMMIT"</span>)
+
+    <span class="t-k">def</span> _log(self, db, task, agent, event, detail=<span class="t-s">""</span>):
+        db.execute(<span class="t-s">"INSERT INTO log VALUES(?,?,?,?,?)"</span>, (time.time(), task, agent, event, detail))
+
+    <span class="t-k">def</span> add(self, id, title, spec, owns, needs=(), witness=<span class="t-k">None</span>):
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+            db.execute(<span class="t-s">"INSERT INTO tasks(id,title,spec,owns,witness,ready_since) VALUES(?,?,?,?,?,?)"</span>,
+                       (id, title, spec, json.dumps(list(owns)), witness, <span class="t-k">None if</span> needs <span class="t-k">else</span> time.time()))
+            db.executemany(<span class="t-s">"INSERT INTO deps VALUES(?,?)"</span>, [(id, n) <span class="t-k">for</span> n <span class="t-k">in</span> needs])
+            db.execute(<span class="t-s">f"UPDATE tasks SET ready_since=? WHERE id=? AND ready_since IS NULL AND NOT EXISTS ({UNMET})"</span>,
+                       (time.time(), id))                     <span class="t-c"># deps already done: ready now</span>
+            <span class="t-k">if</span> cycle := self._cycle(db):                      <span class="t-c"># a static deadlock: refuse the plan</span>
+                <span class="t-k">raise</span> ValueError(<span class="t-s">"dependency cycle: "</span> + <span class="t-s">" -&gt; "</span>.join(cycle))
+
+    <span class="t-k">def</span> _cycle(self, db) -&gt; list[str] | <span class="t-k">None</span>:
+        graph = {}
+        <span class="t-k">for</span> r <span class="t-k">in</span> db.execute(<span class="t-s">"SELECT task, needs FROM deps"</span>):
+            graph.setdefault(r[<span class="t-s">"task"</span>], []).append(r[<span class="t-s">"needs"</span>])
+        state = {}                                           <span class="t-c"># 1 = on the DFS stack, 2 = finished</span>
+        <span class="t-k">def</span> dfs(n, path):
+            state[n] = <span class="t-n">1</span>
+            <span class="t-k">for</span> m <span class="t-k">in</span> graph.get(n, []):
+                <span class="t-k">if</span> state.get(m) == <span class="t-n">1</span>:
+                    <span class="t-k">return</span> path + [n, m]
+                <span class="t-k">if</span> m <span class="t-k">not in</span> state <span class="t-k">and</span> (c := dfs(m, path + [n])):
+                    <span class="t-k">return</span> c
+            state[n] = <span class="t-n">2</span>
+        <span class="t-k">for</span> n <span class="t-k">in</span> list(graph):
+            <span class="t-k">if</span> n <span class="t-k">not in</span> state <span class="t-k">and</span> (c := dfs(n, [])):
+                <span class="t-k">return</span> c
+
+    <span class="t-k">def</span> claim(self, agent: str) -&gt; Claim | <span class="t-k">None</span>:
+        now = time.time()
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+            busy = [json.loads(r[<span class="t-s">"owns"</span>]) <span class="t-k">for</span> r <span class="t-k">in</span> db.execute(
+                <span class="t-s">"SELECT owns FROM tasks WHERE status='claimed' AND lease_until &gt;= ?"</span>, (now,))]
+            ready = db.execute(<span class="t-s">f"""SELECT * FROM tasks
+                WHERE (status='pending' OR (status='claimed' AND lease_until &lt; ?))   -- lapsed leases are reclaimable
+                  AND attempts &lt; ? AND NOT EXISTS ({UNMET})
+                ORDER BY ready_since"""</span>, (now, MAX_ATTEMPTS)).fetchall()
+            reserved = []
+            <span class="t-k">for</span> r <span class="t-k">in</span> ready:                                    <span class="t-c"># oldest ready first: agents do not choose</span>
+                owns = json.loads(r[<span class="t-s">"owns"</span>])
+                <span class="t-k">if</span> any(overlaps(owns, b) <span class="t-k">for</span> b <span class="t-k">in</span> busy + reserved):
+                    <span class="t-k">if</span> now - r[<span class="t-s">"ready_since"</span>] &gt; STARVE_S:
+                        reserved.append(owns)                  <span class="t-c"># anti-starvation: younger work may not cut in</span>
+                    <span class="t-k">continue</span>
+                token = uuid.uuid4().hex                       <span class="t-c"># the fencing token for this attempt</span>
+                db.execute(<span class="t-s">"""UPDATE tasks SET status='claimed', owner=?, token=?, lease_until=?,
+                              attempts=attempts+1 WHERE id=?"""</span>, (agent, token, now + LEASE_S, r[<span class="t-s">"id"</span>]))
+                self._log(db, r[<span class="t-s">"id"</span>], agent, <span class="t-s">"claim"</span>, <span class="t-s">f"attempt {r['attempts'] + 1}"</span>)
+                <span class="t-k">return</span> Claim(r[<span class="t-s">"id"</span>], r[<span class="t-s">"title"</span>], r[<span class="t-s">"spec"</span>], tuple(owns), r[<span class="t-s">"witness"</span>],
+                             agent, token, r[<span class="t-s">"attempts"</span>] + <span class="t-n">1</span>)
+            <span class="t-k">return</span> <span class="t-k">None</span>
+
+    <span class="t-k">def</span> heartbeat(self, c: Claim) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+            n = db.execute(<span class="t-s">"UPDATE tasks SET lease_until=? WHERE id=? AND token=? AND status='claimed'"</span>,
+                           (time.time() + LEASE_S, c.task_id, c.token)).rowcount
+        <span class="t-k">if</span> n != <span class="t-n">1</span>:
+            <span class="t-k">raise</span> StaleClaim(c.task_id)
+
+    <span class="t-k">def</span> complete(self, c: Claim, sha: str) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+            n = db.execute(<span class="t-s">"""UPDATE tasks SET status='done', sha=?, lease_until=NULL
+                              WHERE id=? AND token=? AND status='claimed'"""</span>, (sha, c.task_id, c.token)).rowcount
+            <span class="t-k">if</span> n != <span class="t-n">1</span>:
+                <span class="t-k">raise</span> StaleClaim(c.task_id)                   <span class="t-c"># fencing: a zombie can't complete a re-issued task</span>
+            db.execute(<span class="t-s">f"""UPDATE tasks SET ready_since=? WHERE status='pending' AND ready_since IS NULL
+                           AND NOT EXISTS ({UNMET})"""</span>, (time.time(),))   <span class="t-c"># dependents become ready now</span>
+            self._log(db, c.task_id, c.agent, <span class="t-s">"done"</span>, sha)
+
+    <span class="t-k">def</span> fail(self, c: Claim, reason: str) -&gt; <span class="t-k">None</span>:
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:                                 <span class="t-c"># ready_since untouched: a retry keeps its place</span>
+            db.execute(<span class="t-s">"""UPDATE tasks SET status=CASE WHEN attempts &gt;= ? THEN 'failed' ELSE 'pending' END,
+                          owner=NULL, token=NULL, lease_until=NULL WHERE id=? AND token=?"""</span>,
+                       (MAX_ATTEMPTS, c.task_id, c.token))
+            self._log(db, c.task_id, c.agent, <span class="t-s">"fail"</span>, reason)
+
+    <span class="t-k">def</span> witnesses_done(self) -&gt; list[str]:
+        <span class="t-k">return</span> [r[<span class="t-n">0</span>] <span class="t-k">for</span> r <span class="t-k">in</span> self.db.execute(<span class="t-s">"SELECT witness FROM tasks WHERE status='done' AND witness IS NOT NULL"</span>)]
+
+    <span class="t-k">def</span> finished(self) -&gt; bool:
+        <span class="t-k">return</span> self.db.execute(<span class="t-s">"SELECT COUNT(*) FROM tasks WHERE status IN ('pending','claimed')"</span>).fetchone()[<span class="t-n">0</span>] == <span class="t-n">0</span></code></pre>
+  <p>Three details carry the correctness. <code>BEGIN IMMEDIATE</code> takes SQLite's write lock before the transaction's first read, so "find the oldest ready task" and "mark it claimed" can't interleave with another agent's claim. The <code>token</code> column makes every later write conditional on still owning the claim, which is fencing. And a lapsed lease is reclaimable <em>inside</em> the same query that finds pending work, with its attempt counted, so a task that keeps killing its workers ends up <code>failed</code> instead of cycling forever.</p>
+
+  <h3>Step 3 — the detector</h3>
+<pre class="solo"><code>    <span class="t-k">def</span> sweep(self) -&gt; int:
+        <span class="t-s">"""Fail what can never finish: lapsed final attempts, and (transitively) dependents of failures."""</span>
+        total, now = <span class="t-n">0</span>, time.time()
+        <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+            total += db.execute(<span class="t-s">"""UPDATE tasks SET status='failed', token=NULL
+                                   WHERE status='claimed' AND lease_until &lt; ? AND attempts &gt;= ?"""</span>,
+                                (now, MAX_ATTEMPTS)).rowcount
+        <span class="t-k">while True</span>:                                           <span class="t-c"># one level of the dependency graph per pass</span>
+            <span class="t-k">with</span> self.tx() <span class="t-k">as</span> db:
+                n = db.execute(<span class="t-s">"""UPDATE tasks SET status='failed' WHERE status='pending' AND EXISTS (
+                                  SELECT 1 FROM deps d LEFT JOIN tasks u ON u.id = d.needs
+                                  WHERE d.task = tasks.id AND (u.status IS NULL OR u.status = 'failed'))"""</span>).rowcount
+            total += n
+            <span class="t-k">if</span> n == <span class="t-n">0</span>:
+                <span class="t-k">return</span> total
+
+    <span class="t-k">def</span> diagnose(self, stall_s: float = <span class="t-n">1200</span>) -&gt; list[str]:
+        now, db, out = time.time(), self.db, []
+        <span class="t-k">for</span> r <span class="t-k">in</span> db.execute(<span class="t-s">"SELECT id, ready_since, attempts FROM tasks WHERE status='pending' AND ready_since &lt; ?"</span>,
+                            (now - STARVE_S,)):
+            out.append(<span class="t-s">f"STARVING {r['id']}: ready {int(now - r['ready_since'])}s, {r['attempts']} attempts"</span>)
+        last = db.execute(<span class="t-s">"SELECT MAX(t) FROM log WHERE event IN ('claim','done')"</span>).fetchone()[<span class="t-n">0</span>] <span class="t-k">or</span> now
+        <span class="t-k">if not</span> self.finished() <span class="t-k">and</span> now - last &gt; stall_s:
+            out.append(<span class="t-s">f"STALL: no claim or completion for {int(now - last)}s with work outstanding"</span>)
+        <span class="t-k">return</span> out</code></pre>
+  <p>Deadlock in a task board takes three forms, and each is caught in a different place. A <em>cycle</em> in the dependencies is refused when the plan is added. A <em>failed dependency</em> would leave its dependents pending forever and the team spinning; <code>sweep</code> fails them transitively so <code>finished()</code> can become true. A <em>stall</em>, where work is outstanding but nobody has claimed or completed anything for twenty minutes, usually means every remaining task is blocked by a lease held by a hung agent or by an ownership reservation. That one is reported for a human, because the right fix depends on the cause.</p>
+
+  <h3>Step 4 — worktrees and the integrator</h3>
+<pre class="solo"><code><span class="t-k">def</span> git(cwd: Path, *args: str, check: bool = <span class="t-k">True</span>) -&gt; subprocess.CompletedProcess:
+    <span class="t-k">return</span> subprocess.run([<span class="t-s">"git"</span>, <span class="t-s">"-C"</span>, str(cwd), *args], capture_output=<span class="t-k">True</span>, text=<span class="t-k">True</span>, check=check)
+
+<span class="t-k">def</span> ensure_worktree(repo: Path, agent: str) -&gt; Path:
+    wt = repo.parent / <span class="t-s">f"{repo.name}.wt"</span> / agent           <span class="t-c"># outside the repo: no nested checkouts</span>
+    <span class="t-k">if not</span> wt.exists():
+        git(repo, <span class="t-s">"worktree"</span>, <span class="t-s">"add"</span>, <span class="t-s">"--detach"</span>, str(wt), <span class="t-s">"main"</span>)   <span class="t-c"># main stays checked out only in repo</span>
+    <span class="t-k">return</span> wt
+
+<span class="t-k">def</span> start_task(wt: Path, branch: str) -&gt; str:
+    git(wt, <span class="t-s">"reset"</span>, <span class="t-s">"--hard"</span>); git(wt, <span class="t-s">"clean"</span>, <span class="t-s">"-fd"</span>)       <span class="t-c"># drop leftovers of a failed attempt</span>
+    git(wt, <span class="t-s">"switch"</span>, <span class="t-s">"-C"</span>, branch, <span class="t-s">"main"</span>)                    <span class="t-c"># every attempt starts from the current green main</span>
+    <span class="t-k">return</span> git(wt, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD"</span>).stdout.strip()
+
+<span class="t-k">def</span> touched(wt: Path, base: str) -&gt; list[str]:
+    git(wt, <span class="t-s">"add"</span>, <span class="t-s">"-A"</span>)
+    <span class="t-k">return</span> git(wt, <span class="t-s">"diff"</span>, <span class="t-s">"--cached"</span>, <span class="t-s">"--name-only"</span>, base).stdout.split()   <span class="t-c"># vs. this attempt's base, not today's main</span>
+
+<span class="t-k">async def</span> tests_green(repo: Path, cmd: list[str], timeout: float = <span class="t-n">900</span>) -&gt; bool:
+    p = <span class="t-k">await</span> asyncio.create_subprocess_exec(*cmd, cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    <span class="t-k">try</span>:
+        <span class="t-k">return await</span> asyncio.wait_for(p.wait(), timeout) == <span class="t-n">0</span>
+    <span class="t-k">except</span> asyncio.TimeoutError:
+        p.kill(); <span class="t-k">await</span> p.wait(); <span class="t-k">return False</span>
+
+<span class="t-k">class</span> MergeQueue:
+    <span class="t-s">"""The only writer of main. One merge at a time; main may only gain passing tests (a ratchet)."""</span>
+    <span class="t-k">def</span> __init__(self, repo: Path, board: TaskBoard, test_cmd: list[str], resolver=<span class="t-k">None</span>):
+        self.repo, self.board, self.test_cmd, self.resolver = repo, board, test_cmd, resolver
+        self.q: asyncio.Queue = asyncio.Queue()
+        self.stats = Counter()
+
+    <span class="t-k">async def</span> submit(self, c: Claim, branch: str) -&gt; str:
+        fut = asyncio.get_running_loop().create_future()
+        <span class="t-k">await</span> self.q.put((c, branch, fut))
+        <span class="t-k">return await</span> fut
+
+    <span class="t-k">async def</span> serve(self):
+        <span class="t-k">while True</span>:
+            c, branch, fut = <span class="t-k">await</span> self.q.get()
+            <span class="t-k">try</span>:
+                fut.set_result(<span class="t-k">await</span> self._integrate(c, branch))
+            <span class="t-k">except</span> Exception <span class="t-k">as</span> e:                             <span class="t-c"># one bad merge must not kill the integrator</span>
+                git(self.repo, <span class="t-s">"merge"</span>, <span class="t-s">"--abort"</span>, check=<span class="t-k">False</span>)
+                fut.set_result(<span class="t-s">f"error: {type(e).__name__}: {e}"</span>)
+
+    <span class="t-k">async def</span> _integrate(self, c: Claim, branch: str) -&gt; str:
+        self.board.heartbeat(c)                      <span class="t-c"># StaleClaim if re-issued; also renews the lease for the merge</span>
+        before = git(self.repo, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD"</span>).stdout.strip()
+        self.stats[<span class="t-s">"attempts"</span>] += <span class="t-n">1</span>
+        r = git(self.repo, <span class="t-s">"merge"</span>, <span class="t-s">"--no-ff"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"{c.task_id}: {c.title}"</span>, branch, check=<span class="t-k">False</span>)
+        <span class="t-k">if</span> r.returncode != <span class="t-n">0</span>:
+            self.stats[<span class="t-s">"textual_conflicts"</span>] += <span class="t-n">1</span>
+            <span class="t-k">if not</span> (self.resolver <span class="t-k">and await</span> self.resolver(self.repo, c)):   <span class="t-c"># LLM, scoped to c.owns, only on conflict</span>
+                git(self.repo, <span class="t-s">"merge"</span>, <span class="t-s">"--abort"</span>)
+                <span class="t-k">return</span> <span class="t-s">"conflict"</span>
+        must_pass = self.board.witnesses_done() + ([c.witness] <span class="t-k">if</span> c.witness <span class="t-k">else</span> [])
+        <span class="t-k">if not await</span> tests_green(self.repo, [*self.test_cmd, *must_pass]):
+            <span class="t-k">if</span> r.returncode == <span class="t-n">0</span>:
+                self.stats[<span class="t-s">"semantic_conflicts"</span>] += <span class="t-n">1</span>           <span class="t-c"># merged cleanly, broke something anyway</span>
+            git(self.repo, <span class="t-s">"reset"</span>, <span class="t-s">"--hard"</span>, before)           <span class="t-c"># main returns to its last green state</span>
+            <span class="t-k">return</span> <span class="t-s">"red"</span>
+        self.board.complete(c, git(self.repo, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD"</span>).stdout.strip())
+        self.stats[<span class="t-s">"merged"</span>] += <span class="t-n">1</span>
+        <span class="t-k">return</span> <span class="t-s">"merged"</span></code></pre>
+  <p>The test command runs a <em>ratchet</em>: every witness test of every merged task, plus the new task's own. Witness tests for unmerged tasks are allowed to fail, since they are the work not yet done. Tests that once passed on main can never fail there again, and that rule is what makes "zero lost writes" checkable. The heartbeat at the top of <code>_integrate</code> renews the lease to a full ten minutes. As long as one merge plus its tests finishes within the lease, no other agent can be issued the same task mid-merge, so the later <code>complete</code> can't fail on a stale token. A test timeout below the lease makes that guarantee hold.</p>
+
+  <h3>Step 5 — the worker</h3>
+<pre class="solo"><code><span class="t-k">def</span> outside(paths: list[str], owns: tuple[str, ...]) -&gt; list[str]:
+    <span class="t-k">return</span> [p <span class="t-k">for</span> p <span class="t-k">in</span> paths <span class="t-k">if not</span> any(inside(p, o) <span class="t-k">for</span> o <span class="t-k">in</span> owns)]
+
+<span class="t-k">async def</span> keep_alive(board: TaskBoard, c: Claim, cancel: asyncio.Event):
+    <span class="t-k">while True</span>:
+        <span class="t-k">await</span> asyncio.sleep(LEASE_S / <span class="t-n">3</span>)
+        <span class="t-k">try</span>:
+            board.heartbeat(c)
+        <span class="t-k">except</span> StaleClaim:
+            cancel.set(); <span class="t-k">return</span>                       <span class="t-c"># someone else owns this task now: stop (1.1 cancellation)</span>
+
+<span class="t-k">async def</span> worker(agent: str, board: TaskBoard, repo: Path, mq: MergeQueue, trace) -&gt; <span class="t-k">None</span>:
+    wt = ensure_worktree(repo, agent)
+    <span class="t-k">while not</span> board.finished():
+        c = board.claim(agent)
+        <span class="t-k">if</span> c <span class="t-k">is None</span>:                                  <span class="t-c"># blocked by deps, ownership, or a reservation</span>
+            <span class="t-k">await</span> asyncio.sleep(<span class="t-n">5</span>); <span class="t-k">continue</span>
+        branch = <span class="t-s">f"task/{c.task_id}.{c.attempt}"</span>
+        base = start_task(wt, branch)
+        cancel = asyncio.Event()
+        beat = asyncio.create_task(keep_alive(board, c, cancel))
+        <span class="t-k">try</span>:
+            s = <span class="t-k">await</span> run(task=brief(c), model=route(<span class="t-s">"worker"</span>),
+                          execute=executor(tools_in(wt), policy=POLICY.narrow_to_paths(wt, c.owns)),
+                          stops=[MaxSteps(<span class="t-n">80</span>), CostCeiling(<span class="t-n">3.00</span>)], cancel=cancel,
+                          emit=trace.child(<span class="t-s">f"{agent}/{c.task_id}"</span>).emit)
+        <span class="t-k">finally</span>:
+            beat.cancel()
+        changed = touched(wt, base)
+        stray = outside(changed, c.owns)                <span class="t-c"># backstop: a shell `cp` or `&gt;` can dodge path policy</span>
+        <span class="t-k">if</span> s.stop_reason != <span class="t-s">"end_turn"</span> <span class="t-k">or not</span> changed <span class="t-k">or</span> stray:
+            board.fail(c, <span class="t-s">f"stop={s.stop_reason} changed={len(changed)} stray={stray[:3]}"</span>)
+            <span class="t-k">continue</span>
+        git(wt, <span class="t-s">"commit"</span>, <span class="t-s">"-m"</span>, <span class="t-s">f"{c.task_id}: {c.title}"</span>)
+        verdict = <span class="t-k">await</span> mq.submit(c, branch)
+        <span class="t-k">if</span> verdict != <span class="t-s">"merged"</span>:
+            board.fail(c, verdict)                         <span class="t-c"># the next attempt starts from the newer main</span></code></pre>
+  <p>A few choices are deliberate. The worker does not try to fix a conflict or a red merge itself. It returns the task to the board, and the next attempt, by whichever agent, starts fresh from the newer main, which now contains whatever caused the conflict. This is Cursor's "workers handle their own conflicts" in its most mechanical form. Note what the lease does <em>not</em> cover: <code>keep_alive</code> runs in the worker's process, so a worker whose agent loop hangs keeps heartbeating forever. Leases recover from dead processes; hangs must be bounded by the loop's own stop conditions and Chapter 1.1's per-tool timeouts, and the detector's STALL alert is the last line of defense. Write scope is enforced twice, because Chapter 1.7's path policy reads the text of commands and Claude Code's own documentation shows how a shell copy can get past such checks. And <code>brief(c)</code> should contain the task spec, the paths owned, the witness test, the frozen contract, and one sentence the MAST results justify: "If the spec is ambiguous, stop and say so instead of guessing."</p>
+
+  <h3>Step 6 — run it and measure</h3>
+<pre class="solo"><code><span class="t-k">async def</span> run_team(repo: Path, plan: list[dict], n_agents: int, trace) -&gt; dict:
+    board = TaskBoard(repo.parent / <span class="t-s">f"board-{n_agents}.sqlite3"</span>)
+    <span class="t-k">for</span> t <span class="t-k">in</span> plan:
+        board.add(**t)
+    mq = MergeQueue(repo, board, [<span class="t-s">"python"</span>, <span class="t-s">"-m"</span>, <span class="t-s">"pytest"</span>, <span class="t-s">"-q"</span>])
+    integrator = asyncio.create_task(mq.serve())
+    t0 = time.monotonic()
+    workers = [asyncio.create_task(worker(<span class="t-s">f"a{i}"</span>, board, repo, mq, trace)) <span class="t-k">for</span> i <span class="t-k">in</span> range(n_agents)]
+    <span class="t-k">while not</span> all(w.done() <span class="t-k">for</span> w <span class="t-k">in</span> workers):
+        <span class="t-k">await</span> asyncio.sleep(<span class="t-n">30</span>)
+        board.sweep()
+        <span class="t-k">for</span> line <span class="t-k">in</span> board.diagnose():
+            trace.emit(<span class="t-s">"TeamAlert"</span>, detail=line)
+    integrator.cancel()
+    <span class="t-k">for</span> w <span class="t-k">in</span> workers:
+        w.result()                                       <span class="t-c"># surface any worker crash</span>
+    <span class="t-k">return</span> {<span class="t-s">"wall_s"</span>: time.monotonic() - t0, **mq.stats, **trace.totals()}   <span class="t-c"># tokens, $ from 1.8</span>
+
+<span class="t-k">def</span> lost_writes(repo: Path, board: TaskBoard, test_cmd: list[str]) -&gt; list[str]:
+    lost = []
+    <span class="t-k">for</span> r <span class="t-k">in</span> board.db.execute(<span class="t-s">"SELECT id, sha, witness FROM tasks WHERE status='done'"</span>):
+        <span class="t-k">if</span> git(repo, <span class="t-s">"merge-base"</span>, <span class="t-s">"--is-ancestor"</span>, r[<span class="t-s">"sha"</span>], <span class="t-s">"main"</span>, check=<span class="t-k">False</span>).returncode != <span class="t-n">0</span>:
+            lost.append(<span class="t-s">f"{r['id']}: merge {r['sha'][:8]} is not on main"</span>)
+        <span class="t-k">elif</span> r[<span class="t-s">"witness"</span>] <span class="t-k">and</span> subprocess.run([*test_cmd, r[<span class="t-s">"witness"</span>]], cwd=repo).returncode != <span class="t-n">0</span>:
+            lost.append(<span class="t-s">f"{r['id']}: on main, but witness {r['witness']} fails (overwritten later?)"</span>)
+    <span class="t-k">return</span> lost</code></pre>
+  <p>Run the same plan with <code>n_agents=1</code> and <code>n_agents=3</code> on fresh copies of the starting repository, several times each. One harness with one variable changed is the whole point: the single-agent baseline also goes through the board and merge queue, so the comparison isolates <em>parallelism</em> rather than tooling. Report:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Definition</th><th>Reading it</th></tr></thead>
+    <tbody>
+      <tr><td><b>Speedup</b></td><td>wall<sub>1</sub> / wall<sub>3</sub></td><td>Compare with the 1.5×–3× bound from W/S = 3. Near 1.5× means coordination ate the parallelism.</td></tr>
+      <tr><td><b>Cost-per-task ratio</b></td><td>($<sub>3</sub> / done<sub>3</sub>) ÷ ($<sub>1</sub> / done<sub>1</sub>)</td><td>Above 1 is normal (duplicate context loading, retries). The gate asks you to state it, not to beat 1.</td></tr>
+      <tr><td><b>Conflict rate</b></td><td>(textual + semantic) / merge attempts</td><td>Semantic conflicts, which merge cleanly but fail the tests, are the number to watch.</td></tr>
+      <tr><td><b>Wasted attempts</b></td><td>Σ(attempts − 1) over done tasks + attempts on failed tasks</td><td>Work done and thrown away; attribute each to a MAST label.</td></tr>
+      <tr><td><b>Idle fraction</b></td><td>Worker time spent with <code>claim() is None</code></td><td>High idle with a short span means ownership granularity is too coarse.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note analogy"><span class="h">The arithmetic, with made-up numbers</span><p>Suppose one agent finishes all 12 tasks in 96 minutes for $14.40, and three agents finish all 12 in 41 minutes for $21.60. Speedup = 96 / 41 ≈ 2.3×. Cost per task = $1.20 single versus $1.80 team, a ratio of 1.5. You bought a 2.3× faster result at 1.5× the price per task. Whether that is a good trade depends on what the 55 minutes were worth, which is a product decision, not an engineering one. (These figures illustrate the calculation and are not measurements.)</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 2.5 — a team that never loses work</span>
+    <p>Three agents complete a partitioned task set with <strong>zero lost writes</strong>, and you can state the <strong>cost-per-task ratio</strong> against the single-agent baseline.</p>
+  </div>
+  <p>"Zero lost writes" has an operational definition here: <code>lost_writes()</code> returns an empty list after every 3-agent run. Every completed task's merge commit is on main and its witness test still passes at the end. Make the gate meaningful by running it adversarially too:</p>
+  <ul>
+    <li><strong>Kill a worker mid-task</strong> (SIGKILL its process). The lease must lapse, another agent must finish the task, and the dead worker's partial branch must never reach main.</li>
+    <li><strong>Pause a worker</strong> (SIGSTOP) past its lease, then resume it (SIGCONT). Its late submission must be refused by the fencing token, and the trace must show <code>StaleClaim</code>.</li>
+    <li><strong>Plant a semantic conflict</strong>: two tasks whose changes merge cleanly but break each other's witness. The merge queue must reject the second with <code>red</code>, and main must stay green.</li>
+    <li><strong>Plant a stray write</strong>: a task brief that tempts the agent to "also fix" a file it doesn't own. The diff check must fail the attempt.</li>
+  </ul>
+  <p>State the results with the numbers from Step 6, and label each wasted attempt with a MAST failure mode.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Two agents edit different files, both changes merge without a conflict, and the build breaks. What happened, and which mechanism catches it?</summary><div class="a"><p>A semantic conflict: the changes are textually independent but logically incompatible, such as a rename in one file and a new call to the old name in another. Only a test gate on the merged result catches it, which is why the merge queue runs the tests after every merge and rolls main back if they fail.</p></div></details>
+  <details class="q"><summary>Agent A's lease lapses while it is still working, and B claims the task. A finishes first. What stops A's result from being recorded?</summary><div class="a"><p>The fencing token. B's claim issued a new token, and every completion or heartbeat must present the current one. A's token is stale, so <code>heartbeat</code> or <code>complete</code> raises <code>StaleClaim</code> and the merge queue refuses its submission before merging.</p></div></details>
+  <details class="q"><summary>Why does the board assign tasks instead of letting agents choose from the list?</summary><div class="a"><p>Choice leads to starvation. Agents tend to pick small, safe tasks; Cursor saw risk-averse behavior when agents coordinated as equals. Assigning the oldest ready task first, keeping a retry's place in line, and reserving paths for starving tasks ensures hard tasks get attempted.</p></div></details>
+  <details class="q"><summary>A plan has 12 equal tasks and a critical path of 6. What is the best speedup three agents can achieve, and what about six?</summary><div class="a"><p>By Brent's bound, finish time is at least max(W/p, S). For p = 3, that is max(4, 6) = 6, so the best speedup is 12/6 = 2×. For p = 6, max(2, 6) = 6, still 2×. The critical path caps the speedup at W/S = 2 regardless of team size. Extra agents only add coordination cost.</p></div></details>
+  <details class="q"><summary>In the Universal Scalability Law, what corresponds to α and β in an agent team, and why does β make adding agents eventually harmful?</summary><div class="a"><p>α is the serialized fraction: planning, the merge queue, any single giant task. β is the pairwise coherency cost: messages, conflicts, and rework from agents' views diverging. Because the β term grows with N(N−1), it eventually outgrows the gains from parallelism, so throughput peaks at N* = √((1−α)/β) and then declines.</p></div></details>
+  <details class="q"><summary>Why did Carlini's sixteen agents stop making progress on the Linux kernel, and why did a GCC oracle fix it?</summary><div class="a"><p>Building the kernel was one interdependent task with one failure at a time, so every agent found the same bug and they overwrote each other's fixes (α near 1). Compiling most files with GCC and a random subset with the new compiler split the work into many independent searches, so different agents could find different bugs. Parallelism was restored by making the work decomposable, not by adding coordination.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Agent team</dt><dd>Peer agents with separate contexts that share a task list and workspace, claim their own work, and may message each other.</dd>
+    <dt>Single-writer problem</dt><dd>Concurrent agents writing shared state lose or corrupt each other's work, and the agent that finds the damage lacks the context to repair it.</dd>
+    <dt>Lost update</dt><dd>A write based on a stale read that silently erases a newer write.</dd>
+    <dt>Semantic conflict</dt><dd>Changes that merge cleanly as text but are logically incompatible; only tests catch them.</dd>
+    <dt>Ownership partition</dt><dd>Assigning each task or agent a set of paths it alone may write, enforced by policy.</dd>
+    <dt>Worktree</dt><dd>An extra git working directory sharing one repository's objects and refs, with its own files, index, and HEAD.</dd>
+    <dt>Merge queue</dt><dd>A serial, automated integrator that merges one change at a time and lets main move only if tests pass.</dd>
+    <dt>Atomic claim</dt><dd>Taking a task in one indivisible operation that succeeds for exactly one claimant.</dd>
+    <dt>Lease</dt><dd>A claim with an expiry, renewed by heartbeats, so a dead holder's task becomes claimable again.</dd>
+    <dt>Fencing token</dt><dd>A per-claim token that every later write must present, so a holder whose lease lapsed cannot act on stale ownership.</dd>
+    <dt>Starvation</dt><dd>A ready task that never gets done because other work keeps being chosen ahead of it.</dd>
+    <dt>Stigmergy</dt><dd>Coordination through traces left in a shared environment (the board, commits, files) instead of direct messages.</dd>
+    <dt>Work / span</dt><dd>Total effort and the longest dependency chain; W/S is the maximum useful parallelism.</dd>
+    <dt>Universal Scalability Law</dt><dd>C(N) = N / (1 + α(N−1) + βN(N−1)): throughput with contention α and pairwise coherency cost β.</dd>
+    <dt>MAST</dt><dd>The 14-mode, 3-category Multi-Agent System Failure Taxonomy of Cemri et al.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The curriculum lists no readings for 2.5; the four deep dives were chosen and read for this chapter. Carlini's and Lin's posts were read on their publishers' sites. Their numbers are self-reported by the organizations that ran the experiments. Kim et al. was read on arXiv at v3 (April 2026); v1 and v2 report different configuration counts and R² values. MAST was read at v3 (October 2025). Category shares are sums of the per-mode prevalences. Claude Code agent teams and worktree behavior are from its documentation, read 2026-10-15; agent teams are experimental and details change between versions. The curriculum's claim that worktrees plus an integrator is "the only pattern that scales past three agents" is qualified in section 03: both large published deployments used per-agent isolation, and neither used an integrator agent. Background references: Gray &amp; Cheriton, "Leases" (SOSP 1989); Kleppmann, "How to do distributed locking" (2016) for fencing tokens; Brent's scheduling bound and the work-span model; Gunther's Universal Scalability Law; Brooks, <em>The Mythical Man-Month</em> (1975); Hoare's "not rocket science rule" (2014) for merge queues.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="2-4-subagents.html"><span>← Previous</span>2.4 Subagents</a>
+  <a class="next" href="2-6-mcp-and-connectors.html"><span>Next →</span>2.6 MCP &amp; connectors</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 2.5 · Part II · The Extension Surface.</p></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3.4 Continuous-Iteration Loops — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 3.4: the 'Ralph Wiggum' pattern — a dumb outer loop with an invariant prompt over durable state; termination conditions, no-progress circuit breakers, backoff with jitter, crash recovery with restart limits, structured escalation, pacing against prompt-cache TTL, and a four-hour unattended run.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 3.4</div>
+  <nav id="toc">
+    <a href="#ralph"><span class="n">01</span><span>A dumb loop</span><i class="lv dot1"></i></a>
+    <a href="#anatomy"><span class="n">02</span><span>Anatomy of a loop</span><i class="lv dot1"></i></a>
+    <a href="#invariant"><span class="n">03</span><span>The invariant prompt</span><i class="lv dot2"></i></a>
+    <a href="#breaker"><span class="n">04</span><span>Termination &amp; circuit breaker</span><i class="lv dot2"></i></a>
+    <a href="#recovery"><span class="n">05</span><span>Backoff &amp; crash recovery</span><i class="lv dot2"></i></a>
+    <a href="#rails"><span class="n">06</span><span>On rails for hours</span><i class="lv dot3"></i></a>
+    <a href="#pacing"><span class="n">07</span><span>Pacing &amp; cache TTL</span><i class="lv dot3"></i></a>
+    <a href="#escalation"><span class="n">08</span><span>Escalation</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 3.4: loop.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="3-3-state-artifacts-and-commit-discipline.html"><b>← Previous</b>3.3 State &amp; commits</a>
+    <a href="3-5-planner-generator-evaluator.html"><b>Next →</b>3.5 Planner/generator/evaluator</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part III — Workflow Patterns / Phase 9</div>
+  <span class="badge">Chapter 3.4 · Weeks 19–20</span>
+  <h1>Continuous-Iteration Loops</h1>
+  <p class="standfirst">The simplest way to run an agent for hours is almost embarrassingly simple: call it with the same prompt again and again, and let what it wrote to disk last time tell it what to do this time. The pattern has a joke name, "Ralph Wiggum," and a serious point: it turns one hard problem (staying coherent for hours in one context) into many easy ones (short, well-defined units plus durable state). This chapter covers the loop and the machinery that keeps it safe: termination rules, a circuit breaker that stops thrashing, crash recovery, cost ceilings, pacing against the prompt cache, and escalation to a human.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P9 · weeks 19–20</dd></div>
+    <div><dt>Lab output</dt><dd><code>workflows/loop.py</code> + 4-hour run report</dd></div>
+    <div><dt>Builds on</dt><dd>1.2, 2.1, 2.8, 3.1–3.3</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>The loop, the invariant prompt, durable state.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Progress detection, breakers, backoff, restarts.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Cache-aware pacing, escalation, run reconstruction.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Time horizons; self-pacing and proactive agents.</div>
+  </div>
+</header>
+
+<section id="ralph" class="measure">
+  <h2><span class="hn">01</span>A dumb loop over durable state <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">In July 2025, Geoffrey Huntley described the technique that gave this chapter's pattern its name. In its purest form, it is one line of shell:</p>
+<pre class="solo"><code><span class="t-k">while</span> :; <span class="t-k">do</span> cat PROMPT.md | claude-code ; <span class="t-k">done</span></code></pre>
+  <p>Each pass starts a fresh agent with the same prompt. The prompt tells it to read the specs and a plan file, pick <em>one</em> item, do it, check it, record what happened, and exit. Then the loop starts it again. Nothing carries over in the model's context. Everything carries over on disk. Huntley calls the approach "deterministically bad in an undeterministic world": its failures are predictable, so you fix them by tuning the prompt and the files around it ("like a guitar"), not by hoping the model improves.</p>
+  <p>Why it works connects directly to Chapters 3.1–3.3. Long-horizon coherence inside one context is hard: the window fills, rot sets in, compaction loses things. Short, well-specified units with durable state are easy. The loop is the simplest harness that makes every iteration a cold start (3.1) with good artifacts (3.3) on a stable plan (3.2).</p>
+  <div class="note warn"><span class="h">Huntley's own cautions</span><p>He reports duplicate implementations, placeholder code, and some mornings a broken codebase, and he recommends it mainly for new projects. Engineers are still needed to decide whether to reset or repair. The rest of this chapter is about turning his hand-tuned craft into machinery that holds up when nobody is watching.</p></div>
+</section>
+
+<section id="anatomy" class="measure">
+  <h2><span class="hn">02</span>Anatomy of an iteration loop <span class="lvl l1">Foundations</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 250" role="img" aria-label="The outer loop. Before each iteration it checks three things: whether all features are done (then stop), whether the budget allows another iteration (otherwise escalate), and whether the circuit breaker is open (otherwise escalate). It then runs one agent iteration with the invariant prompt against durable state. After the iteration it computes a fingerprint of durable state; if unchanged, the no-progress counter increments, and three in a row opens the breaker. Transient errors go to backoff with jitter; crashes go to a restart counter that escalates when too many happen in a window.">
+    <defs><marker id="lp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="10.5" text-anchor="middle">
+      <rect x="20" y="30" width="130" height="40" rx="7" fill="var(--pass)"/><text x="85" y="48" fill="var(--surface)" font-weight="700">all done?</text><text x="85" y="62" fill="var(--surface)" font-size="9.5">yes → stop</text>
+      <rect x="20" y="90" width="130" height="40" rx="7" fill="var(--warn)"/><text x="85" y="108" fill="var(--surface)" font-weight="700">budget left?</text><text x="85" y="122" fill="var(--surface)" font-size="9.5">no → escalate</text>
+      <rect x="20" y="150" width="130" height="40" rx="7" fill="var(--fail)"/><text x="85" y="168" fill="var(--surface)" font-weight="700">breaker open?</text><text x="85" y="182" fill="var(--surface)" font-size="9.5">yes → escalate</text>
+      <rect x="215" y="80" width="170" height="70" rx="9" fill="var(--accent)"/><text x="300" y="104" fill="var(--surface)" font-weight="700" font-size="12">one iteration</text><text x="300" y="121" fill="var(--surface)">invariant prompt</text><text x="300" y="137" fill="var(--surface)">fresh context · turn cap · $ cap</text>
+      <rect x="450" y="40" width="250" height="44" rx="7" fill="var(--surface-2)" stroke="var(--teal)" stroke-width="2"/><text x="575" y="58" fill="var(--teal)" font-weight="700">durable state</text><text x="575" y="74" fill="var(--ink-2)" font-size="9.5">features · git tree · progress log · ledger</text>
+      <rect x="450" y="110" width="250" height="44" rx="7" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="575" y="128" fill="var(--ink-2)" font-weight="700">fingerprint changed?</text><text x="575" y="144" fill="var(--ink-3)" font-size="9.5">no → stale += 1; 3 in a row → open breaker</text>
+      <rect x="450" y="180" width="120" height="40" rx="7" fill="var(--surface-2)" stroke="var(--warn)"/><text x="510" y="198" fill="var(--warn)" font-weight="700">transient error</text><text x="510" y="212" fill="var(--ink-3)" font-size="9.5">backoff + jitter</text>
+      <rect x="580" y="180" width="120" height="40" rx="7" fill="var(--surface-2)" stroke="var(--fail)"/><text x="640" y="198" fill="var(--fail)" font-weight="700">crash</text><text x="640" y="212" fill="var(--ink-3)" font-size="9.5">≤ N restarts / window</text>
+    </g>
+    <path d="M150 50 L 205 95" stroke="var(--ink-3)" fill="none" marker-end="url(#lp)"/>
+    <path d="M150 110 L 211 112" stroke="var(--ink-3)" fill="none" marker-end="url(#lp)"/>
+    <path d="M150 170 L 205 135" stroke="var(--ink-3)" fill="none" marker-end="url(#lp)"/>
+    <path d="M387 100 L 446 66" stroke="var(--ink-3)" fill="none" marker-start="url(#lp)" marker-end="url(#lp)"/>
+    <path d="M387 125 L 446 130" stroke="var(--ink-3)" fill="none" marker-end="url(#lp)"/>
+    <path d="M387 140 L 446 195" stroke="var(--ink-3)" fill="none" marker-end="url(#lp)"/>
+    <path d="M300 152 C 300 240, 85 240, 85 194" stroke="var(--ink-3)" stroke-dasharray="4 3" fill="none" marker-end="url(#lp)"/>
+    <text x="190" y="236" font-size="10" fill="var(--ink-3)">next iteration (optionally after a pacing sleep)</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The loop and its guards. The agent iteration in the middle is the only part that uses a model. Everything around it is deterministic code you can test.</figcaption>
+  </figure>
+  <p>The curriculum names the design elements: the <strong>invariant prompt</strong>; <strong>termination conditions</strong> (all features done, budget exhausted, no progress across <em>k</em> iterations); <strong>backoff and jitter</strong>; <strong>crash recovery</strong>; and a <strong>circuit breaker</strong> that stops and escalates after three consecutive iterations with no state change, rather than burning budget.</p>
+</section>
+
+<section id="invariant" class="measure">
+  <h2><span class="hn">03</span>The invariant prompt <span class="lvl l2">Working knowledge</span></h2>
+  <p>"Invariant" means the same bytes every iteration. Three reasons:</p>
+  <ul>
+    <li><strong>Behavior differences come from state, not prompt drift.</strong> If iteration 40 behaves differently from iteration 10, the cause is in the artifacts or the code, which you can inspect, not in a prompt that changed along the way.</li>
+    <li><strong>The prompt is the cached prefix.</strong> A fresh context per iteration still shares its system prompt, tool definitions, and invariant prompt with every other iteration. Byte-identical prefixes hit the prompt cache (1.2), and a timestamp or iteration counter in the prompt would break it on every pass.</li>
+    <li><strong>Tuning is controlled.</strong> When you change the prompt to fix a failure (Huntley's "signs"), it is a deliberate, versioned edit, and the trace records which prompt version each iteration ran.</li>
+  </ul>
+  <p>The content is Chapter 3.2's coder procedure: read the handoff and progress, verify, take the next feature, do one thing, verify, commit, record, stop. The prompt carries the <em>procedure</em>. The files carry the <em>state</em>. One reconciliation with Huntley: he regenerates his plan file often, while Chapter 3.2 freezes the feature list. Both fit if you separate <em>scope</em> (frozen features and criteria) from <em>tactics</em> (the step-by-step plan inside a feature, which a coder may rewrite freely).</p>
+</section>
+
+<section id="breaker" class="measure">
+  <h2><span class="hn">04</span>Termination and the circuit breaker <span class="lvl l2">Working knowledge</span></h2>
+  <p>A loop needs to know when to stop for good reasons (done) and for bad ones (stuck, broke, out of money). The hard one is "stuck," because a stuck agent stays busy. It reads, edits, runs tests, and reverts, and every iteration looks like work.</p>
+  <h3>Defining progress</h3>
+  <p>The breaker needs a definition of progress that the agent can't fake by being busy. Use a <strong>fingerprint of durable state</strong>: feature statuses, the git <em>tree</em> hash of HEAD, and the count of current ledger entries. Use the tree hash, not the commit hash. A commit-then-revert produces a new commit with the <em>old</em> tree, so tree hashes catch oscillation (A → B → A) that commit hashes miss. Uncommitted edits deliberately don't count. Work that isn't committed isn't durable, and a loop that never commits isn't progressing.</p>
+  <h3>The breaker</h3>
+  <p>The circuit breaker comes from Michael Nygard's <em>Release It!</em>, where it protects a system from repeatedly calling a failing dependency. It has three states. <strong>Closed</strong>: normal operation, counting failures. <strong>Open</strong>: tripped, so calls stop immediately. <strong>Half-open</strong>: after a pause or a human action, one probe is allowed, and if it fails the breaker reopens immediately. For a loop, a "failure" is an iteration that doesn't change the fingerprint. Three in a row opens the breaker, as the curriculum specifies. When a human has acted, the loop restarts half-open: one iteration must change state, or it escalates again at once.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Trip condition</th><th>Signal</th><th>Typical cause</th></tr></thead>
+    <tbody>
+      <tr><td>No progress</td><td>Fingerprint unchanged for <em>k</em> = 3 iterations</td><td>Blocked feature, ambiguous spec, environment broken</td></tr>
+      <tr><td>Oscillation</td><td>Tree hash returns to a recent value</td><td>Two approaches fighting; commit-then-revert</td></tr>
+      <tr><td>Same feature failing</td><td>One feature's <code>set_status(done)</code> refused <em>n</em> times across iterations</td><td>Feature too large or wrong (split it: ADaPT, 3.2)</td></tr>
+      <tr><td>Cost spike</td><td>An iteration costs several times the median</td><td>Runaway reading; a loop inside the iteration</td></tr>
+      <tr><td>Error repetition</td><td>The same error fingerprint (1.1) across iterations</td><td>Environment fault the agent can't fix</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="recovery" class="measure">
+  <h2><span class="hn">05</span>Backoff, jitter, and crash recovery <span class="lvl l2">Working knowledge</span></h2>
+  <p>Over four hours, things will fail that aren't the agent's fault: API overload errors, rate limits, network blips, a harness bug, a killed subprocess. Two different responses apply.</p>
+  <p><strong>Transient errors get backoff with jitter.</strong> Wait, then retry, waiting longer each time (exponential backoff). Randomize each wait so many clients don't retry in lockstep (jitter). Marc Brooker's analysis for AWS recommends "full jitter," a delay drawn uniformly between zero and the exponential cap, because it spreads retries best and finishes work soonest under contention. Chapter 1.2's model client already retries individual calls. The loop's backoff handles failures that outlast those retries.</p>
+  <p><strong>Crashes get restarts with an intensity limit.</strong> Erlang/OTP's supervisors offer the right model: restart a crashed worker, but if more than <em>N</em> restarts happen within <em>T</em> seconds, stop restarting and escalate, because something systematic is wrong. Restart limits are what separate "let it crash" from "crash forever."</p>
+  <p>Recovery needs the loop's <em>own</em> state to be durable too. Iteration number and spend so far are recomputed from the progress log on startup, so killing and restarting the loop process loses nothing and can't reset the budget. Half-finished work from a crashed iteration is handled by Chapter 3.1's protocol: the next iteration verifies state, sees uncommitted changes in <code>git status</code>, and either completes or discards them. That is why the protocol says "verify before act."</p>
+</section>
+
+<section id="rails" class="measure">
+  <h2><span class="hn">06</span>Keeping agents on rails for hours <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum's central claim: what works is the <em>product</em> (invariant prompt) × (append-only state) × (Stop-hook verification) × (circuit breaker) × (cost ceiling). "Remove any one and the loop degrades, usually into either premature completion or expensive thrash."</p>
+  <div class="tw"><table>
+    <thead><tr><th>Remove</th><th>What happens</th><th>Degrades into</th></tr></thead>
+    <tbody>
+      <tr><td>Invariant prompt</td><td>Behavior drifts with prompt edits; cache misses every iteration</td><td>Unexplainable behavior, higher cost</td></tr>
+      <tr><td>Append-only state</td><td>Iterations quietly rewrite history; failures disappear</td><td>Premature completion</td></tr>
+      <tr><td>Stop-hook verification</td><td>Iterations end on "looks done" rather than on passing checks</td><td>Premature completion</td></tr>
+      <tr><td>Circuit breaker</td><td>A stuck agent keeps "working" all night</td><td>Expensive thrash</td></tr>
+      <tr><td>Cost ceiling</td><td>Nothing bounds the damage of any of the above</td><td>Expensive everything</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Two shapes of loop</h3>
+  <div class="compare">
+    <div><h4>Outer-process loop (this lab)</h4><p>A supervisor process starts a fresh agent context per iteration, as Huntley's shell loop does. Every iteration is a clean cold start. The supervisor is ordinary code: testable, and able to enforce budgets and breakers outside the model's reach.</p></div>
+    <div><h4>In-session loop (Stop hook)</h4><p>Claude Code's <code>ralph-wiggum</code> plugin uses a Stop hook (Chapter 2.1) that blocks the session from ending and feeds the same prompt back, until the agent outputs a completion promise or a <code>--max-iterations</code> cap is reached. Simpler to start. Context accumulates across iterations, with compaction as the pressure valve.</p></div>
+  </div>
+  <p>Claude Code now packages several loop shapes. A 2026 Anthropic post sorts them into <em>turn-based</em>, <em>goal-based</em> (<code>/goal</code>, where an evaluator model checks the stated condition each time the agent tries to stop, with a turn cap), <em>time-based</em> (<code>/loop</code> on an interval, or <code>/schedule</code> to run it in the cloud), and <em>proactive</em> loops triggered by events. Its advice matches this chapter: define clear stop criteria, pilot on a small slice, use scripts for deterministic steps, and "loops that write code need loops that check it."</p>
+</section>
+
+<section id="pacing" class="measure">
+  <h2><span class="hn">07</span>Pacing and cost: the cache TTL <span class="lvl l3">Production depth</span></h2>
+  <p>Iteration cadence interacts with the prompt cache's time-to-live (Chapter 1.2). On Anthropic's API a cached prefix lives about five minutes by default, refreshed each time it is read, or an hour at a higher write price. Idle past the TTL and the next iteration pays to write the prefix again. "Either iterate inside the TTL or accept the cost — but decide deliberately."</p>
+  <p>A worked example with illustrative prices: a 40,000-token prefix (system prompt, tools, invariant prompt, CLAUDE.md) at $3 per million input tokens. Cache writes cost 1.25× (5-minute) or 2× (1-hour) the base price, and reads 0.1×.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Cadence</th><th>TTL</th><th>Prefix cost per iteration</th><th>Prefix cost per hour</th></tr></thead>
+    <tbody>
+      <tr><td>Every 4 min (15/hr)</td><td>5 min</td><td>first $0.150, then $0.012</td><td>$0.150 + 14 × $0.012 ≈ <b>$0.32</b></td></tr>
+      <tr><td>Every 10 min (6/hr)</td><td>5 min</td><td>$0.150 every time (expired)</td><td>6 × $0.150 = <b>$0.90</b></td></tr>
+      <tr><td>Every 10 min (6/hr)</td><td>1 hour</td><td>first $0.240, then $0.012</td><td>$0.240 + 5 × $0.012 = <b>$0.30</b></td></tr>
+      <tr><td>Every 10 min (6/hr)</td><td>none</td><td>$0.120</td><td>6 × $0.120 = <b>$0.72</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>Note the second row: with a 5-minute TTL and a 10-minute cadence, caching costs <em>more</em> than not caching ($0.90 against $0.72), because every iteration pays the write premium and never reads. The prefix is usually a minority of an iteration's cost. The conversation it grows into dominates. But it is the part you control with one setting. Measure your actual cache-hit rate per iteration from traces (1.8) and pick a cadence and TTL on purpose.</p>
+</section>
+
+<section id="escalation" class="measure">
+  <h2><span class="hn">08</span>Escalation <span class="lvl l3">Production depth</span></h2>
+  <p>When the breaker opens, the budget runs out, or crashes exceed the limit, the loop stops and asks for a human. That message is the most important output of a failed run, because it decides whether the human spends two minutes or two hours on recovery. A structured escalation contains:</p>
+  <ul>
+    <li><strong>The reason</strong> (no progress, budget, crash loop, oscillation) and <strong>the specific decision needed</strong> ("F-14 is blocked on missing payment-sandbox credentials: provide them, descope F-14, or stop").</li>
+    <li><strong>The state</strong>: features by status, blocked items with their notes, HEAD, spend so far against the ceiling.</li>
+    <li><strong>The evidence</strong>: the last few iterations' summaries with trace links, recent ledger entries, and the error fingerprint if one repeated.</li>
+    <li><strong>How to resume</strong>: the exact command, and that it restarts half-open.</li>
+  </ul>
+  <p>Deliver it through a channel the human actually watches: an issue, a chat message, a PR comment. Make the delivery idempotent (2.8), so a restarted loop doesn't send the same escalation twice.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>How long can loops run?</strong> METR's time-horizon work measures the length of task (in human working time) that models complete with 50% reliability. It was about 50 minutes for Claude 3.7 Sonnet, and has doubled roughly every seven months since 2019. Loops extend <em>effective</em> horizons beyond a single run's by stitching units together. How far that composition can go before errors compound faster than checks catch them is open.</li>
+    <li><strong>Self-pacing.</strong> Loops that choose their own cadence (sleep when waiting on CI, sprint inside the cache TTL when there is work) are now product features. Pacing that optimizes cost against latency, with the cache as an explicit variable, is barely studied.</li>
+    <li><strong>Drift and fresh starts.</strong> Cursor's long runs (Chapter 2.5) still needed periodic fresh starts against "drift and tunnel vision." Every iteration here is a fresh context, but the <em>artifacts</em> can drift: plans that ossify, ledgers that accumulate superstition. Detecting artifact drift is a research problem.</li>
+    <li><strong>Proactive agents.</strong> Event-triggered loops (triage on every new issue, upgrades on every release) turn this chapter's safety machinery into always-on infrastructure. The governance questions (who approves, who is paged, who pays) become organizational.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum lists no readings for 3.4. The pattern comes from practice, so these are the practice sources, plus the measurement work that bounds what loops can achieve.</p>
+
+  <article class="paper" id="p-ralph">
+    <div class="ph">
+      <div class="kind">Practitioner essay · origin of the pattern <span class="verified">verified</span></div>
+      <h3>Ralph Wiggum as a "software engineer"</h3>
+      <div class="by">Geoffrey Huntley · July 14, 2025 · <a href="https://ghuntley.com/ralph/">ghuntley.com/ralph</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a bash loop that repeatedly feeds the same prompt to a coding agent, over specs and a plan file on disk, can build substantial software, provided you tune it like an instrument and give it fast, strong backpressure.</div>
+      <h4>Practices worth keeping</h4>
+      <ul>
+        <li><strong>One item per loop</strong>, to keep each context small. Huntley cites a usable window of roughly 170K tokens.</li>
+        <li><strong>The main context as scheduler</strong>: subagents do expensive searching and summarizing, but builds and tests run one at a time to avoid contention.</li>
+        <li><strong>Backpressure</strong>: tests, type checkers, and static analysis reject bad output, and "the wheel has got to turn fast." Language choice trades check strength against build speed.</li>
+        <li><strong>Tests that say why they matter</strong>, since the next loop won't remember the reasoning, and an explicit "no placeholders" rule against minimal stub implementations.</li>
+        <li><strong>An <code>AGENT.md</code></strong> of build and test commands that Ralph updates as it learns (Chapter 1.3's project memory).</li>
+      </ul>
+      <h4>Claims and cautions</h4>
+      <p>Huntley reports that Ralph built a new programming language (CURSED) and cites cost anecdotes from contract and hackathon work. He also reports duplicate implementations, placeholders, mornings with a broken build, and that search non-determinism is the technique's weak point. He recommends it for greenfield work, not existing codebases.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Single-author anecdotes, no controlled comparison, and a strong operator in the loop doing the tuning. This chapter's job is to replace that operator's vigilance with breakers, budgets, and escalation.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-loops">
+    <div class="ph">
+      <div class="kind">Product guidance · Anthropic <span class="verified">verified</span></div>
+      <h3>Loop engineering: getting started with loops</h3>
+      <div class="by">Delba de Oliveira, Michael Segner · June 30, 2026 · <a href="https://claude.com/blog/getting-started-with-loops">claude.com/blog/getting-started-with-loops</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> loops are "agents repeating cycles of work until a stop condition is met," they come in turn-based, goal-based, time-based, and proactive shapes, and each shape needs explicit stop criteria and verification.</div>
+      <p>The taxonomy maps onto Claude Code mechanisms: <code>/goal</code> (an evaluator model checks the condition when the agent tries to stop, with a turn cap), <code>/loop</code> (an interval on your machine, which stops if the machine sleeps), <code>/schedule</code> (cloud routines), and skills that encode verification. The cost advice is concrete: choose the simplest primitive and cheapest adequate model, pilot on a small slice, script deterministic steps, match intervals to how often the watched thing changes, and remember that dynamic workflows "can spawn hundreds of agents."</p>
+      <h4>Where to be skeptical</h4>
+      <p>Product documentation describing a specific, evolving toolset. Use it for the taxonomy and the checklists. The safety machinery in this chapter (breakers, restart limits, durable loop state) is what you add when the loop runs unattended.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-horizon">
+    <div class="ph">
+      <div class="kind">Research paper · METR · NeurIPS 2025 <span class="verified">verified on arXiv</span></div>
+      <h3>Measuring AI Ability to Complete Long Software Tasks</h3>
+      <div class="by">Thomas Kwa, Ben West, Joel Becker, et al. · arXiv:2503.14499 · <a href="https://arxiv.org/abs/2503.14499">arxiv.org/abs/2503.14499</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> measure models by the human-time length of tasks they complete with 50% reliability; that "time horizon" was about 50 minutes for Claude 3.7 Sonnet and has doubled roughly every seven months since 2019.</div>
+      <p>The authors timed human experts on a suite of software and research tasks, ran models on the same tasks, and fit, per model, the task length at which success crosses 50%. They attribute the growth mainly to greater reliability, better adaptation to mistakes, and improved reasoning and tool use, and they note that if the trend continues and generalizes, month-long software tasks could become automatable within about five years.</p>
+      <h4>For this chapter</h4>
+      <p>A loop is a way to run beyond a single run's horizon by composing units that each fit within it. The paper's emphasis on reliability explains why that works only with verification. If each unit succeeds with probability <em>p</em> and failures go unnoticed, a chain of <em>n</em> units succeeds with probability <em>pⁿ</em>. The Stop hook, the evaluator (3.5), and the detector (3.3) exist to turn unnoticed failures into retried ones.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Task suites are curated and automatically scorable, and the 50% threshold is a choice. The horizon at higher reliability (80%, 95%) is much shorter, and unattended loops need high reliability per unit.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 3.4 — <code>workflows/loop.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement an outer loop with an invariant prompt, a no-progress circuit breaker, a budget ceiling, crash-resume from the trace, and structured escalation. Run it unattended for four hours on a real multi-feature project. Report features completed, total cost, number of circuit-breaker trips, and the cause of each.</p>
+<div class="file"><span>workflows/loop.py</span><span>supervisor over hx.run (2.8) and state.py (3.3)</span></div>
+<pre><code><span class="t-k">import</span> asyncio, collections, hashlib, json, random, time
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, replace
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> LoopConfig:
+    prompt: Path                         <span class="t-c"># invariant: read once, same bytes every iteration</span>
+    max_usd: float                       <span class="t-c"># whole-run ceiling</span>
+    per_iter_usd: float                  <span class="t-c"># per-iteration ceiling (2.8 admission inside)</span>
+    iter_turns: int = <span class="t-n">40</span>
+    max_iters: int = <span class="t-n">500</span>
+    no_progress_k: int = <span class="t-n">3</span>                <span class="t-c"># breaker threshold</span>
+    max_restarts: int = <span class="t-n">5</span>                 <span class="t-c"># crash intensity: at most this many…</span>
+    restart_window_s: float = <span class="t-n">900</span>       <span class="t-c"># …within this window</span>
+    pace_s: float = <span class="t-n">0</span>                     <span class="t-c"># sleep between iterations (see cache TTL, Section 07)</span>
+
+<span class="t-k">def</span> fingerprint(root: Path) -&gt; str:
+    <span class="t-s">"""Durable progress only: statuses, HEAD's tree (catches commit-then-revert), ledger size."""</span>
+    statuses = json.dumps({f.id: f.status <span class="t-k">for</span> f <span class="t-k">in</span> FeatureStore(root).load()}, sort_keys=<span class="t-k">True</span>)
+    tree = git(root, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD^{tree}"</span>).stdout.strip()
+    ledger = len(Ledger(root / <span class="t-s">".hx/state/ledger.jsonl"</span>).current())
+    <span class="t-k">return</span> hashlib.sha256(<span class="t-s">f"{statuses}|{tree}|{ledger}"</span>.encode()).hexdigest()
+
+<span class="t-k">def</span> full_jitter(attempt: int, base: float = <span class="t-n">2.0</span>, cap: float = <span class="t-n">300.0</span>) -&gt; float:
+    <span class="t-k">return</span> random.uniform(<span class="t-n">0</span>, min(cap, base * <span class="t-n">2</span> ** attempt))
+
+<span class="t-k">class</span> TransientError(Exception): <span class="t-k">pass</span>                     <span class="t-c"># raised by hx for overload/rate-limit/network after its own retries</span>
+
+<span class="t-k">async def</span> loop(cfg: LoopConfig, run_cfg, log: ProgressLog, notify) -&gt; dict:
+    root, prompt = run_cfg.cwd, cfg.prompt.read_text()
+    prompt_id = hashlib.sha256(prompt.encode()).hexdigest()[:<span class="t-n">12</span>]
+    past = [e <span class="t-k">for</span> e <span class="t-k">in</span> log.entries() <span class="t-k">if</span> e[<span class="t-s">"kind"</span>] == <span class="t-s">"iteration"</span>]      <span class="t-c"># crash-resume: rebuild loop state from the log</span>
+    spent, start = sum(e[<span class="t-s">"cost"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> past), len(past)
+    resumed = any(e[<span class="t-s">"kind"</span>] == <span class="t-s">"escalated"</span> <span class="t-k">for</span> e <span class="t-k">in</span> log.entries()[-<span class="t-n">3</span>:])
+    stale = cfg.no_progress_k - <span class="t-n">1</span> <span class="t-k">if</span> resumed <span class="t-k">else</span> <span class="t-n">0</span>                 <span class="t-c"># half-open after a human acted: one probe</span>
+    recent_trees = collections.deque(maxlen=<span class="t-n">6</span>)
+    restarts, transient = collections.deque(), <span class="t-n">0</span>
+    last = fingerprint(root)
+
+    <span class="t-k">for</span> i <span class="t-k">in</span> range(start, cfg.max_iters):
+        <span class="t-k">if</span> all_features_done(root):
+            log.append(<span class="t-s">"finished"</span>, detail=<span class="t-s">"all features done"</span>, spent=round(spent, <span class="t-n">2</span>))
+            <span class="t-k">return</span> {<span class="t-s">"status"</span>: <span class="t-s">"done"</span>, <span class="t-s">"spent"</span>: spent, <span class="t-s">"iterations"</span>: i}
+        <span class="t-k">if</span> spent + cfg.per_iter_usd &gt; cfg.max_usd:
+            <span class="t-k">return await</span> escalate(<span class="t-s">"budget"</span>, root, log, spent, notify)
+        <span class="t-k">try</span>:
+            r = <span class="t-k">await</span> hx.run(prompt, replace(run_cfg, max_usd=min(cfg.per_iter_usd, cfg.max_usd - spent),
+                                             max_turns=cfg.iter_turns))
+            transient = <span class="t-n">0</span>
+        <span class="t-k">except</span> TransientError <span class="t-k">as</span> e:
+            transient += <span class="t-n">1</span>
+            log.append(<span class="t-s">"transient"</span>, detail=str(e)[:<span class="t-n">200</span>], attempt=transient)
+            <span class="t-k">await</span> asyncio.sleep(full_jitter(transient))
+            <span class="t-k">continue</span>
+        <span class="t-k">except</span> Exception <span class="t-k">as</span> e:                                    <span class="t-c"># harness bug, OOM, killed subprocess</span>
+            now = time.time(); restarts.append(now)
+            <span class="t-k">while</span> restarts <span class="t-k">and</span> now - restarts[<span class="t-n">0</span>] &gt; cfg.restart_window_s:
+                restarts.popleft()
+            log.append(<span class="t-s">"crash"</span>, detail=<span class="t-s">f"{type(e).__name__}: {e}"</span>[:<span class="t-n">300</span>], restarts=len(restarts))
+            <span class="t-k">if</span> len(restarts) &gt; cfg.max_restarts:
+                <span class="t-k">return await</span> escalate(<span class="t-s">"crash_loop"</span>, root, log, spent, notify)
+            <span class="t-k">continue</span>
+        spent += r.cost_usd
+        log.append(<span class="t-s">"iteration"</span>, i=i, status=r.status, cost=round(r.cost_usd, <span class="t-n">4</span>), trace=r.session_id, prompt=prompt_id)
+        now_fp, tree = fingerprint(root), git(root, <span class="t-s">"rev-parse"</span>, <span class="t-s">"HEAD^{tree}"</span>).stdout.strip()
+        oscillating = bool(recent_trees) <span class="t-k">and</span> tree != recent_trees[-<span class="t-n">1</span>] <span class="t-k">and</span> tree <span class="t-k">in</span> recent_trees   <span class="t-c"># moved, but back to a recent state</span>
+        recent_trees.append(tree)
+        stale = stale + <span class="t-n">1</span> <span class="t-k">if</span> (now_fp == last <span class="t-k">or</span> oscillating) <span class="t-k">else</span> <span class="t-n">0</span>
+        last = now_fp
+        <span class="t-k">if</span> stale &gt;= cfg.no_progress_k:
+            <span class="t-k">return await</span> escalate(<span class="t-s">"oscillation"</span> <span class="t-k">if</span> oscillating <span class="t-k">else</span> <span class="t-s">"no_progress"</span>, root, log, spent, notify)
+        <span class="t-k">if</span> cfg.pace_s:
+            <span class="t-k">await</span> asyncio.sleep(cfg.pace_s)
+    <span class="t-k">return await</span> escalate(<span class="t-s">"max_iterations"</span>, root, log, spent, notify)</code></pre>
+<pre class="solo"><code>ASKS = {
+    <span class="t-s">"no_progress"</span>: <span class="t-s">"Three iterations changed nothing durable. Read the blocked notes and last traces; unblock, re-scope, or stop."</span>,
+    <span class="t-s">"oscillation"</span>: <span class="t-s">"The code is cycling between states. Decide between the competing approaches (see recent commits)."</span>,
+    <span class="t-s">"budget"</span>: <span class="t-s">"The run's ceiling would be exceeded by another iteration. Raise it, re-scope, or stop."</span>,
+    <span class="t-s">"crash_loop"</span>: <span class="t-s">"The harness crashed repeatedly; this is a harness or environment fault, not an agent one."</span>,
+    <span class="t-s">"max_iterations"</span>: <span class="t-s">"Iteration cap reached with work remaining. Review progress before extending."</span>,
+}
+
+<span class="t-k">async def</span> escalate(reason: str, root: Path, log: ProgressLog, spent: float, notify) -&gt; dict:
+    feats = FeatureStore(root).load()
+    n = sum(e[<span class="t-s">"kind"</span>] == <span class="t-s">"escalated"</span> <span class="t-k">for</span> e <span class="t-k">in</span> log.entries())     <span class="t-c"># which escalation of this run this is</span>
+    report = {
+        <span class="t-s">"reason"</span>: reason, <span class="t-s">"ask"</span>: ASKS[reason], <span class="t-s">"spent_usd"</span>: round(spent, <span class="t-n">2</span>),
+        <span class="t-s">"head"</span>: git(root, <span class="t-s">"rev-parse"</span>, <span class="t-s">"--short"</span>, <span class="t-s">"HEAD"</span>).stdout.strip(),
+        <span class="t-s">"features"</span>: dict(collections.Counter(f.status <span class="t-k">for</span> f <span class="t-k">in</span> feats)),
+        <span class="t-s">"blocked"</span>: [{<span class="t-s">"id"</span>: f.id, <span class="t-s">"note"</span>: f.note} <span class="t-k">for</span> f <span class="t-k">in</span> feats <span class="t-k">if</span> f.status == <span class="t-s">"blocked"</span>],
+        <span class="t-s">"recent"</span>: log.entries()[-<span class="t-n">6</span>:],
+        <span class="t-s">"resume"</span>: <span class="t-s">"python -m workflows.loop --resume   # restarts half-open: one probe iteration"</span>,
+    }
+    (root / <span class="t-s">".hx/state/ESCALATION.json"</span>).write_text(json.dumps(report, indent=<span class="t-n">1</span>))
+    log.append(<span class="t-s">"escalated"</span>, detail=reason, spent=round(spent, <span class="t-n">2</span>))
+    <span class="t-k">await</span> notify(report, idempotency_key=<span class="t-s">f"{report['head']}:{reason}:{n}"</span>)   <span class="t-c"># 2.8: once per event, never twice</span>
+    <span class="t-k">return</span> {<span class="t-s">"status"</span>: <span class="t-s">"escalated"</span>, **report}</code></pre>
+  <p>Details worth noticing. The loop's state (iteration count, spend) comes from the progress log, so <code>kill -9</code> on the supervisor and a restart lose nothing and can't reset the budget. Each iteration's cost ceiling is the smaller of the per-iteration cap and what's left of the run's, so the final iteration can't overshoot. The prompt's hash goes into every iteration record, so a mid-run prompt change is visible in the reconstruction. And escalation writes its report to disk <em>before</em> notifying, so a failed notification doesn't lose it. The notification's idempotency key includes the escalation's sequence number, so a restarted supervisor can't page twice for one event, but a failed half-open probe after a human's fix does page again.</p>
+  <h3>The run and the report</h3>
+  <p>Choose a real multi-feature project (Lab 3.2's 20-feature project works), set a ceiling you'd accept losing entirely, and start the loop. Then don't touch it for four hours. Afterwards, produce the report from artifacts alone: a script that reads the progress log, git log (trailers and notes), feature store, and traces, and prints a timeline. For each iteration it shows the feature worked on, status transitions, commits, cost, cache-hit rate, and any breaker, crash, or escalation event. Summarize features completed, total and per-feature cost, iterations per feature, breaker trips with causes, and the false-completion rate from Chapter 3.3's detector.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 3.4 — four hours, hands off</span>
+    <p><strong>4 hours unattended, zero human intervention, no runaway spend</strong>, and a <strong>coherent artifact trail you can reconstruct the whole run from</strong>.</p>
+  </div>
+  <p>"No runaway spend" means total spend at or below the ceiling, and no single iteration above its per-iteration cap. "Reconstruct" means your timeline script, run on the artifacts by someone who didn't watch, answers: what was built, in what order, at what cost, what went wrong, and why the loop stopped. A run that escalated partway through can still pass if the escalation was correct (the breaker tripped for a real reason) and the report made the cause clear. A loop that correctly stops itself is a success of this chapter's machinery.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why fingerprint HEAD's <em>tree</em> rather than its commit hash?</summary><div class="a"><p>A revert creates a new commit whose tree equals an earlier tree. Commit hashes always change, so an agent that commits and reverts in alternation looks like it's progressing. Tree hashes repeat, so the breaker sees oscillation.</p></div></details>
+  <details class="q"><summary>Why don't uncommitted edits count as progress?</summary><div class="a"><p>They aren't durable. A context death or crash can lose them, and the next iteration may discard them. Counting only committed state also rewards Chapter 3.3's discipline: commit at each green unit.</p></div></details>
+  <details class="q"><summary>Iterations run every 10 minutes with a 5-minute cache TTL. What happens to prefix cost, and what are your two options?</summary><div class="a"><p>Every iteration finds the cache expired and pays the write premium (1.25× base) without ever reading, which is worse than no caching. Either iterate inside the TTL (for example every 4 minutes), or switch to the 1-hour TTL, paying 2× once per hour and reading at 0.1× after that.</p></div></details>
+  <details class="q"><summary>What's the difference between how the loop handles a transient error and a crash?</summary><div class="a"><p>Transient errors (overload, rate limits, network) get exponential backoff with full jitter and a retry, because the cause is external and temporary. Crashes get a restart with an intensity limit: more than <em>N</em> within a window means something systematic is wrong, so the loop escalates rather than restarting forever.</p></div></details>
+  <details class="q"><summary>Remove the circuit breaker but keep everything else. What's the likely failure?</summary><div class="a"><p>Expensive thrash. A stuck agent (blocked feature, broken environment, ambiguous spec) keeps producing busy iterations that change nothing durable, until the cost ceiling stops it, having spent the whole budget on no progress.</p></div></details>
+  <details class="q"><summary>Why does the supervisor rebuild its iteration count and spend from the progress log on startup?</summary><div class="a"><p>So the loop process itself can crash and restart without losing state or resetting its budget. The loop's own state needs the same durability as the agent's. Otherwise a crash-restart cycle could spend the ceiling many times over.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Ralph loop</dt><dd>Repeatedly invoking an agent with the same prompt over durable state; each pass does one unit.</dd>
+    <dt>Invariant prompt</dt><dd>A prompt whose bytes don't change across iterations: stable behavior, stable cache prefix.</dd>
+    <dt>State fingerprint</dt><dd>A hash of durable progress (statuses, tree, ledger) used to detect whether an iteration changed anything.</dd>
+    <dt>Circuit breaker</dt><dd>A guard with closed, open, and half-open states that stops repeated futile attempts.</dd>
+    <dt>Full jitter</dt><dd>Backoff delay drawn uniformly between zero and the exponential cap.</dd>
+    <dt>Restart intensity</dt><dd>The maximum number of restarts allowed within a time window before escalating (from Erlang/OTP supervisors).</dd>
+    <dt>Escalation report</dt><dd>A structured stop message: reason, the decision needed, state, evidence, and how to resume.</dd>
+    <dt>Time horizon</dt><dd>METR's measure: the human-time length of tasks a model completes with 50% reliability.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>The curriculum lists no readings for 3.4. Huntley's essay and the Anthropic loop post were read on their sites. The <code>ralph-wiggum</code> plugin's mechanics (Stop hook, iteration cap, completion promise) are summarized from its documentation and third-party descriptions, so check your installed version. METR's time-horizon paper was read on arXiv. The circuit breaker is from Nygard's <em>Release It!</em>, full jitter from Marc Brooker's AWS Architecture Blog post "Exponential Backoff and Jitter" (2015), and restart intensity from Erlang/OTP's supervisor design. The cache arithmetic uses illustrative prices and Anthropic's published multipliers (Chapter 1.2). Check current pricing. The supervisor code was exercised on 2026-10-16 against stubbed agents for six scenarios (progress to completion, stuck, oscillating commits, budget exhaustion, crash loop, transient error) and a kill-and-resume run (spend preserved, half-open probe, intact log chain).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="3-3-state-artifacts-and-commit-discipline.html"><span>← Previous</span>3.3 State artifacts &amp; commit discipline</a>
+  <a class="next" href="3-5-planner-generator-evaluator.html"><span>Next →</span>3.5 Planner / generator / evaluator</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 3.4 · Part III · Workflow Patterns.</p></footer>
+</main>
+</div>
+</body>
+</html>

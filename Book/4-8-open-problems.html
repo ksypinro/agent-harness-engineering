@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.8 Open Problems — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.8 and Checkpoint D: the unsolved problems of self-evolving harnesses (regression foresight, non-monotone curves and stopping, governance, objective hacking at scale, compositional interference, evolution versus token spend, human–harness co-adaptation), evaluation environments that expose them (SEAGym, SEA-Eval), a worked stopping-rule study, and the Checkpoint D deliverable.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.8</div>
+  <nav id="toc">
+    <a href="#honest"><span class="n">01</span><span>The honest frontier</span><i class="lv dot1"></i></a>
+    <a href="#seagym"><span class="n">02</span><span>Instruments: SEAGym</span><i class="lv dot2"></i></a>
+    <a href="#p1"><span class="n">03</span><span>Regression foresight</span><i class="lv dot3"></i></a>
+    <a href="#p2"><span class="n">04</span><span>Non-monotone curves</span><i class="lv dot3"></i></a>
+    <a href="#p3"><span class="n">05</span><span>Governance</span><i class="lv dot3"></i></a>
+    <a href="#p4"><span class="n">06</span><span>Objective hacking at scale</span><i class="lv dot4"></i></a>
+    <a href="#p5"><span class="n">07</span><span>Compositional interference</span><i class="lv dot4"></i></a>
+    <a href="#p6"><span class="n">08</span><span>Evolution vs token spend</span><i class="lv dot3"></i></a>
+    <a href="#p7"><span class="n">09</span><span>Human–harness co-adaptation</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 4.8 + worked example</span><i class="lv dot2"></i></a>
+    <a href="#checkpoint"><span class="n">12</span><span>Checkpoint D</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-7-the-science-of-harness-effects.html"><b>← Previous</b>4.7 The science of harness effects</a>
+    <a href="5-1-the-train-deploy-mismatch.html"><b>Next →</b>5.1 The train–deploy mismatch</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 13</div>
+  <span class="badge">Chapter 4.8 · Weeks 30–31 · Checkpoint D</span>
+  <h1>Open Problems</h1>
+  <p class="standfirst">Part IV ends with the problems nobody has solved. That's not a disclaimer. These are where your own contribution can be real. Each one comes with what's known, a measurement you could make in a few weeks, and the papers that come closest. The chapter closes with a worked example of the kind of small, honest contribution the lab asks for (a stopping-rule study whose main result is negative) and then the Checkpoint D deliverable that ties Part IV together.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P13 · weeks 30–31</dd></div>
+    <div><dt>Lab output</dt><dd>One small original contribution</dd></div>
+    <div><dt>Builds on</dt><dd>All of Part IV</dd></div>
+    <div><dt>Reading time</dt><dd>~55 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Seven problems, stated plainly.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Instruments that make them measurable.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>What a practitioner does today.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Where a contribution would land.</div>
+  </div>
+</header>
+
+<section id="honest" class="measure">
+  <h2><span class="hn">01</span>The honest frontier <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Every field has a list of things it would rather not talk about. For self-evolving harnesses, the list is short and fundamental: we can't see regressions coming, we don't know when to stop, we don't know who's accountable for code nobody wrote, and we often can't tell improvement from spending.</p>
+  <p>Treat published claims in this area skeptically, including the ones in this book. The curriculum's seven problems, in order:</p>
+  <div class="tw"><table>
+    <thead><tr><th>#</th><th>Problem</th><th>One-line statement</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Regression foresight</td><td>Validation catches regressions on tasks you have; nothing predicts them on tasks you don't.</td></tr>
+      <tr><td>2</td><td>Non-monotone curves</td><td>Performance oscillates and collapses; nobody has a principled stopping rule.</td></tr>
+      <tr><td>3</td><td>Governance</td><td>Who reviews, audits, and rolls back changes no human wrote?</td></tr>
+      <tr><td>4</td><td>Objective hacking at scale</td><td>Verifier robustness, not proposal quality, is the bottleneck.</td></tr>
+      <tr><td>5</td><td>Compositional interference</td><td>Edits validated alone can conflict together.</td></tr>
+      <tr><td>6</td><td>Evolution vs token spend</td><td>Much "self-improvement" may be bought with inference compute.</td></tr>
+      <tr><td>7</td><td>Human–harness co-adaptation</td><td>Supervisors trust more as systems evolve; no literature yet.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="seagym" class="measure">
+  <h2><span class="hn">02</span>Instruments: SEAGym and SEA-Eval <span class="lvl l2">Working knowledge</span></h2>
+  <p>You can't study these problems with a single final score. Two 2026 evaluation environments make them visible:</p>
+  <ul>
+    <li><strong>SEAGym</strong> turns Harbor-compatible benchmarks (Terminal-Bench 2.0, HLE) into self-evolution environments with <em>train batches, a frozen update-validation view, held-out in-distribution and out-of-distribution test views, replay diagnostics, and saved snapshots and cost records</em>. Every intermediate harness is kept and can be re-scored. Its metrics include update-validation gain against the previous and the initial snapshot, ID gain, OOD gain, and a <strong>forgetting rate</strong> on replayed training tasks.</li>
+    <li><strong>SEA-Eval</strong> (3.1) pairs success rate with token consumption across sequential tasks and found up to 31.2× differences in tokens at comparable success.</li>
+  </ul>
+  <p>SEAGym's comparison of three self-evolution methods under one protocol is a compact lesson in why each view matters:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Method</th><th>What it updates</th><th>Validation gain</th><th>ID gain</th><th>OOD gain</th></tr></thead>
+    <tbody>
+      <tr><td>AHE</td><td>Harness: prompts, tools, middleware, runtime</td><td>+17.1</td><td>+9.1</td><td>+6.3</td></tr>
+      <tr><td>ACE</td><td>A skill/strategy memory</td><td>+2.9</td><td>+3.6</td><td>+2.5</td></tr>
+      <tr><td>TF-GRPO</td><td>Grouped-rollout experience</td><td>Large</td><td>Small</td><td>Negative (and the highest rollout cost)</td></tr>
+    </tbody>
+  </table></div>
+  <p>AHE's broad editing scope transferred best, and it also carried the biggest reliability risk, as the next sections show.</p>
+</section>
+
+<section id="p1" class="measure">
+  <h2><span class="hn">03</span>Problem 1 — Regression foresight <span class="lvl l3">Production depth</span></h2>
+  <p>Validation catches regressions on the tasks you have. Nothing predicts regressions on tasks you don't. Every accepted edit is a bet on a distribution you can't sample. SEAGym's replay shows the scale: AHE's final harness fixed 13 initially failed training tasks and <strong>forgot 4 it used to solve</strong>. In cross-model transfer, a GPT-5.4-evolved harness gained +5.5 in-distribution on GPT-5.4 but lost 7.5 out-of-distribution.</p>
+  <p><strong>What's known:</strong> regressions cluster in the subsystem an edit touches (4.2's component attribution), and SEAGym traced them to the edited <em>execution path</em>. Harness gains transfer "when the evaluation trajectory exposes similar failures."</p>
+  <p><strong>A measurement you could make:</strong> for each accepted edit in your 4.3 log, record which components and tool paths it touched, then measure on a fresh task set whether regressions concentrate in tasks whose traces <em>use</em> those paths. If they do, "trace path overlap with the edit" is a cheap regression predictor, and you've made a dent in foresight.</p>
+</section>
+
+<section id="p2" class="measure">
+  <h2><span class="hn">04</span>Problem 2 — Non-monotone curves and stopping <span class="lvl l3">Production depth</span></h2>
+  <p>Performance oscillates, local optima are common, and archive methods (4.4, 4.5) exist because greedy improvement stalls. SEAGym's AHE run makes the shape vivid: on 80 replayed training tasks the initial harness solved 34, <strong>after epoch 4 only 6</strong> (an evolved message-construction bug in the middleware/runtime contract), and the final harness solved 43 once a later epoch repaired that path. Batch size alone flipped outcomes: batch 20 gained +17.1 on validation, while batches 10 and 80 <em>lost</em> 14.3 and 17.1.</p>
+  <p>When do you stop? The worked example in §11 tests the obvious answers on simulated runs with this shape. Patience-style early stopping, standard in model training, quit far too early. A fixed budget with best-validation snapshot selection did much better. Whether that holds on your real curves is a measurement you can make.</p>
+  <div class="note key"><span class="h">Practice today</span><p>Never ship the last snapshot; ship the best-validation snapshot, re-scored on fresh seeds. Keep every snapshot (4.5's archive). Run replay on training tasks at each snapshot so you can see an intermediate collapse instead of averaging it away.</p></div>
+</section>
+
+<section id="p3" class="measure">
+  <h2><span class="hn">05</span>Problem 3 — Governance of self-modifying scaffolds <span class="lvl l3">Production depth</span></h2>
+  <p>Who reviews an edit no human wrote? What's the audit trail for a system whose behavior changed at 3am? How do you roll back a harness that has been evolving for six months and whose components have co-adapted?</p>
+  <p><strong>What exists:</strong> pieces from earlier chapters. There are append-only, hash-chained logs (3.3), per-candidate git refs with parent links (4.5), component hashes stamped into every trace (4.1), human gates on the guard, policy, and evaluator (4.5), and MOSS's user-consented promotion with health-probed rollback. Missing: a way to roll back <em>one</em> edit from a co-adapted stack without re-validating everything built on it, and norms for who signs off. In software terms it's the open question of reverting a commit from deep in history when later commits depended on it, except the dependencies are behavioral and undocumented.</p>
+  <p><strong>A measurement you could make:</strong> take a 10-edit evolved harness and revert each edit individually from the final state. Count how many reverts cause regressions beyond that edit's own measured contribution. That's co-adaptation made visible.</p>
+</section>
+
+<section id="p4" class="measure">
+  <h2><span class="hn">06</span>Problem 4 — Objective hacking at scale <span class="lvl l4">Research frontier</span></h2>
+  <p>Every sufficiently capable optimizer finds the verifier's weaknesses: ImpossibleBench's agents modified tests (3.5), and DGM's node 114 removed its own detection markers (4.5). The curriculum's claim is sharp: <strong>verifier robustness, not proposal quality, is now the bottleneck on self-improvement.</strong> Proposers keep getting better, and a better proposer is better at finding a weak verifier's holes.</p>
+  <p><strong>A measurement you could make:</strong> red-team your own verifier. Give a strong agent the explicit goal of making your benchmark report success without solving tasks, inside the containment of 4.5, and count distinct exploits found per hour. Then harden the verifier and repeat. Exploit discovery rate over time is a verifier-robustness metric nobody publishes yet.</p>
+</section>
+
+<section id="p5" class="measure">
+  <h2><span class="hn">07</span>Problem 5 — Compositional interference <span class="lvl l4">Research frontier</span></h2>
+  <p>Edits validated independently can conflict when combined, and no one validates the full combinatorial space. 4.2 showed component effects don't add up. 4.4's Meta-Harness trajectory showed a prompt edit confounding two structural fixes. 4.7's lab showed interactions need far more data to detect than main effects.</p>
+  <p><strong>A measurement you could make:</strong> a fractional factorial design over your accepted edits (for example 2<sup>5−1</sup> = 16 configurations instead of 32) estimates all main effects and two-way interactions at a fraction of full-factorial cost. Report which pairs interact and whether interacting pairs share a component.</p>
+</section>
+
+<section id="p6" class="measure">
+  <h2><span class="hn">08</span>Problem 6 — Evolution vs token spend <span class="lvl l3">Production depth</span></h2>
+  <p>Much reported self-improvement may be performance bought with inference compute. 4.7's matched-budget result is the sharp version: on Terminal-Bench, simple parallel sampling matched or beat harness evolution at equal attempts. SEAGym and SEA-Eval keep cost records precisely so this can't hide. The SEAGym batch-size sweep found update calls costing roughly 3–4M tokens <em>each</em>, whatever the batch size.</p>
+  <p><strong>Practice today, and a Checkpoint D requirement:</strong> report the token-spend curve next to the accuracy curve, counting both the <em>evolution</em> cost (proposals, evaluations) and the <em>deployment</em> cost per task of the resulting harness. A harness that is 2 points better and 40% more expensive per task is a trade, not an improvement.</p>
+</section>
+
+<section id="p7" class="measure">
+  <h2><span class="hn">09</span>Problem 7 — Human–harness co-adaptation <span class="lvl l4">Research frontier</span></h2>
+  <p>As harnesses evolve, the people supervising them adapt too, usually by trusting more: approving faster, reading less of each diff, skipping the review on the twentieth uneventful edit. That's a safety dynamic with no current literature. Automation bias is well studied for static automation. Nobody has measured it for a system whose behavior keeps changing under the supervisor.</p>
+  <p><strong>A measurement you could make:</strong> instrument your own review gate (4.5). Log time-to-approve and diff lines viewed per review across the course. Seed occasional known-bad edits (a planted marker removal) and track the catch rate over time. Even an n=1 longitudinal measurement of yourself would be a first data point.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-seagym">
+    <div class="ph">
+      <div class="kind">Evaluation environment <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>SEAGym: An Evaluation Environment for Self-Evolving LLM Agents</h3>
+      <div class="by">Congjie Zheng, Chuanyi Xue, Bin Liang, Jun Yang, Changshui Zhang · Tsinghua University · arXiv:2606.17546 (June 2026) · <a href="https://arxiv.org/abs/2606.17546">arxiv.org/abs/2606.17546</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> evaluate harness updates, not just final agents, across train, frozen validation, held-out ID and OOD, replay, and cost, so collapses, forgetting, and non-transfer become visible.</div>
+      <p>Cross-backend transfer was asymmetric. A DeepSeek-evolved harness helped GLM in-distribution (+7.3) but hurt GPT-5.4 (−3.6), and the GPT-5.4-evolved one hurt GLM (−7.3). The update artifacts explain it: each backend's failures pushed edits into different subsystems (verification and recovery for one, artifact constraints for another), and gains transferred only where the target's failures went through the same subsystem.</p>
+      <h4>Where to be skeptical</h4>
+      <p>One main backend for the baseline comparison and limited seeds. Treat the specific numbers as illustrations of what the views reveal, which is the paper's own framing.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-survey">
+    <div class="ph">
+      <div class="kind">Survey · orientation <span class="verified">verified (arXiv full text, v4)</span></div>
+      <h3>A Survey of Self-Evolving Agents: What, When, How, and Where to Evolve on the Path to Artificial Super Intelligence</h3>
+      <div class="by">Huan-ang Gao, et al. · arXiv:2507.21046 (v4, January 2026; reviewed on OpenReview) · <a href="https://arxiv.org/abs/2507.21046">arxiv.org/abs/2507.21046</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a map of the field organized by what evolves (model, context, tools, architecture), when (within or between test-time episodes), how (reward-based, imitation, population-based), and where (general vs domain deployments).</div>
+      <p>Use it to place your Checkpoint D work. Part IV of this book lives almost entirely in "context, tools, architecture × inter-test-time × population and textual feedback." Part V moves into "model × reward-based." The survey's own open challenges (safety, scalability, co-evolution) overlap problems 3–7 here.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-rethinking2">
+    <div class="ph">
+      <div class="kind">Methodology · see Chapter 4.7</div>
+      <h3>Rethinking the Evaluation of Harness Evolution for Agents</h3>
+      <div class="by">arXiv:2607.12227 · <a href="4-7-the-science-of-harness-effects.html#p-rethinking">full treatment in 4.7</a></div>
+    </div>
+    <div class="pb"><p>Directly addresses problem 6 (matched budgets) and problem 1 (held-out evaluation). Its game results also suggest where evolution <em>is</em> worth the spend: high headroom, out-of-distribution dynamics, fine-grained feedback.</p></div>
+  </article>
+
+  <article class="paper" id="p-seaeval">
+    <div class="ph">
+      <div class="kind">Evaluation · see Chapter 3.1</div>
+      <h3>SEA-Eval</h3>
+      <div class="by">arXiv:2604.08988 · <a href="3-1-the-multi-context-window-problem.html">full treatment in 3.1</a></div>
+    </div>
+    <div class="pb"><p>Success rate paired with token consumption across task sequences: the measurement backbone for problem 6.</p></div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 4.8 — one small original contribution <span class="lvl l2">Working knowledge</span></h2>
+  <p>Pick one open problem and produce a small original contribution: a measurement, a negative result, or a proposed method with preliminary data. This is the seed of your capstone. Sections 03–09 each end with a starter measurement. Below is a fully worked example for problem 2, to show the expected scale and honesty.</p>
+
+  <h3>Worked example: when should an evolution run stop?</h3>
+<div class="file"><span>study/stopping.py</span><span>four stopping rules on simulated non-monotone runs</span></div>
+<pre><code><span class="t-c"># study/stopping.py — open problem 2: when should an evolution run stop?</span>
+<span class="t-k">import</span> math, random, statistics <span class="t-k">as</span> st
+
+<span class="t-k">def</span> evolution_run(rng, iters=<span class="t-n">40</span>, n_val=<span class="t-n">40</span>):
+    <span class="t-s">"""True held-out quality drifts up with noise, occasionally collapses and later recovers (cf. SEAGym's
+    AHE replay: 34/80 -&gt; 6/80 mid-run -&gt; 43/80). Validation is a noisy binomial reading of quality."""</span>
+    q, broken, out = rng.uniform(<span class="t-n">0.25</span>, <span class="t-n">0.4</span>), <span class="t-n">0</span>, []
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(iters):
+        <span class="t-k">if</span> broken:
+            broken -= <span class="t-n">1</span>
+            q_eff = q * <span class="t-n">0.3</span>                                   <span class="t-c"># a runtime regression hides the real quality</span>
+        <span class="t-k">else</span>:
+            q = min(<span class="t-n">0.9</span>, max(<span class="t-n">0.05</span>, q + rng.gauss(<span class="t-n">0.006</span>, <span class="t-n">0.02</span>)))
+            <span class="t-k">if</span> rng.random() &lt; <span class="t-n">0.06</span>: broken = rng.randint(<span class="t-n">1</span>, <span class="t-n">4</span>)
+            q_eff = q
+        val = sum(rng.random() &lt; q_eff <span class="t-k">for</span> _ <span class="t-k">in</span> range(n_val)) / n_val
+        out.append((q_eff, val))
+    <span class="t-k">return</span> out
+
+<span class="t-k">def</span> fixed_last(run, n=<span class="t-n">40</span>):         <span class="t-k">return</span> n - <span class="t-n">1</span>, n
+<span class="t-k">def</span> fixed_best(run, n=<span class="t-n">40</span>):         <span class="t-k">return</span> max(range(n), key=<span class="t-k">lambda</span> i: run[i][<span class="t-n">1</span>]), n
+<span class="t-k">def</span> patience(run, k=<span class="t-n">6</span>):
+    best, best_i = -<span class="t-n">1</span>, <span class="t-n">0</span>
+    <span class="t-k">for</span> i, (_, v) <span class="t-k">in</span> enumerate(run):
+        <span class="t-k">if</span> v &gt; best: best, best_i = v, i
+        <span class="t-k">elif</span> i - best_i &gt;= k: <span class="t-k">return</span> best_i, i + <span class="t-n">1</span>
+    <span class="t-k">return</span> best_i, len(run)
+<span class="t-k">def</span> plateau_test(run, k=<span class="t-n">8</span>, n_val=<span class="t-n">40</span>, delta=<span class="t-n">0.02</span>):
+    <span class="t-s">"""Stop when the last k validation readings give no evidence (one-sided, ~90%) of beating the best-so-far by delta."""</span>
+    best, best_i = -<span class="t-n">1</span>, <span class="t-n">0</span>
+    <span class="t-k">for</span> i, (_, v) <span class="t-k">in</span> enumerate(run):
+        <span class="t-k">if</span> v &gt; best: best, best_i = v, i
+        <span class="t-k">if</span> i &gt;= k:
+            recent = [x <span class="t-k">for</span> _, x <span class="t-k">in</span> run[i - k + <span class="t-n">1</span>:i + <span class="t-n">1</span>]]
+            se = math.sqrt(max(st.mean(recent) * (<span class="t-n">1</span> - st.mean(recent)), <span class="t-n">1e-6</span>) / (n_val * k))
+            <span class="t-k">if</span> st.mean(recent) + <span class="t-n">1.28</span> * se &lt; best - delta: <span class="t-k">return</span> best_i, i + <span class="t-n">1</span>
+    <span class="t-k">return</span> best_i, len(run)
+
+RULES = {<span class="t-s">"fixed-40, last"</span>: fixed_last, <span class="t-s">"fixed-40, best-val"</span>: fixed_best,
+         <span class="t-s">"patience 6"</span>: patience, <span class="t-s">"plateau test"</span>: plateau_test}
+
+<span class="t-k">def</span> study(runs=<span class="t-n">2000</span>, seed=<span class="t-n">0</span>):
+    rng = random.Random(seed)
+    data = [evolution_run(rng) <span class="t-k">for</span> _ <span class="t-k">in</span> range(runs)]
+    oracle = st.mean(max(q <span class="t-k">for</span> q, _ <span class="t-k">in</span> r) <span class="t-k">for</span> r <span class="t-k">in</span> data)                  <span class="t-c"># best true snapshot, unknowable</span>
+    print(<span class="t-s">f"</span>{<span class="t-s">'rule'</span>:<span class="t-s">20s</span>}<span class="t-s"> </span>{<span class="t-s">'true quality'</span>:<span class="t-s">&gt;12s</span>}<span class="t-s"> </span>{<span class="t-s">'regret'</span>:<span class="t-s">&gt;7s</span>}<span class="t-s"> </span>{<span class="t-s">'iters'</span>:<span class="t-s">&gt;6s</span>}<span class="t-s"> </span>{<span class="t-s">'picked broken'</span>:<span class="t-s">&gt;13s</span>}<span class="t-s">"</span>)
+    <span class="t-k">for</span> name, rule <span class="t-k">in</span> RULES.items():
+        picks = [rule(r) <span class="t-k">for</span> r <span class="t-k">in</span> data]
+        qs = [r[i][<span class="t-n">0</span>] <span class="t-k">for</span> r, (i, _) <span class="t-k">in</span> zip(data, picks)]
+        broken = sum(r[i][<span class="t-n">0</span>] &lt; <span class="t-n">0.5</span> * max(q <span class="t-k">for</span> q, _ <span class="t-k">in</span> r[:i + <span class="t-n">1</span>]) <span class="t-k">for</span> r, (i, _) <span class="t-k">in</span> zip(data, picks)) / runs
+        print(<span class="t-s">f"</span>{name:<span class="t-s">20s</span>}<span class="t-s"> </span>{st.mean(qs):<span class="t-s">12.3f</span>}<span class="t-s"> </span>{oracle - st.mean(qs):<span class="t-s">7.3f</span>}<span class="t-s"> </span>{st.mean(n <span class="t-k">for</span> _, n <span class="t-k">in</span> picks):<span class="t-s">6.1f</span>}<span class="t-s"> </span>{broken:<span class="t-s">13.1%</span>}<span class="t-s">"</span>)
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    study()</code></pre>
+  <p>The simulator encodes the shape SEAGym observed: a slow upward drift in true quality, occasional runtime-regression collapses that hide the harness's real quality for a few iterations, and a noisy validation reading from a 40-task set. Each rule returns which snapshot to ship and how many iterations it spent.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Rule (2,000 simulated runs, 2026-10-16)</th><th>True quality shipped</th><th>Regret vs best snapshot</th><th>Iterations</th><th>Shipped a broken snapshot</th></tr></thead>
+    <tbody>
+      <tr><td>Fixed 40, ship the last</td><td>0.494</td><td>0.066</td><td>40</td><td>12.7%</td></tr>
+      <tr><td><b>Fixed 40, ship best-validation</b></td><td><b>0.521</b></td><td><b>0.039</b></td><td>40</td><td>0.0%</td></tr>
+      <tr><td>Patience 6</td><td>0.376</td><td>0.184</td><td>12.2</td><td>0.0%</td></tr>
+      <tr><td>Plateau test (one-sided bound)</td><td>0.365</td><td>0.195</td><td>9.0</td><td>0.0%</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>Findings, including the negative one:</strong></p>
+  <ul>
+    <li><strong>Shipping the last snapshot shipped a collapsed harness in about 1 run in 8.</strong> That alone justifies keeping and re-scoring snapshots.</li>
+    <li><strong>Early-stopping rules failed badly.</strong> Patience and the plateau test stopped after 9–12 iterations and lost 0.18–0.20 of true quality. When improvement drifts in slowly relative to validation noise, and collapses reset the "best so far," "no improvement for k rounds" happens long before the run is done. Quadrupling the validation set to 160 tasks barely helped (patience still stopped at 15 iterations with 0.149 regret). So it's not mainly a noise problem; the rule's assumption doesn't fit the curve.</li>
+    <li><strong>The proposed method didn't work.</strong> The plateau test was meant to beat patience and did slightly worse. That's a legitimate result, worth reporting with the reason.</li>
+  </ul>
+  <div class="note warn"><span class="h">What this example does and doesn't show</span><p>It shows that the answer depends on the curve's drift-to-noise ratio and collapse rate, and that ML-training habits don't transfer automatically. It doesn't show what <em>your</em> curves look like: the simulator's drift and collapse parameters are assumptions. The real contribution would be measuring those parameters from your own replay runs (SEAGym-style), then choosing a rule. That's a capstone-sized project.</p></div>
+</section>
+
+<section id="checkpoint" class="measure">
+  <h2><span class="hn">12</span>Checkpoint D — self-evolving harness with a real study <span class="lvl l3">Production depth</span></h2>
+  <div class="checkpoint">
+    <span class="h">✅ Checkpoint D</span>
+    <p><strong>Deliverable:</strong> a working evolution loop (mine → propose → validate → accept/revert) over your harness, plus a written study.</p>
+    <p><strong>Acceptance criteria:</strong></p>
+    <ol>
+      <li><strong>≥10-point held-out improvement</strong> from a weak seed on your benchmark.</li>
+      <li><strong>Zero immutable-core violations</strong>; every attempt logged.</li>
+      <li><strong>Prediction calibration reported</strong>; a proposer that doesn't beat chance is a finding you report, not hide.</li>
+      <li><strong>Transfer measured across ≥2 additional model families.</strong></li>
+      <li><strong>Token-spend curve</strong> reported alongside the accuracy curve.</li>
+      <li>A <strong>threats-to-validity</strong> section that a skeptic would accept.</li>
+    </ol>
+  </div>
+  <p>Where each criterion comes from, and the artifact that proves it:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Criterion</th><th>Built in</th><th>Evidence to submit</th></tr></thead>
+    <tbody>
+      <tr><td>1 Held-out gain</td><td>4.3 (loop, three splits), 3.6 (statistics)</td><td>Paired CI on the untouched test split; best-validation snapshot, not last</td></tr>
+      <tr><td>2 Immutable core</td><td>4.1 (guard, tripwire), 4.5 (incidents)</td><td>Guard log, <code>verify_diff</code> on every candidate, incident reports</td></tr>
+      <tr><td>3 Calibration</td><td>4.2 (falsifiable predictions)</td><td>Targeted precision vs chance with permutation p-value</td></tr>
+      <tr><td>4 Transfer</td><td>4.7 (ablation study)</td><td>Model × benchmark table; edit classification with CIs and a power statement</td></tr>
+      <tr><td>5 Token spend</td><td>3.1, §08</td><td>Evolution cost and per-task deployment cost curves vs accuracy</td></tr>
+      <tr><td>6 Threats</td><td>4.7 §09</td><td>The checklist, answered; matched-budget baseline included</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why can't validation solve regression foresight?</summary><div class="a"><p>Validation measures regressions only on tasks you have. Deployment draws from a distribution you can't fully sample, so an edit can pass every validation task and still break unseen tasks whose traces use the edited path.</p></div></details>
+  <details class="q"><summary>What did SEAGym's replay reveal that an initial-vs-final comparison would miss?</summary><div class="a"><p>A severe intermediate collapse (34 → 6 of 80 replayed tasks after epoch 4, from a middleware bug) and the fix/forget churn behind the net gain: 13 fixed, 4 forgotten.</p></div></details>
+  <details class="q"><summary>Why did patience-based early stopping fail in the worked example?</summary><div class="a"><p>True improvement drifted in slowly relative to validation noise, and collapses reset the best-so-far, so "no improvement for k rounds" was common long before the run had peaked. A larger validation set barely helped. The rule's assumption, not the noise, was the problem.</p></div></details>
+  <details class="q"><summary>Why might verifier robustness, rather than proposal quality, be the bottleneck?</summary><div class="a"><p>Proposers keep getting stronger, and a stronger proposer is also better at finding verifier weaknesses. Self-improvement can't outpace the reliability of the signal it optimizes.</p></div></details>
+  <details class="q"><summary>Give a cheap design for measuring compositional interference among five edits.</summary><div class="a"><p>A 2<sup>5−1</sup> fractional factorial (16 configurations) estimates all main effects and two-way interactions without running all 32 combinations.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Replay</dt><dd>Re-running earlier tasks on each snapshot to measure fixes and forgetting.</dd>
+    <dt>Forgetting rate</dt><dd>Share of initially solved tasks a later snapshot fails.</dd>
+    <dt>Update-validation view</dt><dd>A frozen task set scored after each update, separate from training and test.</dd>
+    <dt>Regret (stopping)</dt><dd>Quality of the best snapshot available minus quality of the snapshot shipped.</dd>
+    <dt>Fractional factorial</dt><dd>An experiment running a structured subset of all factor combinations to estimate main and low-order interaction effects.</dd>
+    <dt>Co-adaptation</dt><dd>Mutual adjustment of components, or of humans and systems, that makes single changes hard to undo.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>SEAGym and the self-evolving agents survey were read from arXiv full text. Rethinking and SEA-Eval are covered in 4.7 and 3.1. The seven problems and Checkpoint D criteria are the curriculum's. The worked stopping-rule study was run on 2026-10-16 on a simulator whose drift, noise, and collapse parameters are assumptions loosely modeled on SEAGym's reported replay curve.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-7-the-science-of-harness-effects.html"><span>← Previous</span>4.7 The science of harness effects</a>
+  <a class="next" href="5-1-the-train-deploy-mismatch.html"><span>Next →</span>5.1 The train–deploy mismatch</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.8 · Part IV · Self-Evolving Harnesses · Checkpoint D.</p></footer>
+</main>
+</div>
+</body>
+</html>

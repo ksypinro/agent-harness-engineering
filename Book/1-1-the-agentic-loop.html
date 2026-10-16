@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.1 The Agentic Loop — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 1.1: the agentic loop as a state machine — turn lifecycle, content blocks, stop conditions, no-progress detection, parallel tool scheduling, interruption, compaction triggers — with deep dives on ReAct, Reflexion, SWE-agent and OpenHands.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 1.1</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>A small state machine</span><i class="lv dot1"></i></a>
+    <a href="#lifecycle"><span class="n">02</span><span>The turn lifecycle</span><i class="lv dot1"></i></a>
+    <a href="#blocks"><span class="n">03</span><span>Content blocks &amp; pairing</span><i class="lv dot2"></i></a>
+    <a href="#stops"><span class="n">04</span><span>Stop conditions</span><i class="lv dot2"></i></a>
+    <a href="#progress"><span class="n">05</span><span>No-progress detection</span><i class="lv dot2"></i></a>
+    <a href="#parallel"><span class="n">06</span><span>Parallel tool calls</span><i class="lv dot3"></i></a>
+    <a href="#interrupt"><span class="n">07</span><span>Interruption &amp; steering</span><i class="lv dot3"></i></a>
+    <a href="#compaction"><span class="n">08</span><span>Compaction triggers</span><i class="lv dot3"></i></a>
+    <a href="#industry"><span class="n">09</span><span>Industry practice</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">10</span><span>Formal &amp; durable loops</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">11</span><span>Paper deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">12</span><span>Lab 1.1: core/loop.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="0-2-anatomy-of-a-harness.html"><b>← Previous</b>0.2 Anatomy of a harness</a>
+    <a href="1-2-the-model-interface.html"><b>Next →</b>1.2 The model interface</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part I — The Core Runtime / Phase 1</div>
+  <span class="badge">Chapter 1.1 · Weeks 2–3</span>
+  <h1>The agentic loop</h1>
+  <p class="standfirst">At the center of every agent is a loop: build the context, call the model, run what it asks for, feed back the results, decide whether to stop. It looks like five lines of code. It is actually a small state machine, and almost every serious harness bug (runaway costs, lost writes, hung processes, agents that quit early or never quit) is a bug in that machine.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P1 · weeks 2–3</dd></div>
+    <div><dt>Lab output</dt><dd><code>core/loop.py</code> + fake model client</dd></div>
+    <div><dt>Prerequisites</dt><dd>Python asyncio, subprocesses</dd></div>
+    <div><dt>Reading time</dt><dd>~80 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>The loop, step by step, with a game-loop analogy.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Block pairing, stop conditions, loop detection.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Parallel scheduling, cancellation, compaction triggers.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Transition tables, event sourcing, durable execution.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>The loop is a small state machine <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Video games have a heartbeat called the <em>game loop</em>: read input, update the world, draw the frame, repeat, sixty times a second. Everything in the game, physics and sound and AI, hangs off that loop. An agent has the same kind of heartbeat, only slower and far more expensive per beat: <strong>assemble context → call the model → act on its requests → observe the results → decide whether to continue.</strong></p>
+  <p>Chapter 0.1's tiny agent wrote this as a <code>for</code> loop. That works until something unusual happens: the model asks for five tools at once, a command hangs, the user presses Escape, the context fills up, the API returns an error, or the model keeps asking for the same thing forever. Each of those is a <em>state</em> the loop can be in and an <em>event</em> that must move it somewhere sensible. If you have not designed that transition, your loop will crash, hang, spend money, or corrupt its own transcript.</p>
+  <p>So this chapter treats the loop as what it is: a state machine with explicit states, explicit events, and a defined transition for every combination, <em>including the errors</em>. Recall from Chapter 0.1 that the Meng et al. survey defines exactly this as the difference between a framework primitive (ReAct's two-state loop, which has no transition for errors) and a harness.</p>
+</section>
+
+<section id="lifecycle" class="measure">
+  <h2><span class="hn">02</span>The turn lifecycle <span class="lvl l1">Foundations</span></h2>
+  <p>One pass around the loop is a <strong>step</strong>; the whole sequence of steps from a user message to the final answer is a <strong>turn</strong>. In each step the harness does seven things:</p>
+  <ol class="steps">
+    <li><b>Assemble context.</b>Build the exact request: system prompt, tool schemas, memory, and the message history (Chapter 1.3).</li>
+    <li><b>Call the model.</b>Send it, usually streaming (Chapter 1.2).</li>
+    <li><b>Stream and parse.</b>Turn the incoming event stream into complete content blocks.</li>
+    <li><b>Partition.</b>Separate the blocks into <em>text</em> (talk to the user), <em>thinking</em> (the model's reasoning, if enabled), and <em>tool_use</em> (requests to act).</li>
+    <li><b>For each tool_use: gate, execute, capture.</b>Ask the policy engine (Chapter 1.7), run the tool in the sandbox (1.6), and capture its output and errors (1.5).</li>
+    <li><b>Assemble results and append.</b>Pack every result into <code>tool_result</code> blocks, append the assistant message and the results to the history, and record trace events (1.8).</li>
+    <li><b>Check stop conditions.</b>Decide: another step, compaction, handoff, or stop.</li>
+  </ol>
+  <figure>
+  <svg viewBox="0 0 720 340" role="img" aria-label="State machine of the agentic loop. The main cycle runs from assemble context, to call model, to partition blocks, to gate and execute, to append results, and back to assemble. If projected tokens exceed the budget, append goes to compact first. If the model returns no tool use, partition goes to stop check, which either accepts and goes to done, or rejects and appends feedback. Call model has a retry self-loop for transient errors. An interrupted or aborted state is reachable from every state and pairs any dangling tool use with a result.">
+    <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="12.5" text-anchor="middle" font-weight="700">
+      <rect x="60" y="40" width="150" height="46" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="135" y="68" fill="var(--accent)">ASSEMBLE</text>
+      <rect x="285" y="40" width="150" height="46" rx="10" fill="var(--surface)" stroke="var(--ink-2)"/><text x="360" y="61" fill="var(--ink)">CALL MODEL</text><text x="360" y="77" font-size="10.5" font-weight="400" fill="var(--ink-3)">stream</text>
+      <rect x="510" y="40" width="150" height="46" rx="10" fill="var(--surface)" stroke="var(--ink-2)"/><text x="585" y="61" fill="var(--ink)">PARTITION</text><text x="585" y="77" font-size="10.5" font-weight="400" fill="var(--ink-3)">text · thinking · tool_use</text>
+      <rect x="510" y="150" width="150" height="46" rx="10" fill="var(--surface)" stroke="var(--ink-2)"/><text x="585" y="171" fill="var(--ink)">GATE · EXECUTE</text><text x="585" y="187" font-size="10.5" font-weight="400" fill="var(--ink-3)">parallel-safe batches</text>
+      <rect x="285" y="150" width="150" height="46" rx="10" fill="var(--surface)" stroke="var(--ink-2)"/><text x="360" y="171" fill="var(--ink)">APPEND</text><text x="360" y="187" font-size="10.5" font-weight="400" fill="var(--ink-3)">tool_results + trace</text>
+      <rect x="60" y="150" width="150" height="46" rx="10" fill="var(--warn-soft)" stroke="var(--warn)"/><text x="135" y="171" fill="var(--warn)">COMPACT</text><text x="135" y="187" font-size="10.5" font-weight="400" fill="var(--warn)">at a clean boundary</text>
+      <rect x="510" y="262" width="150" height="46" rx="10" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="585" y="283" fill="var(--violet)">STOP CHECK</text><text x="585" y="299" font-size="10.5" font-weight="400" fill="var(--violet)">budgets · Stop hook</text>
+      <rect x="285" y="262" width="150" height="46" rx="10" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="360" y="290" fill="var(--pass)">DONE</text>
+      <rect x="22" y="252" width="216" height="66" rx="10" fill="var(--fail-soft)" stroke="var(--fail)" stroke-dasharray="5 4"/><text x="130" y="274" fill="var(--fail)">INTERRUPTED / ABORTED</text>
+      <text x="130" y="292" font-size="10.5" font-weight="400" fill="var(--fail)">reachable from every state;</text><text x="130" y="306" font-size="10.5" font-weight="400" fill="var(--fail)">closes any dangling tool_use</text>
+    </g>
+    <g stroke="var(--ink-3)" stroke-width="1.4" fill="none">
+      <line x1="212" y1="63" x2="282" y2="63" marker-end="url(#fa)"/>
+      <line x1="437" y1="63" x2="507" y2="63" marker-end="url(#fa)"/>
+      <line x1="585" y1="88" x2="585" y2="147" marker-end="url(#fa)"/>
+      <line x1="508" y1="173" x2="438" y2="173" marker-end="url(#fa)"/>
+      <line x1="300" y1="148" x2="196" y2="89" marker-end="url(#fa)"/>
+      <line x1="283" y1="182" x2="213" y2="182" marker-end="url(#fa)"/>
+      <line x1="135" y1="148" x2="135" y2="89" marker-end="url(#fa)"/>
+      <path d="M662 63 H700 V285 H663" marker-end="url(#fa)"/>
+      <line x1="508" y1="285" x2="438" y2="285" marker-end="url(#fa)"/>
+      <path d="M560 260 L430 199" marker-end="url(#fa)"/>
+      <path d="M330 38 C 330 6, 390 6, 390 38" marker-end="url(#fa)"/>
+    </g>
+    <g font-size="10.5" fill="var(--ink-2)">
+      <text x="592" y="122">tool_use</text>
+      <text x="236" y="112">within budget</text>
+      <text x="215" y="208">projected &gt; budget</text>
+      <text x="705" y="180" transform="rotate(90 705 180)" text-anchor="middle">end_turn (no tool_use)</text>
+      <text x="474" y="279">accept</text>
+      <text x="450" y="238">reject → feedback</text>
+      <text x="360" y="14" text-anchor="middle">retry (transient errors)</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 1.</b> The loop as a state machine. The main cycle runs clockwise along the top and middle rows. The two exits go through the stop check: <em>accept</em> ends the turn, while <em>reject</em> (for example a Stop hook reporting failing tests) re-enters the cycle with feedback. Compaction is a detour taken only at a clean boundary, after results are appended. Interruption is reachable from everywhere and must leave the transcript valid.</figcaption>
+  </figure>
+  <p>Two details in that figure are easy to miss and important. First, compaction happens <em>between</em> appending results and assembling the next request, never in the middle of a tool call. Second, every exit path, including interruption and abort, leaves the message history in a state that the model API would accept if you resumed. Section 03 explains why that second property is harder than it sounds.</p>
+</section>
+
+<section id="blocks" class="measure">
+  <h2><span class="hn">03</span>Content blocks and the pairing invariant <span class="lvl l2">Working knowledge</span></h2>
+  <p>Modern model APIs do not return a string; they return a list of typed <strong>content blocks</strong>. In the Anthropic Messages API, an assistant message can contain <code>thinking</code>, <code>text</code>, and <code>tool_use</code> blocks, and the response carries a <code>stop_reason</code>. When the model wants to act, the stop reason is <code>tool_use</code> and the message holds one or more requests:</p>
+<pre class="solo"><code>{ <span class="t-s">"role"</span>: <span class="t-s">"assistant"</span>, <span class="t-s">"stop_reason"</span>: <span class="t-s">"tool_use"</span>, <span class="t-s">"content"</span>: [
+    { <span class="t-s">"type"</span>: <span class="t-s">"text"</span>, <span class="t-s">"text"</span>: <span class="t-s">"I'll look at the parser and the failing test."</span> },
+    { <span class="t-s">"type"</span>: <span class="t-s">"tool_use"</span>, <span class="t-s">"id"</span>: <span class="t-s">"toolu_01A"</span>, <span class="t-s">"name"</span>: <span class="t-s">"read_file"</span>, <span class="t-s">"input"</span>: { <span class="t-s">"path"</span>: <span class="t-s">"src/parser.py"</span> } },
+    { <span class="t-s">"type"</span>: <span class="t-s">"tool_use"</span>, <span class="t-s">"id"</span>: <span class="t-s">"toolu_01B"</span>, <span class="t-s">"name"</span>: <span class="t-s">"read_file"</span>, <span class="t-s">"input"</span>: { <span class="t-s">"path"</span>: <span class="t-s">"tests/test_parser.py"</span> } }
+] }</code></pre>
+  <p>Your harness must answer with a <strong>user-role message containing one <code>tool_result</code> block per <code>tool_use</code></strong>, each referencing its request's ID:</p>
+<pre class="solo"><code>{ <span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"content"</span>: [
+    { <span class="t-s">"type"</span>: <span class="t-s">"tool_result"</span>, <span class="t-s">"tool_use_id"</span>: <span class="t-s">"toolu_01A"</span>, <span class="t-s">"content"</span>: <span class="t-s">"     1\timport re\n ..."</span> },
+    { <span class="t-s">"type"</span>: <span class="t-s">"tool_result"</span>, <span class="t-s">"tool_use_id"</span>: <span class="t-s">"toolu_01B"</span>, <span class="t-s">"content"</span>: <span class="t-s">"Error: ... not found"</span>, <span class="t-s">"is_error"</span>: <span class="t-k">true</span> }
+] }</code></pre>
+  <p>This gives you the loop's most important structural invariant:</p>
+  <div class="note key">
+    <span class="h">The pairing invariant</span>
+    <p>Every <code>tool_use</code> in an assistant message must be answered by a matching <code>tool_result</code> in the very next user message. No result may be missing, none may be duplicated, and none may reference an ID that was not requested. The Anthropic API also expects the <code>tool_result</code> blocks to come <em>first</em> in that user message, before any additional text.</p>
+  </div>
+  <p>The invariant is trivially satisfied on the happy path and violated by almost every unhappy one. A tool crashed, so no result was appended. The user interrupted mid-execution. A budget stop fired after the model requested tools. A compaction cut the history between a <code>tool_use</code> and its result. Each of these leaves a <strong>dangling tool_use</strong>, and the next API call fails with a validation error. The session cannot even be resumed. The rule that prevents all of these: <em>whenever you leave the loop, first synthesize a result for every unanswered request</em>, such as "not executed: interrupted by user" or "not executed: turn budget exhausted," marked as an error.</p>
+  <p>Two smaller conventions round this out. Use <code>is_error: true</code> for failures, so the model knows the action did not succeed rather than inferring it from prose. Return results for parallel calls together in one message. Splitting them across several user messages is legal-looking but teaches the model, through its own history, to stop making parallel calls.</p>
+</section>
+
+<section id="stops" class="measure">
+  <h2><span class="hn">04</span>Stop conditions, in order of subtlety <span class="lvl l2">Working knowledge</span></h2>
+  <p>A loop needs a list of reasons to stop, checked every step. They range from obvious to treacherous:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Condition</th><th>Signal</th><th>The subtle part</th></tr></thead>
+    <tbody>
+      <tr><td><b>Natural end</b></td><td>Stop reason <code>end_turn</code>; no tool_use blocks</td><td>"The model stopped" is not "the task is done." See premature completion below.</td></tr>
+      <tr><td><b>Max iterations</b></td><td>Step counter ≥ N</td><td>Count model calls, not tool calls. One step may run five tools.</td></tr>
+      <tr><td><b>Max tokens</b></td><td>Stop reason <code>max_tokens</code></td><td>The output was cut off, possibly mid-tool-call with half-written JSON. That is a <em>continuation</em> case, not a stop.</td></tr>
+      <tr><td><b>Wall clock</b></td><td>Elapsed time ≥ T</td><td>Must also cancel in-flight tools, or the "stopped" agent keeps running in the background.</td></tr>
+      <tr><td><b>Cost ceiling</b></td><td>Accumulated spend ≥ $C</td><td>Check <em>before</em> the next call using the projected cost, not after.</td></tr>
+      <tr><td><b>No progress</b></td><td>Repeated calls, oscillating edits</td><td>Distinguishing a loop from legitimate repetition such as polling (Section 05).</td></tr>
+      <tr><td><b>Explicit stop tool</b></td><td>Model calls <code>submit</code> / <code>finish</code></td><td>Makes completion an <em>action</em> you can gate and verify, not just an absence of actions.</td></tr>
+      <tr><td><b>User interrupt</b></td><td>Cancel event</td><td>Everything in Section 07.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Premature completion: the number-one autonomy failure</h3>
+  <p>The most damaging stop is the one that happens too early. The model writes "I've fixed the bug and all tests pass" and ends its turn, when it never ran the tests or ran them and misread the output. Why does this happen so often? Because <strong>stopping is locally cheap</strong>. At every step the model chooses between doing more work (another tool call, more tokens, more chances to hit an error) and declaring success. Nothing in a single forward pass penalizes a false claim of success; the penalty arrives later, from outside. Anthropic's report on long-running agents names the same pattern: later agent sessions "saw existing progress and declared the job done."</p>
+  <p>The loop's job is to make the stop decision <em>not</em> the model's alone. That is why the stop check in Figure 1 can reject. The defenses accumulate across the book: an explicit <code>submit</code> action you can gate, a Stop hook that runs the tests (Chapter 2.1), machine-checkable acceptance criteria (3.2), and an evaluator that does not trust the coder (3.5). In this chapter you build the hook point the others attach to.</p>
+  <div class="note">
+    <span class="h">A concrete <code>max_tokens</code> trap</span>
+    <p>If the response stops with <code>max_tokens</code> while a <code>tool_use</code> block is being written, its JSON input is incomplete. Executing it would run a truncated command. Treat it as a malformed call: do not execute it; either retry the call with a larger output budget or tell the model its output was cut off and ask it to continue. Never parse "best effort" and run whatever you got.</p>
+  </div>
+</section>
+
+<section id="progress" class="measure">
+  <h2><span class="hn">05</span>No-progress detection <span class="lvl l2">Working knowledge</span></h2>
+  <p>Models get stuck. The literature documents it from the very first agent papers. ReAct's error analysis found that its most frequent failure was the model "repetitively generat[ing] the previous thoughts and actions," unable to jump out of the loop. SWE-agent found that a prominent failure mode was "models repeatedly edit[ing] the same code snippet," usually after an edit introduced a syntax error. Reflexion's ALFWorld experiments used a hand-written detector to trigger self-reflection: if the agent executes <strong>the same action and receives the same response for more than 3 cycles</strong>, or takes more than 30 actions, something has gone wrong.</p>
+  <p>That last heuristic contains the key insight: <em>a repeated action is not by itself a loop</em>. Running the test suite three times in a row is fine if the code changed between runs. Polling a build until it finishes is fine if the status changes. What signals a loop is a repeated <strong>(action, outcome)</strong> pair, meaning the world did not change and the agent did not learn anything. So fingerprint both:</p>
+<pre class="solo"><code><span class="t-k">def</span> fingerprint(call: ToolCall, result_text: str) -&gt; str:
+    <span class="t-s">"""Same call + same outcome = no new information."""</span>
+    payload = json.dumps([call.name, call.args, hashlib.sha256(result_text.encode()).hexdigest()],
+                         sort_keys=True)
+    <span class="t-k">return</span> hashlib.sha256(payload.encode()).hexdigest()[:16]</code></pre>
+  <p>Then look for short <em>periodic</em> patterns in the recent fingerprints, not just identical neighbors. The pattern A, A, A is a period-1 cycle. A, B, A, B (edit, run tests, revert, run tests) is a period-2 cycle. A detector that only checks "same as last time" misses the second one, and oscillation is the more common real failure. A third signal comes from the tool layer: an edit tool that reports whether it changed anything lets the loop notice "five edits, zero net change to the file," the signature of an oscillating fix. Chapter 1.5's tools provide that signal.</p>
+  <div class="note warn">
+    <span class="h">What to do when the detector trips</span>
+    <p>Do not silently stop. A trip is information. Options, in increasing severity: (1) inject a message ("You have run the same command with the same result 3 times. Try a different approach or explain what you are waiting for."). This is the Reflexion move. (2) Force a reflection step before the next action. (3) Stop the turn with an explicit <code>no_progress</code> reason in the trace and escalate to a human or an outer loop. Chapter 3.4's circuit breaker is option (3) applied across whole sessions.</p>
+  </div>
+</section>
+
+<section id="parallel" class="measure">
+  <h2><span class="hn">06</span>Parallel tool calls <span class="lvl l3">Production depth</span></h2>
+  <p>Models can emit several <code>tool_use</code> blocks in one message. When they are independent reads, running them in parallel saves wall-clock time, sometimes a lot: five file reads or searches take as long as the slowest one instead of the sum. But the model has emitted them as an unordered batch, and <strong>you</strong> must decide the dependency semantics.</p>
+  <h3>The lost-update bug</h3>
+  <p>Suppose the model emits, in one message, two edits to <code>config.py</code>. Edit A replaces <code>DEBUG = True</code> with <code>DEBUG = False</code>; edit B adds a line. Run them in parallel and both read the original file, apply their change in memory, and write back. Whichever writes last wins, and the other edit silently vanishes. The model sees two successful results and has no way to discover the loss: it never observes the interleaving. Later it reasons from a file state that does not exist.</p>
+  <p>The rule is simple and conservative:</p>
+  <div class="note key"><span class="h">The write-barrier rule</span><p><strong>Independent reads run in parallel. Any call that writes (a file edit, a shell command, anything with side effects) is a barrier: it runs alone, in the order the model emitted it, after everything before it has finished.</strong> Reads after a write see the write.</p></div>
+  <figure>
+  <svg viewBox="0 0 720 200" role="img" aria-label="Scheduling example. The model emitted seven calls: read A, read B, grep, edit config, edit config, read config, list directory. The scheduler groups them into four batches: batch one runs read A, read B and grep in parallel; batch two runs the first edit alone; batch three runs the second edit alone; batch four runs read config and list directory in parallel.">
+    <g font-size="11.5" font-family="ui-monospace,Menlo,monospace">
+      <text x="10" y="22" fill="var(--ink-3)" font-weight="700" font-family="system-ui,sans-serif">emitted order →</text>
+      <g fill="var(--accent-soft)" stroke="var(--accent)">
+        <rect x="10" y="34" width="90" height="26" rx="5"/><rect x="108" y="34" width="90" height="26" rx="5"/><rect x="206" y="34" width="70" height="26" rx="5"/>
+        <rect x="502" y="34" width="110" height="26" rx="5"/><rect x="620" y="34" width="90" height="26" rx="5"/>
+      </g>
+      <g fill="var(--warn-soft)" stroke="var(--warn)">
+        <rect x="284" y="34" width="105" height="26" rx="5"/><rect x="397" y="34" width="97" height="26" rx="5"/>
+      </g>
+      <g fill="var(--ink)" text-anchor="middle">
+        <text x="55" y="51">read a.py</text><text x="153" y="51">read b.py</text><text x="241" y="51">grep</text>
+        <text x="336" y="51">edit config ①</text><text x="445" y="51">edit config ②</text>
+        <text x="557" y="51">read config</text><text x="665" y="51">list dir</text>
+      </g>
+      <text x="10" y="96" fill="var(--ink-3)" font-weight="700" font-family="system-ui,sans-serif">scheduled →</text>
+      <g fill="var(--accent-soft)" stroke="var(--accent)">
+        <rect x="10" y="108" width="140" height="22" rx="5"/><rect x="10" y="134" width="140" height="22" rx="5"/><rect x="10" y="160" width="140" height="22" rx="5"/>
+        <rect x="430" y="108" width="140" height="22" rx="5"/><rect x="430" y="134" width="140" height="22" rx="5"/>
+      </g>
+      <g fill="var(--warn-soft)" stroke="var(--warn)"><rect x="170" y="108" width="110" height="22" rx="5"/><rect x="300" y="108" width="110" height="22" rx="5"/></g>
+      <g fill="var(--ink)" text-anchor="middle">
+        <text x="80" y="124">read a.py</text><text x="80" y="150">read b.py</text><text x="80" y="176">grep</text>
+        <text x="225" y="124">edit ①</text><text x="355" y="124">edit ②</text>
+        <text x="500" y="124">read config</text><text x="500" y="150">list dir</text>
+      </g>
+      <g fill="var(--ink-3)" font-size="10.5" font-family="system-ui,sans-serif" text-anchor="middle">
+        <text x="80" y="198">batch 1 · parallel</text><text x="225" y="146">batch 2 · alone</text><text x="355" y="146">batch 3 · alone</text><text x="500" y="176">batch 4 · parallel</text>
+      </g>
+      <g stroke="var(--ink-3)" stroke-width="1.3"><line x1="155" y1="119" x2="166" y2="119" marker-end="url(#fa)"/><line x1="284" y1="119" x2="296" y2="119" marker-end="url(#fa)"/><line x1="414" y1="119" x2="426" y2="119" marker-end="url(#fa)"/></g>
+    </g>
+  </svg>
+  <figcaption><b>Figure 2.</b> The write-barrier scheduler turns one batch of seven requests into four sequential batches. Reads (blue) parallelize; writes (amber) are barriers. Results are still returned in one message, in the emitted order, each matched to its ID.</figcaption>
+  </figure>
+  <p>You can refine this. A finer scheduler keys conflicts by <em>resource</em>: edits to different files could run in parallel, and only edits to the same path serialize. Be careful, though: a shell command is a write to an unknown set of resources, so it must always be a full barrier. In practice, the conservative rule gives almost all the benefit, because the expensive parallelizable work is reading and searching. Production harnesses implement this by classifying each tool; Claude Code, for example, marks tools by whether they are safe to run concurrently and executes the safe ones together.</p>
+  <h3>Failure among parallel siblings</h3>
+  <p>If one of three parallel reads fails, the others should still complete and be reported. Each result is independent, and the model can use the two that worked. Use <code>gather(..., return_exceptions=True)</code> semantics, convert each exception into an error result, and keep going. The exception is a <em>fatal</em> error such as the sandbox dying, which aborts the batch and the turn.</p>
+</section>
+
+<section id="interrupt" class="measure">
+  <h2><span class="hn">07</span>Interruption and steering <span class="lvl l3">Production depth</span></h2>
+  <p>A user watching an agent will interrupt it: "stop, that's the wrong file." This is the hardest part of loop design, because at the moment of interruption the model may be mid-stream and a tool may be mid-execution, possibly with child processes of its own. A correct design has four parts.</p>
+  <h3>1. Cancellation tokens that reach the process tree</h3>
+  <p>Create one cancellation signal per turn (in Python, an <code>asyncio.Event</code>) and thread it through everything: the model stream, the scheduler, every tool. For subprocesses, cancellation must kill the <em>whole tree</em>. <code>pytest</code> may spawn workers, and <code>npm test</code> may spawn a server. Start each command in its own process group (<code>start_new_session=True</code>) and signal the group (<code>os.killpg</code>): first SIGTERM, then SIGKILL after a grace period. Killing only the parent leaves orphans that keep consuming CPU, holding ports, and writing files after the agent has "stopped."</p>
+  <h3>2. Partial-output preservation</h3>
+  <p>When a 30-second command is cancelled at second 12, the 12 seconds of output it produced are valuable: they probably show what the user objected to. Read output incrementally into a buffer rather than waiting for the process to exit, and on cancellation return what you have, marked as interrupted. The same applies to a cancelled model stream: keep the text that was already shown to the user.</p>
+  <h3>3. A valid transcript after interruption</h3>
+  <p>This is the pairing invariant again. If the model had requested three tools and you cancelled during the second, the history must contain three <code>tool_result</code> blocks: the first complete, the second partial and marked interrupted, the third "not executed: interrupted by user." Then the user's new message can be appended normally.</p>
+  <h3>4. A queued-message channel</h3>
+  <p>Not every mid-turn message is an interrupt. "Also update the README" is <em>steering</em>: the user wants it handled, not the current work abandoned. Injecting it into the middle of the current step corrupts the turn. Instead, put it in a queue and append it as a user message <strong>at the next step boundary</strong>, after the current tool results. Claude Code's session transcripts contain explicit queue-operation events, which is this design in production.</p>
+  <div class="note danger">
+    <span class="h">Nested agents and cancellation scope</span>
+    <p>When the loop spawns a subagent (Chapter 2.4), give the child its <em>own</em> cancellation scope linked to the parent's. Cancelling the parent must cancel the child; that much is obvious. But the child's internal failures or its own budget stop must <em>not</em> cancel the parent. If they share one token naively, a subagent hitting its turn limit kills the whole session.</p>
+  </div>
+</section>
+
+<section id="compaction" class="measure">
+  <h2><span class="hn">08</span>Compaction triggers belong to the loop <span class="lvl l3">Production depth</span></h2>
+  <p>Context fills up. Chapter 1.4 is about <em>how</em> to compact. This chapter is about <em>when</em>, and the "when" belongs to the loop, because only the loop knows where the clean boundaries are and what is about to happen next.</p>
+  <ul>
+    <li><strong>Trigger on projected tokens, not current tokens.</strong> If the window is 200k and you are at 150k, you might feel safe. But the model just requested <code>cat</code> on a 40k-token log. One step later you are over the limit, mid-turn, with no clean way back. Estimate the next request's size, current history plus pending tool results plus expected output, and compact if <em>that</em> exceeds the budget.</li>
+    <li><strong>Only at clean boundaries.</strong> Compact after results are appended and before the next request is assembled, never with a dangling <code>tool_use</code>.</li>
+    <li><strong>Compaction vs. handoff.</strong> When you are near the limit, the loop can summarize and continue (compaction) or end the session cleanly and let a fresh one start from durable state (handoff, Chapter 3.1). The loop owns that decision. Long-horizon harnesses increasingly prefer deliberate handoff at a chosen boundary over emergency compaction at a forced one.</li>
+    <li><strong>Reactive fallback.</strong> If the API still rejects a request as too long, which estimates can miss, treat that error as a compaction trigger, not a retry (Chapter 1.2's error taxonomy).</li>
+  </ul>
+</section>
+
+<section id="industry" class="measure">
+  <h2><span class="hn">09</span>What production loops carry <span class="lvl l3">Production depth</span></h2>
+  <p>Beyond the core cycle, real loops accumulate a handful of mechanisms that the papers rarely mention:</p>
+  <div class="cards">
+    <div class="card"><div class="k">Idempotency keys</div><p>Each tool call gets a stable key (the tool_use ID, or a hash of session + step + call). If the harness crashes and resumes, or retries after a timeout, it checks the key and does not re-run a side effect that already happened. Without this, "retry the step" can mean "send the email twice."</p></div>
+    <div class="card"><div class="k">Turn budget ≠ token budget</div><p>Track steps per turn and tokens per turn separately. A loop can burn its turn budget on cheap calls, or its token budget in three huge reads. Each is a different failure with a different fix.</p></div>
+    <div class="card"><div class="k">Recoverable vs. fatal errors</div><p><em>Recoverable</em>: file not found, non-zero exit, test failure. Feed these back as error results; the model can adapt. <em>Fatal</em>: sandbox crashed, credentials revoked, disk full. Abort the turn; the model cannot fix these and retrying wastes money.</p></div>
+    <div class="card"><div class="k">Re-entrancy guard</div><p>Hooks (Chapter 2.1) run inside the loop. A hook that triggers a new agent turn, which fires the hook again, recurses forever. Track hook depth and refuse nested triggers.</p></div>
+  </div>
+  <p>Two production architectures are worth comparing. <strong>Imperative loops</strong> (Claude Code, Codex CLI, the tiny agent) are a <code>while</code> loop that owns the message list. <strong>Event-sourced loops</strong> (OpenHands) keep an append-only <em>event stream</em> of actions and observations as the system of record. An agent controller reacts to new events, and the "loop" is the cycle agent → action event → runtime → observation event → agent. Event sourcing makes replay, delegation, and UI streaming natural, at the cost of indirection. Both work, and the event-sourced design foreshadows Chapter 1.8's trace store.</p>
+  <p>Finally, the testing practice the curriculum insists on, a <strong>fake model client</strong>, is standard in serious projects. The OpenHands paper describes integration tests that combine conventional integration testing "and foundation model mocking for deterministic behavior," explicitly because a single SWE-bench Lite evaluation with GPT-4o cost about $600. You cannot afford to discover loop bugs with real model calls.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">10</span>Formal and durable loops <span class="lvl l4">Research frontier</span></h2>
+  <h3>Write the transition table down</h3>
+  <p>Chapter 0.1 introduced the survey view of the loop as a labeled transition system with safety (termination always reachable), liveness (from every non-terminal state, a terminal state is reachable), and determinism (all randomness at the boundaries). You can make these <em>testable</em>. Represent the loop's states as an enum and its transitions as a table keyed by (state, event). Then write a property test: for every state and every event, including every error event, there is a defined next state, and from every state a terminal state is reachable in the transition graph. This is a few dozen lines of code, and it finds the missing arcs (what happens on <code>max_tokens</code> during PARTITION? on interrupt during COMPACT?) before production does.</p>
+  <h3>Control lag</h3>
+  <p>In the controller view from Chapter 0.1, <em>control lag</em> is the number of steps between the harness detecting an anomaly and a corrective signal reaching the model. Your loop's design sets it directly. A no-progress detector with window 6 has a control lag of at least 6 steps. A linter that runs inside the edit tool and rejects broken edits immediately (SWE-agent's guardrail) has lag 0. A Stop hook has lag "until the end of the turn." When you choose where a check lives, you are choosing its lag.</p>
+  <h3>Durable execution</h3>
+  <p>A loop that runs for hours (Part III) will be killed by laptop sleep, deploys, OOM, and network failures. <em>Durable execution</em> means persisting enough state at every step that a fresh process can resume at the last completed step: the message history, the idempotency keys of executed side effects, and the budget counters. Workflow engines such as Temporal implement this pattern generically. For agents it reduces to a rule this book repeats often: if the trace is complete and the loop is deterministic given the model's outputs, then <em>resuming is replaying</em> (Chapter 1.8).</p>
+  <h3>The loop is getting thinner</h3>
+  <p>A live debate: as models improve, how much logic should live in the loop versus the model? The trend in coding agents has been toward <em>thin loops with rich tools</em>: mini-SWE-agent's ~100 lines, Claude Code's single main loop. Planning, reflection, and decomposition happen inside the model's reasoning rather than in harness-orchestrated phases. The Inference-Time Alignment paper (Chapter 4.6) finds that heavily structured workflows can <em>reduce</em> success through over-decomposition, and that harnesses specifying only the first few steps can beat fully structured ones. Keep the loop's <em>control</em> logic (stops, gates, budgets, cancellation) and be skeptical of its <em>cognitive</em> logic (forced plan/act/reflect phases).</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">11</span>Paper deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-react">
+    <div class="ph">
+      <div class="kind">Foundational · the loop's origin <span class="verified">verified on arXiv</span></div>
+      <h3>ReAct: Synergizing Reasoning and Acting in Language Models</h3>
+      <div class="by">Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, Yuan Cao · ICLR 2023 · <a href="https://arxiv.org/abs/2210.03629">arXiv:2210.03629</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> let the model interleave free-text <em>thoughts</em> with environment <em>actions</em>, so reasoning can plan and track actions while actions ground reasoning in real observations. This Thought → Action → Observation cycle is the ancestor of every agent loop in this book.</div>
+      <h4>The problem</h4>
+      <p>In 2022, reasoning (chain-of-thought) and acting (models issuing commands to environments) were studied separately. Chain-of-thought reasons only from internal knowledge, so it hallucinates facts and propagates errors. Act-only agents interact with the world but cannot decompose goals, track progress, or handle exceptions.</p>
+      <h4>The core idea</h4>
+      <p>Augment the action space with language: Â = A ∪ L. A <em>thought</em> is an action in language space that does not affect the environment. It updates the context to support future reasoning or acting: decomposing a goal, extracting a fact from an observation, noticing an exception and adjusting the plan. In a harness, that is literally what happens when the model writes text or thinking before its <code>tool_use</code> blocks.</p>
+      <h4>How it works</h4>
+      <p>A frozen model (PaLM-540B, with GPT-3 in the appendix) is prompted with a few human-written trajectories. For knowledge tasks (HotpotQA, FEVER) the agent gets a deliberately weak Wikipedia API: <code>search[entity]</code> returns the first five sentences, <code>lookup[string]</code> acts like Ctrl+F, and <code>finish[answer]</code> ends the episode. That is an <em>explicit stop tool</em>, one of the stop conditions in Section 04. For decision tasks (ALFWorld text games, WebShop), thoughts appear sparsely and the model decides when to think.</p>
+      <h4>Key results</h4>
+      <ul>
+        <li><strong>ALFWorld:</strong> the best ReAct prompt reaches 71% success versus 45% for act-only and 37% for the imitation-learning baseline BUTLER. Even the worst ReAct prompt (48%) beat the best of the others. On WebShop, ReAct improves the previous best success rate by 10 points absolute. Both come from one or two in-context examples, against baselines trained on 10³–10⁵ task instances.</li>
+        <li><strong>Knowledge tasks:</strong> ReAct beats chain-of-thought on FEVER (60.9 vs 56.3) but trails it slightly on HotpotQA (27.4 vs 29.4). The best results combine both, backing off from one to the other.</li>
+        <li><strong>Error analysis</strong> (200 hand-labeled HotpotQA trajectories): hallucination is chain-of-thought's dominant failure (56% of its failures, and 14% false positives vs ReAct's 6%). ReAct's dominant failure is <em>reasoning error</em> (47%), including "repetitively generat[ing] the previous thoughts and actions," and non-informative search results account for 23% of its errors.</li>
+        <li><strong>Internal reasoning matters:</strong> a variant with only "inner monologue" style feedback, describing state but not planning, scored 53% vs ReAct's 71% on ALFWorld.</li>
+      </ul>
+      <h4>What to take away for harness design</h4>
+      <ul>
+        <li>The loop shape (think, act, observe) is now built into model APIs as text/thinking blocks followed by tool_use blocks.</li>
+        <li>ReAct's repetition failure is the first documented case of the <strong>no-progress</strong> problem. Its suggested cause, greedy decoding, did not go away with better models; detecting loops is the harness's job.</li>
+        <li>Observation quality decides recovery: 23% of failures came from uninformative search results. This is the seed of Chapter 1.5's thesis that tool output design matters as much as the model.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>It is a 2022 prompting paper with few-shot exemplars, small action spaces, and a now-outdated model. Its specific numbers do not transfer. Its <em>architecture</em> does. In the Meng et al. formal analysis, ReAct as published is a framework primitive, because its loop has no transition for errors. Read it for the idea, not the implementation.</p>
+      <h4>Reading guide</h4>
+      <p>§2 (the idea, two pages), §3.3's error analysis (Table 2), and §4's ALFWorld results. Look at one full trajectory in Appendix D to see what a 2022 agent loop looked like.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-reflexion">
+    <div class="ph">
+      <div class="kind">Foundational · loop-level feedback <span class="verified">verified on arXiv</span></div>
+      <h3>Reflexion: Language Agents with Verbal Reinforcement Learning</h3>
+      <div class="by">Noah Shinn, Federico Cassano, Edward Berman, Ashwin Gopinath, Karthik Narasimhan, Shunyu Yao · NeurIPS 2023 · <a href="https://arxiv.org/abs/2303.11366">arXiv:2303.11366</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> instead of updating weights after a failure, have the model write a short verbal lesson ("I assumed I was holding the key; next time check inventory first"), store it in memory, and retry with that lesson in context. Reinforcement learning, but the "parameters" are text.</div>
+      <h4>The core idea</h4>
+      <p>Three roles. An <strong>Actor</strong> (a ReAct or chain-of-thought agent) acts. An <strong>Evaluator</strong> scores the trajectory: exact match, unit tests, a heuristic, or an LLM judgment. A <strong>Self-Reflection</strong> model turns the sparse score plus the trajectory into a specific natural-language lesson. Lessons accumulate in an episodic memory buffer, capped at the last three to bound context, and the Actor conditions on them in the next trial. The paper frames this as a policy parameterized by memory contents plus fixed LLM weights.</p>
+      <h4>Key results</h4>
+      <ul>
+        <li><strong>ALFWorld:</strong> ReAct + Reflexion completes 130 of 134 tasks over 12 trials, while ReAct alone plateaus between trials 6 and 7 and converges at a 22% hallucination rate with no recovery.</li>
+        <li><strong>HumanEval (Python):</strong> 91.0% pass@1, versus 80.1% for GPT-4 alone at the time. Gains on MBPP were smaller, and Reflexion was slightly <em>worse</em> than GPT-4 on MBPP Python (77.1 vs 80.1), a detail often omitted when the paper is cited.</li>
+        <li><strong>HotpotQA:</strong> about +20% over baselines across trials; baseline agents re-sampled at temperature 0.7 solved no new tasks on retry.</li>
+      </ul>
+      <h4>Why it belongs in the loop chapter</h4>
+      <ul>
+        <li><strong>A no-progress detector in the wild:</strong> the ALFWorld evaluator was a heuristic, "same action and same response for more than 3 cycles, or more than 30 actions," and it was the trigger for reflection. Your Lab 1.1 detector is this heuristic, generalized.</li>
+        <li><strong>Verbal feedback is a loop mechanism:</strong> the loop, not the model, decides when to reflect and what goes into memory. That is the template for Chapter 3.3's anti-pattern ledger and Part IV's Living-Harness episodic memory.</li>
+        <li><strong>The evaluator is the ceiling.</strong> The authors' own analysis warns that self-generated tests can be flaky. A false positive (bad code passes weak tests) ends the loop with a wrong answer, while a false negative at least triggers another reflection. This is Chapter 3.5's lesson ("a weak verifier produces a confidently wrong system") in its earliest form.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>Reflexion assumes you can retry the <em>same task</em> many times, which is true on benchmarks and rarely true in production, where the side effects of trial 1 are already in the world. Its gains depend on a reliable evaluator. Self-Refine and later work (Chapter 3.5) show that self-critique without external signal is much weaker.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-sweagent">
+    <div class="ph">
+      <div class="kind">Required reading, twice · interface &gt; scaffolding <span class="verified">verified on arXiv</span></div>
+      <h3>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</h3>
+      <div class="by">John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan, Ofir Press · NeurIPS 2024 · <a href="https://arxiv.org/abs/2405.15793">arXiv:2405.15793</a> · full treatment in Chapter 1.5</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> language models are a new kind of user and need interfaces designed for them; a simple ReAct loop with a carefully designed agent-computer interface (ACI) beat a plain shell by 64% relative on SWE-bench.</div>
+      <p>The ACI is Chapter 1.5's subject. Here, read SWE-agent for what it says about the <em>loop</em>:</p>
+      <ul>
+        <li><strong>The loop itself is deliberately ordinary:</strong> one thought and one command per step, ReAct-style. The gains came from the interface around the loop, not from a cleverer control structure. That is the "interface beats scaffolding complexity" claim in the curriculum.</li>
+        <li><strong>Malformed output is a loop event.</strong> When the model produces an unparsable response, SWE-agent replies with a format error and asks again. Once a valid response arrives, all past error messages except the first are dropped from history. Your loop needs a "malformed" transition, and its retry should not pollute context.</li>
+        <li><strong>History processing is a loop responsibility.</strong> Observations older than the last five are collapsed to a single line each. This early compaction policy keeps the plan visible while discarding stale file contents.</li>
+        <li><strong>Guardrails cut control lag.</strong> The edit command runs a linter and <em>discards</em> edits that introduce syntax errors. Removing it dropped resolution from 18.0% to 15.0% on SWE-bench Lite. Repeated edits to the same snippet, the loop failure from Section 05, were mostly caused by error-introducing edits.</li>
+        <li><strong>Recovery decays:</strong> 51.7% of trajectories had at least one failed edit; any edit attempt had a 90.5% chance of eventually succeeding, but after one failure that fell to 57.2%. Each failure makes the next more likely, which is why catching errors early (lag 0) beats catching them late.</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="paper" id="p-openhands">
+    <div class="ph">
+      <div class="kind">Open platform · a loop to read line by line <span class="verified">verified on arXiv</span></div>
+      <h3>OpenHands: An Open Platform for AI Software Developers as Generalist Agents</h3>
+      <div class="by">Xingyao Wang, Boxuan Li, Yufan Song, Frank F. Xu, … Graham Neubig · ICLR 2025 · <a href="https://arxiv.org/abs/2407.16741">arXiv:2407.16741</a> · <a href="https://github.com/All-Hands-AI/OpenHands">code</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> an MIT-licensed platform (formerly OpenDevin) whose architecture of agent abstraction, event stream, and sandboxed runtime is the clearest open reference for how a production-grade agent loop is structured.</div>
+      <h4>Architecture in three parts</h4>
+      <ol>
+        <li><strong>The agent abstraction.</strong> An agent is any object with a <code>step(state) → action</code> method. The <em>state</em> holds the event stream (all past actions and observations, including user messages) plus auxiliary data such as accumulated LLM cost and delegation metadata. A complete minimal agent fits on one screen in the paper's Figure 3: rebuild messages from history, call the LLM, parse, return an action.</li>
+        <li><strong>The event stream.</strong> A chronological, append-only log of actions and observations. It is the system of record: the UI renders it, delegation is recorded in it, evaluation reads it.</li>
+        <li><strong>The runtime.</strong> Each session gets its own Docker container running an action-execution API server, which holds a bash shell, a Jupyter IPython kernel, and a Playwright Chromium browser with BrowserGym actions. Actions flow from the event stream into the sandbox; results flow back as observations. Arbitrary user Docker images are supported by installing the API server into them.</li>
+      </ol>
+      <h4>Design choices worth studying</h4>
+      <ul>
+        <li><strong>Code as action (CodeAct).</strong> The core actions are "run this bash" and "run this Python cell," not dozens of bespoke tools. Additional tools are Python functions (the AgentSkills library) callable from the IPython action. The library adds a skill only when the model cannot easily write the code itself, or when an external model is needed. That is a sensible tool-admission policy.</li>
+        <li><strong>Delegation as an action.</strong> <code>AgentDelegateAction</code> hands a subtask to another agent, such as the generalist coder delegating to a browsing specialist. This is the subagent pattern of Chapter 2.4, expressed in the event stream.</li>
+        <li><strong>Mocked-LLM integration tests</strong> for deterministic regression testing, motivated by evaluation cost (about $600 for one SWE-bench Lite run with GPT-4o). This is the strongest published argument for the curriculum's fake model client.</li>
+        <li><strong>Breadth of evaluation:</strong> 15 benchmarks spanning software engineering, web browsing, and assistance tasks. A CodeAct agent with Claude 3.5 Sonnet resolved about 26% of SWE-bench Lite at the time of the paper.</li>
+      </ul>
+      <h4>Where to be skeptical</h4>
+      <p>The platform has evolved enormously since the paper. Read the current repository for the loop, but use the paper for the architecture's rationale. The authors list long-file editing as a weakness, which is a reminder that the ACI (Chapter 1.5) remained the bottleneck even in a well-architected loop.</p>
+      <h4>Reading guide</h4>
+      <p>Paper §2 and Appendix F (how the runtime works). Then, in the repository, find the agent controller and trace one action from the event stream into the sandbox and back. That walk is the best one-hour investment for this chapter.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">12</span>Lab 1.1 — <code>core/loop.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Build the loop as an async state machine with five capabilities: a pluggable stop-condition list, content-block partitioning, a parallel-safe scheduler with a write barrier, interruption that reaches subprocess groups, and a no-progress detector. Ship it with a <strong>fake model client</strong> that replays scripted responses, so every test runs without API cost. That fake client becomes the seed of your eval infrastructure in Chapter 3.6, so build it properly.</p>
+
+  <h3>Core types</h3>
+  <div class="file"><span class="path">hx/core/loop.py — types</span><span class="tag">skeleton</span></div>
+<pre><code><span class="t-k">from</span> __future__ <span class="t-k">import</span> annotations
+<span class="t-k">import</span> asyncio, copy, hashlib, json, os, signal, time
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field
+<span class="t-k">from</span> typing <span class="t-k">import</span> Awaitable, Callable, Protocol
+
+<span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> ToolCall:
+    id: str
+    name: str
+    args: dict
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> ToolResult:
+    call_id: str
+    content: str
+    is_error: bool = <span class="t-k">False</span>
+    interrupted: bool = <span class="t-k">False</span>
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> ModelTurn:
+    blocks: list[dict]            <span class="t-c"># raw content blocks, appended verbatim to history</span>
+    stop_reason: str              <span class="t-c"># "end_turn" | "tool_use" | "max_tokens" | ...</span>
+    usage: dict = field(default_factory=dict)
+
+    <span class="t-k">@property</span>
+    <span class="t-k">def</span> tool_calls(self) -&gt; list[ToolCall]:
+        <span class="t-k">return</span> [ToolCall(b[<span class="t-s">"id"</span>], b[<span class="t-s">"name"</span>], b[<span class="t-s">"input"</span>]) <span class="t-k">for</span> b <span class="t-k">in</span> self.blocks <span class="t-k">if</span> b[<span class="t-s">"type"</span>] == <span class="t-s">"tool_use"</span>]
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> Session:
+    messages: list[dict]
+    steps: int = <span class="t-n">0</span>
+    cost_usd: float = <span class="t-n">0.0</span>
+    started: float = field(default_factory=time.monotonic)
+    fingerprints: list[str] = field(default_factory=list)
+    stop_reason: str | <span class="t-k">None</span> = <span class="t-k">None</span>
+
+<span class="t-k">class</span> Model(Protocol):
+    <span class="t-k">async def</span> complete(self, messages: list[dict]) -&gt; ModelTurn: ...
+
+Executor = Callable[[ToolCall, asyncio.Event], Awaitable[ToolResult]]</code></pre>
+
+  <h3>Stop conditions as a list of small objects</h3>
+<pre class="solo"><code><span class="t-k">class</span> StopCondition(Protocol):
+    <span class="t-k">def</span> check(self, s: Session) -&gt; str | <span class="t-k">None</span>: ...   <span class="t-c"># a reason string means "stop"</span>
+
+<span class="t-k">class</span> MaxSteps:
+    <span class="t-k">def</span> __init__(self, n: int): self.n = n
+    <span class="t-k">def</span> check(self, s): <span class="t-k">return</span> <span class="t-s">f"max_steps:{self.n}"</span> <span class="t-k">if</span> s.steps &gt;= self.n <span class="t-k">else</span> <span class="t-k">None</span>
+
+<span class="t-k">class</span> CostCeiling:
+    <span class="t-k">def</span> __init__(self, usd: float): self.usd = usd
+    <span class="t-k">def</span> check(self, s): <span class="t-k">return</span> <span class="t-s">f"cost_ceiling:{self.usd}"</span> <span class="t-k">if</span> s.cost_usd &gt;= self.usd <span class="t-k">else</span> <span class="t-k">None</span>
+
+<span class="t-k">class</span> WallClock:
+    <span class="t-k">def</span> __init__(self, seconds: float): self.seconds = seconds
+    <span class="t-k">def</span> check(self, s): <span class="t-k">return</span> <span class="t-s">"wall_clock"</span> <span class="t-k">if</span> time.monotonic() - s.started &gt; self.seconds <span class="t-k">else</span> <span class="t-k">None</span>
+
+<span class="t-k">class</span> NoProgress:
+    <span class="t-s">"""Trip on a short periodic cycle of (call, outcome) fingerprints: A,A,A… or A,B,A,B…"""</span>
+    <span class="t-k">def</span> __init__(self, window: int = <span class="t-n">6</span>, max_period: int = <span class="t-n">3</span>):
+        self.window, self.max_period = window, max_period
+    <span class="t-k">def</span> check(self, s):
+        h = s.fingerprints[-self.window:]
+        <span class="t-k">if</span> len(h) &lt; self.window:
+            <span class="t-k">return</span> <span class="t-k">None</span>
+        <span class="t-k">for</span> p <span class="t-k">in</span> range(<span class="t-n">1</span>, self.max_period + <span class="t-n">1</span>):
+            <span class="t-k">if</span> all(h[i] == h[i - p] <span class="t-k">for</span> i <span class="t-k">in</span> range(p, len(h))):
+                <span class="t-k">return</span> <span class="t-s">f"no_progress:period_{p}"</span>
+        <span class="t-k">return</span> <span class="t-k">None</span>
+
+<span class="t-k">def</span> fingerprint(call: ToolCall, result: ToolResult) -&gt; str:
+    digest = hashlib.sha256(result.content.encode()).hexdigest()
+    <span class="t-k">return</span> hashlib.sha256(json.dumps([call.name, call.args, digest], sort_keys=<span class="t-k">True</span>).encode()).hexdigest()[:<span class="t-n">16</span>]</code></pre>
+
+  <h3>The write-barrier scheduler</h3>
+<pre class="solo"><code>READ_ONLY = {<span class="t-s">"read_file"</span>, <span class="t-s">"list_dir"</span>, <span class="t-s">"grep"</span>, <span class="t-s">"glob"</span>}
+
+<span class="t-k">def</span> plan_batches(calls: list[ToolCall]) -&gt; list[list[ToolCall]]:
+    <span class="t-s">"""Consecutive reads share a batch; every other call is a barrier that runs alone, in order."""</span>
+    batches, reads = [], []
+    <span class="t-k">for</span> c <span class="t-k">in</span> calls:
+        <span class="t-k">if</span> c.name <span class="t-k">in</span> READ_ONLY:
+            reads.append(c)
+            <span class="t-k">continue</span>
+        <span class="t-k">if</span> reads:
+            batches.append(reads); reads = []
+        batches.append([c])
+    <span class="t-k">if</span> reads:
+        batches.append(reads)
+    <span class="t-k">return</span> batches
+
+<span class="t-k">async def</span> execute_all(calls, execute: Executor, cancel: asyncio.Event) -&gt; list[ToolResult]:
+    results: dict[str, ToolResult] = {}
+    <span class="t-k">for</span> batch <span class="t-k">in</span> plan_batches(calls):
+        <span class="t-k">if</span> cancel.is_set():
+            <span class="t-k">break</span>
+        outs = <span class="t-k">await</span> asyncio.gather(*(execute(c, cancel) <span class="t-k">for</span> c <span class="t-k">in</span> batch), return_exceptions=<span class="t-k">True</span>)
+        <span class="t-k">for</span> c, out <span class="t-k">in</span> zip(batch, outs):
+            results[c.id] = out <span class="t-k">if</span> isinstance(out, ToolResult) <span class="t-k">else</span> ToolResult(c.id, <span class="t-s">f"tool crashed: {out!r}"</span>, is_error=<span class="t-k">True</span>)
+    <span class="t-c"># pairing invariant: every requested call gets exactly one result, in emitted order</span>
+    <span class="t-k">return</span> [results.get(c.id) <span class="t-k">or</span> ToolResult(c.id, <span class="t-s">"not executed: interrupted"</span>, is_error=<span class="t-k">True</span>, interrupted=<span class="t-k">True</span>)
+            <span class="t-k">for</span> c <span class="t-k">in</span> calls]</code></pre>
+
+  <h3>Commands that can be interrupted, without orphans</h3>
+<pre class="solo"><code><span class="t-k">async def</span> run_command(cmd: str, cancel: asyncio.Event, timeout: float = <span class="t-n">120</span>) -&gt; tuple[str, str]:
+    <span class="t-s">"""Returns (output, status) where status is 'ok', 'timeout' or 'interrupted'. Output is kept on every path."""</span>
+    proc = <span class="t-k">await</span> asyncio.create_subprocess_shell(
+        cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        start_new_session=<span class="t-k">True</span>)                        <span class="t-c"># own process group → killable as a tree</span>
+    buf = bytearray()
+
+    <span class="t-k">async def</span> pump():
+        <span class="t-k">while</span> chunk := <span class="t-k">await</span> proc.stdout.read(<span class="t-n">4096</span>):
+            buf.extend(chunk)                              <span class="t-c"># partial output survives cancellation</span>
+
+    reader = asyncio.create_task(pump())
+    waiter = asyncio.create_task(cancel.wait())
+    done, _ = <span class="t-k">await</span> asyncio.wait({reader, waiter}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    status = <span class="t-s">"ok"</span> <span class="t-k">if</span> reader <span class="t-k">in</span> done <span class="t-k">else</span> (<span class="t-s">"interrupted"</span> <span class="t-k">if</span> waiter <span class="t-k">in</span> done <span class="t-k">else</span> <span class="t-s">"timeout"</span>)
+    waiter.cancel()
+    <span class="t-k">if</span> status != <span class="t-s">"ok"</span>:
+        <span class="t-k">try</span>:
+            os.killpg(proc.pid, signal.SIGTERM)
+            <span class="t-k">await</span> asyncio.wait_for(proc.wait(), <span class="t-n">2</span>)
+        <span class="t-k">except</span> (ProcessLookupError, asyncio.TimeoutError):
+            <span class="t-k">try</span>: os.killpg(proc.pid, signal.SIGKILL)
+            <span class="t-k">except</span> ProcessLookupError: <span class="t-k">pass</span>
+        <span class="t-k">try</span>:
+            <span class="t-k">await</span> asyncio.wait_for(reader, <span class="t-n">2</span>)              <span class="t-c"># drains to EOF once the group is dead</span>
+        <span class="t-k">except</span> asyncio.TimeoutError:                       <span class="t-c"># a descendant escaped the group and holds the pipe</span>
+            reader.cancel()
+    <span class="t-k">else</span>:
+        <span class="t-k">await</span> proc.wait()
+    <span class="t-k">return</span> buf.decode(errors=<span class="t-s">"replace"</span>), status</code></pre>
+
+  <h3>The loop</h3>
+<pre class="solo"><code><span class="t-k">async def</span> run(task: str, model: Model, execute: Executor, stops: list[StopCondition],
+              cancel: asyncio.Event, emit=<span class="t-k">lambda</span> ev: <span class="t-k">None</span>) -&gt; Session:
+    s = Session(messages=[{<span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"content"</span>: task}])
+    <span class="t-k">while</span> <span class="t-k">True</span>:
+        <span class="t-k">if</span> cancel.is_set():
+            s.stop_reason = <span class="t-s">"interrupted"</span>; <span class="t-k">break</span>
+        <span class="t-k">if</span> reason := next((r <span class="t-k">for</span> c <span class="t-k">in</span> stops <span class="t-k">if</span> (r := c.check(s))), <span class="t-k">None</span>):
+            s.stop_reason = reason; <span class="t-k">break</span>
+        turn = <span class="t-k">await</span> model.complete(s.messages)            <span class="t-c"># streaming + retries live in core/model.py</span>
+        s.steps += <span class="t-n">1</span>
+        s.messages.append({<span class="t-s">"role"</span>: <span class="t-s">"assistant"</span>, <span class="t-s">"content"</span>: turn.blocks})
+        emit({<span class="t-s">"type"</span>: <span class="t-s">"ModelResponse"</span>, <span class="t-s">"stop_reason"</span>: turn.stop_reason, <span class="t-s">"usage"</span>: turn.usage})
+        calls = turn.tool_calls
+        <span class="t-k">if</span> <span class="t-k">not</span> calls:
+            <span class="t-c"># TODO(1.2): max_tokens → continuation, not a stop. TODO(2.1): Stop hook may reject.</span>
+            s.stop_reason = turn.stop_reason; <span class="t-k">break</span>
+        results = <span class="t-k">await</span> execute_all(calls, execute, cancel)
+        <span class="t-k">for</span> c, r <span class="t-k">in</span> zip(calls, results):
+            s.fingerprints.append(fingerprint(c, r))
+            emit({<span class="t-s">"type"</span>: <span class="t-s">"ToolCallEnd"</span>, <span class="t-s">"id"</span>: c.id, <span class="t-s">"is_error"</span>: r.is_error, <span class="t-s">"interrupted"</span>: r.interrupted})
+        s.messages.append({<span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"content"</span>: [
+            {<span class="t-s">"type"</span>: <span class="t-s">"tool_result"</span>, <span class="t-s">"tool_use_id"</span>: r.call_id, <span class="t-s">"content"</span>: r.content, <span class="t-s">"is_error"</span>: r.is_error}
+            <span class="t-k">for</span> r <span class="t-k">in</span> results]})
+        <span class="t-c"># TODO(1.4): projected-token check → compact here, at the clean boundary</span>
+    emit({<span class="t-s">"type"</span>: <span class="t-s">"SessionEnd"</span>, <span class="t-s">"reason"</span>: s.stop_reason, <span class="t-s">"steps"</span>: s.steps})
+    <span class="t-k">return</span> s</code></pre>
+  <p>Notice what this loop already guarantees. Interrupts are checked at every boundary. Results are appended even for interrupted batches (<code>execute_all</code> synthesizes them), so the transcript is always resumable. Every stop leaves through one exit that emits a <code>SessionEnd</code> with a reason. The <code>TODO</code>s mark where the next chapters plug in.</p>
+
+  <h3>The fake model client</h3>
+<pre class="solo"><code><span class="t-k">class</span> FakeModel:
+    <span class="t-s">"""Replays a script of turns and records every request it receives (for golden tests in 1.3)."""</span>
+    <span class="t-k">def</span> __init__(self, script: list[ModelTurn], loop_last: bool = <span class="t-k">False</span>):
+        self.script, self.loop_last, self.requests = list(script), loop_last, []
+
+    <span class="t-k">async def</span> complete(self, messages):
+        self.requests.append(copy.deepcopy(messages))
+        <span class="t-k">if</span> len(self.script) == <span class="t-n">1</span> <span class="t-k">and</span> self.loop_last:
+            <span class="t-k">return</span> copy.deepcopy(self.script[<span class="t-n">0</span>])           <span class="t-c"># for infinite-loop scenarios</span>
+        <span class="t-k">if</span> <span class="t-k">not</span> self.script:
+            <span class="t-k">raise</span> AssertionError(<span class="t-s">"harness made an unscripted model call"</span>)
+        <span class="t-k">return</span> self.script.pop(<span class="t-n">0</span>)
+
+<span class="t-k">def</span> tool_turn(*calls: tuple[str, str, dict]) -&gt; ModelTurn:
+    <span class="t-k">return</span> ModelTurn([{<span class="t-s">"type"</span>: <span class="t-s">"tool_use"</span>, <span class="t-s">"id"</span>: i, <span class="t-s">"name"</span>: n, <span class="t-s">"input"</span>: a} <span class="t-k">for</span> i, n, a <span class="t-k">in</span> calls], <span class="t-s">"tool_use"</span>)
+
+<span class="t-k">def</span> final_turn(text: str) -&gt; ModelTurn:
+    <span class="t-k">return</span> ModelTurn([{<span class="t-s">"type"</span>: <span class="t-s">"text"</span>, <span class="t-s">"text"</span>: text}], <span class="t-s">"end_turn"</span>)</code></pre>
+  <p>Two design choices make this fake a future eval asset rather than a throwaway mock. It <strong>records requests</strong>, so you can snapshot exactly what the harness sent (Chapter 1.3's golden tests). And it <strong>fails loudly on unscripted calls</strong>, so a harness change that adds an unexpected model call breaks tests instead of passing silently. In Chapter 1.8 you will generate these scripts automatically from recorded traces. That is replay.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 1.1 — three clean terminations</span>
+    <p>Your loop survives (1) an interrupt during a 30-second tool call, (2) a model emitting 5 parallel tool calls where 2 write the same file, and (3) a scripted infinite tool-call cycle. All three produce clean, traced terminations.</p>
+  </div>
+  <p>"Clean" means something specific for each. Write the assertions before the code:</p>
+<pre class="solo"><code><span class="t-c"># 1 — interrupt during a long command</span>
+<span class="t-k">async def</span> test_interrupt_long_command():
+    model = FakeModel([tool_turn((<span class="t-s">"t1"</span>, <span class="t-s">"bash"</span>, {<span class="t-s">"command"</span>: <span class="t-s">"echo started; sleep 30 &amp; sleep 30; wait"</span>}))])
+    cancel = asyncio.Event()
+    asyncio.get_running_loop().call_later(<span class="t-n">0.5</span>, cancel.set)
+    t0 = time.monotonic()
+    s = <span class="t-k">await</span> run(<span class="t-s">"go"</span>, model, bash_executor, [MaxSteps(<span class="t-n">10</span>)], cancel, emit=trace.append)
+    <span class="t-k">assert</span> time.monotonic() - t0 &lt; <span class="t-n">5</span>                       <span class="t-c"># killed, not waited out</span>
+    <span class="t-k">assert</span> s.stop_reason == <span class="t-s">"interrupted"</span>
+    last = s.messages[-<span class="t-n">1</span>][<span class="t-s">"content"</span>][<span class="t-n">0</span>]
+    <span class="t-k">assert</span> last[<span class="t-s">"tool_use_id"</span>] == <span class="t-s">"t1"</span> <span class="t-k">and</span> <span class="t-s">"started"</span> <span class="t-k">in</span> last[<span class="t-s">"content"</span>]   <span class="t-c"># paired + partial output kept</span>
+    <span class="t-k">assert</span> no_processes_matching(<span class="t-s">"sleep 30"</span>)               <span class="t-c"># the whole group died, including the background child</span>
+
+<span class="t-c"># 2 — parallel calls, two writes to one file</span>
+<span class="t-k">async def</span> test_write_barrier(tmp_path):
+    model = FakeModel([tool_turn(
+        (<span class="t-s">"a"</span>, <span class="t-s">"read_file"</span>, {<span class="t-s">"path"</span>: <span class="t-s">"x"</span>}), (<span class="t-s">"b"</span>, <span class="t-s">"write_file"</span>, {<span class="t-s">"path"</span>: <span class="t-s">"f"</span>, <span class="t-s">"text"</span>: <span class="t-s">"one"</span>}),
+        (<span class="t-s">"c"</span>, <span class="t-s">"grep"</span>, {<span class="t-s">"q"</span>: <span class="t-s">"y"</span>}), (<span class="t-s">"d"</span>, <span class="t-s">"write_file"</span>, {<span class="t-s">"path"</span>: <span class="t-s">"f"</span>, <span class="t-s">"text"</span>: <span class="t-s">"two"</span>}),
+        (<span class="t-s">"e"</span>, <span class="t-s">"read_file"</span>, {<span class="t-s">"path"</span>: <span class="t-s">"f"</span>})), final_turn(<span class="t-s">"done"</span>)])
+    s = <span class="t-k">await</span> run(<span class="t-s">"go"</span>, model, fs_executor(tmp_path), [MaxSteps(<span class="t-n">5</span>)], asyncio.Event())
+    <span class="t-k">assert</span> (tmp_path / <span class="t-s">"f"</span>).read_text() == <span class="t-s">"two"</span>            <span class="t-c"># emitted order respected</span>
+    results = {r[<span class="t-s">"tool_use_id"</span>]: r[<span class="t-s">"content"</span>] <span class="t-k">for</span> r <span class="t-k">in</span> s.messages[<span class="t-n">2</span>][<span class="t-s">"content"</span>]}
+    <span class="t-k">assert</span> results[<span class="t-s">"e"</span>] == <span class="t-s">"two"</span>                              <span class="t-c"># the read after the barrier sees the write</span>
+    <span class="t-k">assert</span> [len(b) <span class="t-k">for</span> b <span class="t-k">in</span> plan_batches(model_calls(model))] == [<span class="t-n">1</span>, <span class="t-n">1</span>, <span class="t-n">1</span>, <span class="t-n">1</span>, <span class="t-n">1</span>]
+
+<span class="t-c"># 3 — the agent repeats itself forever</span>
+<span class="t-k">async def</span> test_infinite_cycle():
+    model = FakeModel([tool_turn((<span class="t-s">"t"</span>, <span class="t-s">"grep"</span>, {<span class="t-s">"q"</span>: <span class="t-s">"TODO"</span>}))], loop_last=<span class="t-k">True</span>)
+    s = <span class="t-k">await</span> run(<span class="t-s">"go"</span>, model, const_executor(<span class="t-s">"no matches"</span>), [NoProgress(<span class="t-n">6</span>), MaxSteps(<span class="t-n">100</span>)], asyncio.Event())
+    <span class="t-k">assert</span> s.stop_reason == <span class="t-s">"no_progress:period_1"</span> <span class="t-k">and</span> s.steps == <span class="t-n">6</span></code></pre>
+  <p>In test 2, note that the reads <code>a</code> and <code>c</code> each sit between writes, so every batch has size 1. Add a variant where three reads come first and assert the first batch has size 3. The helper functions (<code>bash_executor</code>, <code>fs_executor</code>, <code>no_processes_matching</code>, <code>model_calls</code>) are yours to write. Writing them is part of the lab.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>The user interrupts while the second of three requested tools is running. List the three tool_result blocks your loop must append.</summary><div class="a"><p>Result 1: the completed output, normal. Result 2: whatever partial output was captured, marked interrupted, with <code>is_error</code> set. Result 3: a synthesized "not executed: interrupted by user," with <code>is_error</code> set. All three go in one user message, before the user's new text, so the pairing invariant holds and the session can resume.</p></div></details>
+  <details class="q"><summary>Why fingerprint (call, outcome) instead of just the call for loop detection?</summary><div class="a"><p>Because repeating a call is often legitimate when the world changes between calls: re-running tests after an edit, or polling a build. A loop is a repeated call whose outcome also repeats, meaning no new information. This is exactly Reflexion's "same action and same response" heuristic.</p></div></details>
+  <details class="q"><summary>Your loop compacts when the history exceeds 80% of the window. A run still crashes with "prompt too long." What is the likely cause, and the fix?</summary><div class="a"><p>The check used <em>current</em> tokens; the next step appended a large tool result (a big file or log) that jumped past the limit in one step. Trigger on <em>projected</em> next-request tokens (history + pending results + output reserve), cap tool outputs (1.5), and treat the API's context-length error as a compaction trigger rather than a retry.</p></div></details>
+  <details class="q"><summary>Why is a shell command always a full barrier, even if it "looks" read-only, like <code>ls</code>?</summary><div class="a"><p>The scheduler cannot know a shell command's side effects without parsing and trusting it. <code>ls; rm x</code> or a script that writes files looks harmless by name. Treating the generic shell as a barrier is the conservative default. Specific read-only tools are what you parallelize. That is one reason harnesses have specific tools at all (1.5).</p></div></details>
+  <details class="q"><summary>Explain "premature completion is locally cheap" in one or two sentences.</summary><div class="a"><p>At each step, ending the turn costs the model nothing immediately, while continuing costs tokens and risks visible errors. The cost of a false "done" arrives later and outside the model's view, so without external verification the loop's exit is biased toward stopping early.</p></div></details>
+  <details class="q"><summary>A subagent hits its own max-steps limit. What should happen to the parent?</summary><div class="a"><p>Nothing drastic. The parent receives the subagent's result (with a reason like "stopped: max steps") as a tool result and decides what to do. The child's stop must not cancel the parent's scope. Cancellation flows downward (parent → child), never upward.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Step / turn</dt><dd>A step is one model call plus its tool executions; a turn is the sequence of steps from a user message to the final answer.</dd>
+    <dt>Content block</dt><dd>A typed element of a model message: text, thinking, tool_use, tool_result.</dd>
+    <dt>Pairing invariant</dt><dd>Every tool_use is answered by exactly one tool_result in the next user message.</dd>
+    <dt>Dangling tool_use</dt><dd>A request with no matching result; it makes the transcript invalid for the next API call.</dd>
+    <dt>Write barrier</dt><dd>A scheduling rule: a call with side effects runs alone, after all earlier calls finish.</dd>
+    <dt>Process group</dt><dd>An OS grouping that lets you signal a process and all its descendants at once.</dd>
+    <dt>No-progress detector</dt><dd>A stop condition that trips on periodic repetition of (action, outcome) fingerprints.</dd>
+    <dt>Premature completion</dt><dd>Ending a turn with a claim of success the evidence does not support.</dd>
+    <dt>Idempotency key</dt><dd>A stable identifier that prevents a side effect from being repeated on retry or resume.</dd>
+    <dt>Event sourcing</dt><dd>Keeping an append-only log of events as the system of record (OpenHands' event stream).</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All four curriculum papers were read from arXiv full text; the numbers above are quoted from them. Two clarifications. (1) The curriculum calls ReAct "the loop's intellectual origin." That is fair, though ReAct cites earlier closed-loop work such as Inner Monologue, which it compares against. (2) SWE-agent's ablation numbers (18.0% → 15.0% without linting, and others) are on SWE-bench Lite with GPT-4 Turbo. Additional sources: the Anthropic Messages API tool-use documentation (result ordering, <code>is_error</code>), Anthropic's <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Effective harnesses for long-running agents</a> (premature completion), and queue-operation events observed in Claude Code session transcripts.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="0-2-anatomy-of-a-harness.html"><span>← Previous</span>0.2 Anatomy of a harness</a>
+  <a class="next" href="1-2-the-model-interface.html"><span>Next →</span>1.2 The model interface</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 1.1 · Part I · The Core Runtime.</p></footer>
+</main>
+</div>
+</body>
+</html>

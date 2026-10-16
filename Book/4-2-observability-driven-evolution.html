@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.2 Observability-Driven Evolution — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.2: AHE's loop — experience observability through a layered drill-down evidence corpus, decision observability through falsifiable edit predictions, the rollout–distill–propose–validate–revert cycle, regression blindness and non-additive components, ACE's context-only alternative with brevity bias and context collapse, and a four-level distiller plus prediction-calibration lab.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.2</div>
+  <nav id="toc">
+    <a href="#pillars"><span class="n">01</span><span>Three pillars</span><i class="lv dot1"></i></a>
+    <a href="#evidence"><span class="n">02</span><span>Experience observability</span><i class="lv dot1"></i></a>
+    <a href="#predictions"><span class="n">03</span><span>Decision observability</span><i class="lv dot2"></i></a>
+    <a href="#loop"><span class="n">04</span><span>The loop</span><i class="lv dot2"></i></a>
+    <a href="#results"><span class="n">05</span><span>What AHE found</span><i class="lv dot3"></i></a>
+    <a href="#limits"><span class="n">06</span><span>Regression blindness</span><i class="lv dot3"></i></a>
+    <a href="#ace"><span class="n">07</span><span>Context-only evolution: ACE</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">08</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 4.2</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-1-the-case-for-evolution.html"><b>← Previous</b>4.1 The case for evolution</a>
+    <a href="4-3-weakness-mining.html"><b>Next →</b>4.3 Weakness mining</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 11</div>
+  <span class="badge">Chapter 4.2 · Weeks 24–26</span>
+  <h1>Observability-Driven Evolution</h1>
+  <p class="standfirst">An evolver is only as good as what it can see. Raw agent trajectories run to millions of tokens, far more than any model can read, and edits whose effects nobody checks are guesses. Agentic Harness Engineering (AHE) treats both as observability problems. It distills rollouts into a layered evidence corpus the evolver reads from the top and drills into only where needed, and it attaches to every edit a prediction that the next round confirms or refutes. This chapter builds both pillars, follows AHE's loop through its results and its most important weakness (regression blindness), and contrasts it with ACE, which evolves only the context.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P11 · weeks 24–26</dd></div>
+    <div><dt>Lab output</dt><dd><code>evolve/evidence.py</code>, <code>evolve/predict.py</code> + calibration plot</dd></div>
+    <div><dt>Builds on</dt><dd>1.8, 3.6, 4.1</dd></div>
+    <div><dt>Reading time</dt><dd>~70 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Distill evidence; predict before you edit.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Four evidence levels; manifests; verdicts.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Transfer, interaction, regression blindness.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Regression foresight; context vs component evolution.</div>
+  </div>
+</header>
+
+<section id="pillars" class="measure">
+  <h2><span class="hn">01</span>Three pillars <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A doctor improving a treatment protocol doesn't read every patient's full chart. They read a summary of outcomes, then the cases that went wrong, then individual charts when something doesn't add up. And when they change the protocol, they say in advance which patients it should help, so that next quarter's numbers can show whether they were right.</p>
+  <p>AHE's diagnosis is that automatic harness evolution is limited by <strong>observability</strong>, not by the evolving agent's intelligence. It names three pillars, which the curriculum adopts:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Pillar</th><th>The problem</th><th>AHE's answer</th><th>Where you build it</th></tr></thead>
+    <tbody>
+      <tr><td><b>Component</b></td><td>A heterogeneous action space: what can be edited?</td><td>Every editable component as a file; each edit a commit</td><td>4.1</td></tr>
+      <tr><td><b>Experience</b></td><td>Millions of tokens of trajectories bury the signal</td><td>A layered, drill-down evidence corpus</td><td>This chapter</td></tr>
+      <tr><td><b>Decision</b></td><td>An edit's effect is hard to attribute</td><td>A manifest pairing every edit with a falsifiable prediction</td><td>This chapter</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="evidence" class="measure">
+  <h2><span class="hn">02</span>Experience observability: the evidence corpus <span class="lvl l1">Foundations</span></h2>
+  <p>Thirty tasks with two rollouts each, at 20,000 tokens per trajectory, is 1.2 million tokens. No model reads that usefully, and summarizing it naively loses the detail evolution needs. The answer is a <strong>layered corpus</strong> read top-down, like Chapter 2.3's progressive disclosure applied to evidence:</p>
+  <figure>
+  <svg viewBox="0 0 720 220" role="img" aria-label="Four stacked levels of the evidence corpus, from top to bottom, each wider and larger. Level 0: per-task outcome and cost, a few hundred tokens. Level 1: failure taxonomy with counts and task lists, a few thousand tokens. Level 2: representative trajectory excerpts per failure class, read on demand. Level 3: raw traces addressable by ID, read only to verify a specific claim. The evolver reads levels 0 and 1 every round and drills down only where needed.">
+    <g font-size="11" text-anchor="middle">
+      <rect x="250" y="20" width="220" height="34" rx="6" fill="var(--accent)"/><text x="360" y="36" fill="var(--surface)" font-weight="700">L0 · outcome &amp; cost per task</text><text x="360" y="49" fill="var(--surface)" font-size="9.5">~10 tokens / task</text>
+      <rect x="200" y="62" width="320" height="34" rx="6" fill="var(--teal)"/><text x="360" y="78" fill="var(--surface)" font-weight="700">L1 · failure taxonomy + counts + task ids</text><text x="360" y="91" fill="var(--surface)" font-size="9.5">a few thousand tokens</text>
+      <rect x="140" y="104" width="440" height="34" rx="6" fill="var(--violet)"/><text x="360" y="120" fill="var(--surface)" font-weight="700">L2 · representative excerpts per class (with event ids)</text><text x="360" y="133" fill="var(--surface)" font-size="9.5">read on demand</text>
+      <rect x="70" y="146" width="580" height="34" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="360" y="162" fill="var(--ink-2)" font-weight="700">L3 · raw traces, addressable by session and event id (1.8)</text><text x="360" y="175" fill="var(--ink-3)" font-size="9.5">≈ 1M+ tokens · read only to verify a claim</text>
+    </g>
+    <text x="600" y="40" font-size="10" fill="var(--pass)" font-weight="700">read every round ≤ 10k</text>
+    <text x="40" y="205" font-size="10" fill="var(--ink-3)">compression without loss of addressability: every summary line points down to the evidence beneath it</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The four-level corpus. It is this course's design, inspired by AHE (see the errata note below). The property that matters is drill-down: any claim at a higher level can be checked against the level below it.</figcaption>
+  </figure>
+  <div class="note errata"><span class="h">What AHE actually built</span><p>AHE's evidence corpus has the same shape, though not exactly these four levels. Its <em>Agent Debugger</em> explores trajectories as a file-based environment (each message in its own file, reached with ordinary shell tools), writes a per-task root-cause report with the task's pass/fail status, aggregates a benchmark-level overview as the entry point, and keeps raw and lightly cleaned traces for verification. The curriculum's levels 0–3 are a course design in that spirit: L0/L1 correspond to the overview, L2 to the per-task reports, L3 to the traces.</p></div>
+  <p>"Building this distiller well is most of the work in this phase." The hard part is level 1, the <strong>failure taxonomy</strong>. A good class names a <em>mechanism</em> the harness could address ("declared done with failing tests," "chained command's exit status ignored"), not a symptom ("failed"). Use deterministic rules over trace events where possible, which are cheap, reproducible, and auditable, and an LLM labeler for what the rules can't classify, with the labels checked on a sample.</p>
+</section>
+
+<section id="predictions" class="measure">
+  <h2><span class="hn">03</span>Decision observability: falsifiable edit predictions <span class="lvl l2">Working knowledge</span></h2>
+  <p>Every proposed edit ships with a self-declared prediction. In AHE's version, each edit's manifest entry names "the failure evidence, the inferred root cause, the targeted fix, and a predicted impact comprising both expected fixes and at-risk regressions." The next round "intersects the predicted-fix and predicted-regression sets with the observed task-level deltas to produce a per-edit verdict," and edits that didn't deliver are reverted at file granularity.</p>
+  <p>The curriculum lists three things this buys:</p>
+  <ul>
+    <li><strong>Specificity.</strong> "This edit should fix tasks 7, 12, and 19, which fail by declaring done with red tests" is a different kind of claim from "this should help."</li>
+    <li><strong>Confabulation detection.</strong> A proposer that writes plausible rationales whose predictions don't come true is visible in the record.</li>
+    <li><strong>A calibration record</strong> that can be scored over time.</li>
+  </ul>
+  <p>Its warning is the line to remember: "A proposer whose predictions never verify is not improving your harness, it's doing random search with extra steps." Random search sometimes finds improvements, but it pays for them with many failed edits, and its occasional "wins" are often noise (3.6).</p>
+</section>
+
+<section id="loop" class="measure">
+  <h2><span class="hn">04</span>The loop <span class="lvl l2">Working knowledge</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 200" role="img" aria-label="The AHE loop as a cycle of six steps: rollouts with k runs per task, distill evidence into the layered corpus, verify the previous round's predictions and revert failed edits, propose edits each with a prediction, apply and commit to component files, and repeat. A held-out validation set is checked before any harness is accepted as final.">
+    <defs><marker id="al" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <g font-size="10.5" text-anchor="middle">
+      <rect x="20" y="70" width="110" height="50" rx="8" fill="var(--accent)"/><text x="75" y="92" fill="var(--surface)" font-weight="700">rollouts</text><text x="75" y="108" fill="var(--surface)">k ≥ 2 per task</text>
+      <rect x="150" y="70" width="110" height="50" rx="8" fill="var(--teal)"/><text x="205" y="92" fill="var(--surface)" font-weight="700">distill</text><text x="205" y="108" fill="var(--surface)">L0–L3 corpus</text>
+      <rect x="280" y="70" width="130" height="50" rx="8" fill="var(--warn)"/><text x="345" y="92" fill="var(--surface)" font-weight="700">verify last round</text><text x="345" y="108" fill="var(--surface)">verdicts · revert</text>
+      <rect x="430" y="70" width="120" height="50" rx="8" fill="var(--violet)"/><text x="490" y="92" fill="var(--surface)" font-weight="700">propose</text><text x="490" y="108" fill="var(--surface)">edit + prediction</text>
+      <rect x="570" y="70" width="130" height="50" rx="8" fill="var(--pass)"/><text x="635" y="92" fill="var(--surface)" font-weight="700">apply · commit</text><text x="635" y="108" fill="var(--surface)">components only (4.1)</text>
+    </g>
+    <path d="M132 95 L146 95" stroke="var(--ink-3)" marker-end="url(#al)"/><path d="M262 95 L276 95" stroke="var(--ink-3)" marker-end="url(#al)"/>
+    <path d="M412 95 L426 95" stroke="var(--ink-3)" marker-end="url(#al)"/><path d="M552 95 L566 95" stroke="var(--ink-3)" marker-end="url(#al)"/>
+    <path d="M635 122 C 635 180, 75 180, 75 124" stroke="var(--ink-3)" stroke-dasharray="4 3" fill="none" marker-end="url(#al)"/>
+    <text x="355" y="172" text-anchor="middle" font-size="10" fill="var(--ink-3)">next round: the new rollouts are the test of this round's predictions</text>
+    <text x="355" y="40" text-anchor="middle" font-size="10.5" fill="var(--fail)" font-weight="700">before accepting any harness as final: held-out validation the loop never trained on (3.6)</text>
+  </svg>
+  <figcaption><b>Figure 2.</b> One AHE round: rollout, clean, attribute the previous manifest and revert rejected edits, distill, edit, commit. The curriculum adds held-out validation as the acceptance test, because the loop's own task set is also its training set.</figcaption>
+  </figure>
+  <p>Two details matter in practice. <strong>k ≥ 2 rollouts per task</strong>: with one rollout, a task flipping from fail to pass is often noise. Two or more rollouts let you require a consistent change before crediting an edit. <strong>Attribution happens before new edits</strong>: the round first judges the previous round's edits against the new rollouts, reverts the ones that failed, and only then proposes more. So bad edits don't accumulate, and each proposal sees a cleaner baseline.</p>
+</section>
+
+<section id="results" class="measure">
+  <h2><span class="hn">05</span>What AHE found <span class="lvl l3">Production depth</span></h2>
+  <p>On Terminal-Bench 2, with GPT-5.4 at high reasoning as the code agent, debugger, and evolver, ten iterations lifted pass@1 from <strong>69.7% to 77.0%</strong>. That beat the human-designed harnesses compared (including Codex at 71.9%) and the self-evolving baselines ACE and Training-Free GRPO. It slightly trailed Codex on the hardest tier, which the authors attribute to interference between components.</p>
+  <p>The curriculum calls <strong>transfer</strong> the surprising result. The frozen evolved harness, with no further evolution:</p>
+  <ul>
+    <li>on <strong>SWE-bench Verified</strong> reached the highest aggregate score while using about 12% fewer tokens than the seed, 32% fewer than ACE, and 21% fewer than Training-Free GRPO. Both baselines regressed below the seed there and used 11–29% more tokens;</li>
+    <li>on <strong>other model families</strong> improved DeepSeek-V4-Flash by +10.1 points (51.7 → 61.8), Qwen-3.6-Plus by +6.3, Gemini-3.1-Flash-Lite by +5.1, and GPT-5.4 at other reasoning settings by about +2.3.</li>
+  </ul>
+  <p>Why transfer was surprising: Chapter 4.1's model-specificity argument, and Self-Harness's model-specific edits in 4.3, suggest an evolved harness should be tuned to its model. AHE's accepted edits were largely <em>executable</em> structure, such as a much richer shell tool with contract hints, a middleware check at finish time, and a memory of a dozen lessons, rather than phrasing tuned to one model's habits. Structure transfers better than style. Chapter 4.7 treats when transfer holds as a scientific question.</p>
+  <h3>Components interact</h3>
+  <p>AHE's ablation applied each evolved component alone to the seed. Tools, middleware, and memory each helped. The evolved system prompt alone <em>hurt</em> by 2.3 points. The individual gains summed to +11.1, while the full harness gained +7.3. Harness components don't add up independently. This matters for search (4.4) and for attribution: a component's value depends on the others present.</p>
+</section>
+
+<section id="limits" class="measure">
+  <h2><span class="hn">06</span>Regression blindness <span class="lvl l3">Production depth</span></h2>
+  <p>AHE measured its own decision observability, and the result is the chapter's most important finding. Across nine evaluation rounds, the evolver's <strong>fix</strong> predictions reached 33.7% precision and 51.4% recall against random baselines of 6.5% and 10.6%, about 5× better than chance, so edits did land on the problems they targeted. Its <strong>regression</strong> predictions reached only 11.8% precision and 11.1% recall against random baselines of 5.6% and 5.4%, about 2× chance. "The agent can justify why an edit should help, but it cannot reliably name the tasks the same edit is about to break," which explains the non-monotone steps in the evolution curve.</p>
+  <div class="note key"><span class="h">Design consequences</span><p>Because the evolver can't foresee regressions, the harness must catch them: <strong>run the full task set every round</strong>, not just the targeted failures; compute flips in both directions; and treat pass-to-fail flips as first-class evidence against an edit, which is Chapter 4.3's regression budget. The authors call "regression foresight" the clearest direction for future work.</p></div>
+</section>
+
+<section id="ace" class="measure">
+  <h2><span class="hn">07</span>Context-only evolution: ACE <span class="lvl l3">Production depth</span></h2>
+  <p>ACE (Agentic Context Engineering) evolves only <em>context</em>: a growing playbook of strategies in the system prompt (offline) or agent memory (online). It is the baseline AHE outperforms, and understanding why is the point. ACE identified two failure modes of earlier context optimizers:</p>
+  <ul>
+    <li><strong>Brevity bias</strong>: optimizers drift toward short, generic instructions and drop the domain detail that made a strategy useful.</li>
+    <li><strong>Context collapse</strong>: when an LLM rewrites the whole accumulated context each step, it eventually compresses it catastrophically. In ACE's AppWorld case study, the context held 18,282 tokens at step 60 with 66.7% accuracy, then collapsed to <strong>122 tokens</strong> at the next step, with accuracy falling to 57.1%, below the 63.7% baseline with no adaptation at all.</li>
+  </ul>
+  <p>ACE's fix has three roles (a Generator that produces trajectories, a Reflector that extracts concrete insights, and a Curator that integrates them) and <strong>incremental delta updates</strong>: localized edits to itemized entries, grown and periodically refined, never a monolithic rewrite. It reported +10.6% on agent benchmarks and +8.6% on finance, and on the AppWorld leaderboard it matched the top production agent overall and beat it on the harder split using a smaller open model.</p>
+  <h3>Why component-level evolution beats context-only</h3>
+  <p>Context can only <em>tell</em> the model what to do. Components can <em>make</em> it happen: a middleware check that refuses to finish with failing tests, a tool that returns exit status in a form the model can't miss, a wrapper that validates commands. Chapter 4.3's central finding sharpens this: Self-Harness won by turning weaknesses into executable changes, not instructions. And on SWE-bench Verified, ACE's context playbooks (and Training-Free GRPO's) <em>regressed</em> below the seed while costing more tokens. Advice accumulated for one benchmark didn't transfer, and AHE's executable structure did. ACE's delta-update discipline still matters to any evolver that edits text components such as prompts and memory. Never let an LLM rewrite a long component wholesale.</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">08</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Regression foresight.</strong> Can an evolver predict what an edit will break? Candidates: run the edit on a small, cheap probe set first; train a predictor on past (edit, flipped tasks) pairs from the manifest record; or ask the evolver to name the <em>mechanisms</em> an edit touches and check every task whose traces use them.</li>
+    <li><strong>Interaction-aware evolution.</strong> If components don't add up (+11.1 summed against +7.3 combined), evolution should test edits together, or model interactions explicitly. That is search theory's territory (4.4).</li>
+    <li><strong>Distiller quality as the bottleneck.</strong> If the corpus misclassifies failures, every downstream edit targets the wrong thing. Measuring the distiller's accuracy, by human-labeling a sample of failure classes, is rarely done and should be.</li>
+    <li><strong>Calibration as a selection signal.</strong> An evolver whose predictions verify is trustworthy, and one whose don't should be distrusted or retrained. Using prediction calibration to weight proposals, or to choose between evolver models, is open.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-ahe-full">
+    <div class="ph">
+      <div class="kind">Primary text for this module <span class="verified">verified (arXiv full text)</span></div>
+      <h3>Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses</h3>
+      <div class="by">Jiahang Lin et al. · arXiv:2604.25850 · April 2026 · <a href="https://arxiv.org/abs/2604.25850">arxiv.org/abs/2604.25850</a> · code: <a href="https://github.com/china-qijizhifeng/agentic-harness-engineering">github.com/china-qijizhifeng/agentic-harness-engineering</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> an observability-driven loop (components as files, trajectories distilled into layered evidence, every edit a falsifiable prediction) lifts a fixed model's Terminal-Bench 2 pass@1 from 69.7% to 77.0% in ten rounds, and the frozen result transfers across benchmarks and model families.</div>
+      <h4>Architecture</h4>
+      <p>Three roles share one base model (GPT-5.4, high reasoning): the Code Agent that does tasks, the Agent Debugger that distills trajectories, and the Evolve Agent that edits the harness. The substrate (NexAU) exposes seven component types as files. Rollouts ran in fresh remote sandboxes with a one-hour per-task timeout. The Evolve Agent's constraints realize the safety boundary of Chapter 4.1: it writes only in the harness workspace, the runs directory, tracer, verifier, and model configuration are read-only, and the seed system prompt is non-deletable. These restrictions "block the shortcuts an unconstrained self-modifier would take, such as disabling the verifier, swapping the model, or raising the reasoning budget."</p>
+      <h4>Results and analysis</h4>
+      <p>Section 05 covers the main result, transfer, and ablation, and Section 06 regression blindness. The limitations the authors name: benchmark scope, sensitivity to operating point (timeouts, reasoning settings), and governance that is incomplete for anything beyond "a controlled research prototype."</p>
+      <h4>Where to be skeptical</h4>
+      <p>One evolution run on one benchmark, with the evolver and agent sharing a strong model. The improvement (+7.3 points) is large relative to Chapter 3.6's noise only because Terminal-Bench tasks were rolled out multiple times. Replicate with your own MDE in hand.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-ace">
+    <div class="ph">
+      <div class="kind">Research paper · context adaptation · curriculum reading <span class="verified">verified (arXiv full text)</span></div>
+      <h3>ACE: Agentic Context Engineering — Evolving Contexts for Self-Improving Language Models</h3>
+      <div class="by">Qizheng Zhang et al. · arXiv:2510.04618 · October 2025 · <a href="https://arxiv.org/abs/2510.04618">arxiv.org/abs/2510.04618</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> treat a context as an evolving, itemized playbook updated by small deltas through generate–reflect–curate roles, which avoids the brevity bias and catastrophic context collapse of monolithic prompt rewriting, and improves agent and finance benchmarks at lower adaptation cost.</div>
+      <p>Building on Dynamic Cheatsheet's agentic memory, ACE separates insight extraction (Reflector) from integration (Curator), makes updates incremental and localized, and follows a grow-and-refine rule: append itemized entries, then periodically deduplicate and prune. It works offline (optimizing a system prompt) and online (agent memory during deployment), needs fewer rollouts and lower adaptation latency than the adaptive baselines it compares against, and reported results on AppWorld that rivaled a production agent built on a stronger model.</p>
+      <h4>For this chapter</h4>
+      <p>The context-collapse example (18,282 tokens to 122) is the strongest argument against letting any evolver rewrite a long text component wholesale. And the contrast with AHE frames the curriculum's question: which behaviors can only be fixed by changing executable structure?</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 4.2 — the distiller and the predictions <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement <code>evolve/evidence.py</code> (the four-level distiller over <code>traces/</code>) and <code>evolve/predict.py</code> (prediction schema, verification against the next round, calibration scoring). Run 3 iterations on a 30-task suite. Deliver the evidence corpus and a prediction-calibration plot.</p>
+
+  <h3>Step 1 — the distiller</h3>
+<div class="file"><span>evolve/evidence.py</span><span>L0 outcomes · L1 taxonomy · L2 excerpts · L3 pointers</span></div>
+<pre><code><span class="t-k">import</span> json
+<span class="t-k">from</span> collections <span class="t-k">import</span> Counter, defaultdict
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">def</span> load(trace: Path) -&gt; list[dict]:
+    <span class="t-k">return</span> [json.loads(l) <span class="t-k">for</span> l <span class="t-k">in</span> trace.read_text().splitlines()]
+
+<span class="t-k">def</span> ntok(text: str) -&gt; int:
+    <span class="t-k">return</span> len(text) // <span class="t-n">4</span>                                    <span class="t-c"># budget estimate; use a real counter for the gate</span>
+
+<span class="t-c"># L1 rules: first match wins. Each names a MECHANISM the harness could address.</span>
+RULES = [
+    (<span class="t-s">"limit_exhausted"</span>,      <span class="t-k">lambda</span> ev, r: r[<span class="t-s">"status"</span>] <span class="t-k">in</span> (<span class="t-s">"max_turns"</span>, <span class="t-s">"max_budget"</span>, <span class="t-s">"timeout"</span>)),
+    (<span class="t-s">"tool_error_unrecovered"</span>, <span class="t-k">lambda</span> ev, r: unrecovered_errors(ev) &gt; <span class="t-n">0</span>),
+    (<span class="t-s">"policy_wall"</span>,          <span class="t-k">lambda</span> ev, r: sum(e.get(<span class="t-s">"decision"</span>) == <span class="t-s">"deny"</span> <span class="t-k">for</span> e <span class="t-k">in</span> ev) &gt;= <span class="t-n">3</span>),
+    (<span class="t-s">"context_pressure"</span>,     <span class="t-k">lambda</span> ev, r: sum(e[<span class="t-s">"type"</span>] == <span class="t-s">"Compaction"</span> <span class="t-k">for</span> e <span class="t-k">in</span> ev) &gt;= <span class="t-n">2</span>),
+    (<span class="t-s">"declared_done_failing"</span>, <span class="t-k">lambda</span> ev, r: r[<span class="t-s">"status"</span>] == <span class="t-s">"success"</span>),   <span class="t-c"># agent finished; verifier said no</span>
+]
+
+<span class="t-k">def</span> unrecovered_errors(ev: list[dict], k: int = <span class="t-n">3</span>) -&gt; int:
+    <span class="t-s">"""Tool errors not followed by a successful call of the same tool within k tool results."""</span>
+    results = [e <span class="t-k">for</span> e <span class="t-k">in</span> ev <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ToolResult"</span>]
+    <span class="t-k">return</span> sum(<span class="t-n">1</span> <span class="t-k">for</span> i, e <span class="t-k">in</span> enumerate(results) <span class="t-k">if not</span> e.get(<span class="t-s">"ok"</span>, <span class="t-k">True</span>)
+               <span class="t-k">and not</span> any(x.get(<span class="t-s">"ok"</span>, <span class="t-k">True</span>) <span class="t-k">and</span> x.get(<span class="t-s">"tool"</span>) == e.get(<span class="t-s">"tool"</span>) <span class="t-k">for</span> x <span class="t-k">in</span> results[i + <span class="t-n">1</span>:i + <span class="t-n">1</span> + k]))
+
+<span class="t-k">def</span> classify(ev: list[dict], result: dict) -&gt; str:
+    <span class="t-k">for</span> name, rule <span class="t-k">in</span> RULES:
+        <span class="t-k">if</span> rule(ev, result):
+            <span class="t-k">return</span> name
+    <span class="t-k">return</span> <span class="t-s">"unclassified"</span>                                       <span class="t-c"># → LLM labeler, sample-checked by a human</span>
+
+<span class="t-k">def</span> excerpt(ev: list[dict], session: str, last: int = <span class="t-n">12</span>) -&gt; str:
+    lines = []
+    <span class="t-k">for</span> e <span class="t-k">in</span> ev[-last:]:
+        <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ToolCall"</span>:
+            lines.append(<span class="t-s">f"  #{e['seq']} call {e['call']['name']} {json.dumps(e['call'].get('args', {}))[:120]}"</span>)
+        <span class="t-k">elif</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ToolResult"</span>:
+            lines.append(<span class="t-s">f"  #{e['seq']} {'ok ' if e.get('ok', True) else 'ERR'} {str(e.get('summary', ''))[:160]}"</span>)
+    <span class="t-k">return f</span><span class="t-s">"[{session}]\n"</span> + <span class="t-s">"\n"</span>.join(lines)
+
+<span class="t-k">def</span> distill(runs: list[dict], out: Path, per_class: int = <span class="t-n">2</span>) -&gt; dict:
+    <span class="t-s">"""runs: [{"task", "seed", "passed", "cost", "turns", "trace": path}] from one round (3.6's runner)."""</span>
+    by_task, classes, examples, raw = defaultdict(list), defaultdict(list), defaultdict(list), <span class="t-n">0</span>
+    <span class="t-k">for</span> r <span class="t-k">in</span> runs:
+        ev = load(Path(r[<span class="t-s">"trace"</span>]))
+        raw += sum(ntok(json.dumps(e)) <span class="t-k">for</span> e <span class="t-k">in</span> ev)
+        result = next((e <span class="t-k">for</span> e <span class="t-k">in</span> reversed(ev) <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"Result"</span>), {<span class="t-s">"status"</span>: <span class="t-s">"error"</span>})
+        cls = <span class="t-s">"pass"</span> <span class="t-k">if</span> r[<span class="t-s">"passed"</span>] <span class="t-k">else</span> classify(ev, result)
+        by_task[r[<span class="t-s">"task"</span>]].append((r, cls))
+        <span class="t-k">if</span> cls != <span class="t-s">"pass"</span>:
+            classes[cls].append(r[<span class="t-s">"task"</span>])
+            <span class="t-k">if</span> len(examples[cls]) &lt; per_class:
+                examples[cls].append(excerpt(ev, Path(r[<span class="t-s">"trace"</span>]).stem))
+    l0 = [<span class="t-s">"task  pass  $avg  turns  failure"</span>] + [
+        <span class="t-s">f"{t:&lt;5} {sum(r['passed'] for r, _ in xs)}/{len(xs)}  {sum(r['cost'] for r, _ in xs) / len(xs):.2f}  "</span>
+        <span class="t-s">f"{sum(r['turns'] for r, _ in xs) // len(xs):&gt;4}  {Counter(c for _, c in xs if c != 'pass').most_common(1)[0][0] if any(c != 'pass' for _, c in xs) else '-'}"</span>
+        <span class="t-k">for</span> t, xs <span class="t-k">in</span> sorted(by_task.items())]
+    l1 = [<span class="t-s">f"{c}: {len(ts)} runs, tasks {sorted(set(ts))}"</span> <span class="t-k">for</span> c, ts <span class="t-k">in</span> sorted(classes.items(), key=<span class="t-k">lambda</span> x: -len(x[<span class="t-n">1</span>]))]
+    out.mkdir(parents=<span class="t-k">True</span>, exist_ok=<span class="t-k">True</span>)
+    (out / <span class="t-s">"L0_outcomes.txt"</span>).write_text(<span class="t-s">"\n"</span>.join(l0))
+    (out / <span class="t-s">"L1_taxonomy.txt"</span>).write_text(<span class="t-s">"\n"</span>.join(l1))
+    <span class="t-k">for</span> c, xs <span class="t-k">in</span> examples.items():
+        (out / <span class="t-s">f"L2_{c}.txt"</span>).write_text(<span class="t-s">"\n\n"</span>.join(xs))         <span class="t-c"># L3 is traces/ itself: excerpts cite session and #seq</span>
+    top = ntok(<span class="t-s">"\n"</span>.join(l0 + l1))
+    <span class="t-k">return</span> {<span class="t-s">"raw_tokens"</span>: raw, <span class="t-s">"l0_l1_tokens"</span>: top, <span class="t-s">"ratio"</span>: round(raw / max(top, <span class="t-n">1</span>)), <span class="t-s">"classes"</span>: dict(Counter({c: len(t) for c, t in classes.items()}))}</code></pre>
+  <p>The rules depend on Chapter 1.8's event types; adapt the names to your trace schema. <code>declared_done_failing</code> is last on purpose. It catches runs where the agent ended normally and the verifier disagreed, AHE's most fixable class, which its evolved finish-time middleware targeted. Read twenty L1 labels against their L2 excerpts by hand before trusting the taxonomy: a distiller that mislabels sends every edit to the wrong target.</p>
+
+  <h3>Step 2 — predictions and their verification</h3>
+<div class="file"><span>evolve/predict.py</span><span>schema · flips · verdicts · precision vs chance</span></div>
+<pre><code><span class="t-k">import</span> random
+<span class="t-k">from</span> dataclasses <span class="t-k">import</span> dataclass, field
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> EditPrediction:
+    edit_id: str                                     <span class="t-c"># commit sha of the edit (4.1)</span>
+    component: str                                   <span class="t-c"># path under evolve/components/</span>
+    failure_class: str                               <span class="t-c"># the L1 class targeted</span>
+    root_cause: str
+    evidence: list[str]                              <span class="t-c"># L2/L3 references: "session#seq"</span>
+    predicted_fixes: list[str]                       <span class="t-c"># task ids expected to flip fail → pass</span>
+    predicted_regressions: list[str] = field(default_factory=list)
+    falsifier: str = <span class="t-s">""</span>                              <span class="t-c"># the observation that would show this edit doesn't work</span>
+
+<span class="t-k">def</span> flips(prev: dict[str, float], now: dict[str, float]) -&gt; tuple[set, set]:
+    <span class="t-s">"""Per-task pass rates over k rollouts. A flip needs a change of majority; ties (0.5) are unstable, not flips."""</span>
+    fixed = {t <span class="t-k">for</span> t <span class="t-k">in</span> now <span class="t-k">if</span> prev.get(t, <span class="t-n">0</span>) &lt; <span class="t-n">0.5</span> <span class="t-k">and</span> now[t] &gt; <span class="t-n">0.5</span>}
+    broken = {t <span class="t-k">for</span> t <span class="t-k">in</span> now <span class="t-k">if</span> prev.get(t, <span class="t-n">0</span>) &gt; <span class="t-n">0.5</span> <span class="t-k">and</span> now[t] &lt; <span class="t-n">0.5</span>}
+    <span class="t-k">return</span> fixed, broken
+
+<span class="t-k">def</span> verdict(p: EditPrediction, fixed: set, broken: set) -&gt; dict:
+    pf, pr = set(p.predicted_fixes), set(p.predicted_regressions)
+    hits, unforeseen = pf &amp; fixed, broken - pr
+    keep = bool(hits) <span class="t-k">and</span> len(hits) &gt;= len(broken &amp; pf | unforeseen)    <span class="t-c"># delivered more than it broke</span>
+    <span class="t-k">return</span> {<span class="t-s">"edit"</span>: p.edit_id, <span class="t-s">"fix_hits"</span>: sorted(hits), <span class="t-s">"unforeseen_regressions"</span>: sorted(unforeseen),
+            <span class="t-s">"fix_precision"</span>: len(hits) / len(pf) <span class="t-k">if</span> pf <span class="t-k">else</span> <span class="t-k">None</span>,
+            <span class="t-s">"keep"</span>: keep}                                       <span class="t-c"># keep=False → git revert the edit (4.1)</span>
+
+<span class="t-k">def</span> precision_vs_chance(preds: list[EditPrediction], fixed: set, failing_before: set,
+                        iters: int = <span class="t-n">10_000</span>, seed: int = <span class="t-n">0</span>) -&gt; dict:
+    <span class="t-s">"""Is the evolver's targeting better than picking the same number of failing tasks at random?"""</span>
+    rng, pool = random.Random(seed), sorted(failing_before)
+    sizes = [len(set(p.predicted_fixes) &amp; failing_before) <span class="t-k">for</span> p <span class="t-k">in</span> preds]
+    obs = sum(len(set(p.predicted_fixes) &amp; fixed) <span class="t-k">for</span> p <span class="t-k">in</span> preds) / max(sum(sizes), <span class="t-n">1</span>)
+    null = []
+    <span class="t-k">for</span> _ <span class="t-k">in</span> range(iters):
+        hits = sum(len(set(rng.sample(pool, min(s, len(pool)))) &amp; fixed) <span class="t-k">for</span> s <span class="t-k">in</span> sizes)
+        null.append(hits / max(sum(sizes), <span class="t-n">1</span>))
+    <span class="t-k">return</span> {<span class="t-s">"precision"</span>: obs, <span class="t-s">"chance"</span>: sum(null) / iters,
+            <span class="t-s">"p"</span>: (sum(x &gt;= obs <span class="t-k">for</span> x <span class="t-k">in</span> null) + <span class="t-n">1</span>) / (iters + <span class="t-n">1</span>)}</code></pre>
+  <p>The verdict rule keeps an edit only if it flipped at least one predicted task and delivered at least as many hits as it caused regressions. It is deliberately strict, because the evolver can't foresee regressions (Section 06). The chance baseline answers the gate's question exactly as AHE framed it: are predictions better than picking the same number of failing tasks at random? Run it per round and pooled across rounds.</p>
+
+  <h3>Step 3 — three rounds and the calibration plot</h3>
+  <p>Run three rounds on a 30-task suite with k = 2 or 3 rollouts per task. Each round: distill, have the evolver propose 2–4 edits with <code>EditPrediction</code>s (enforced by schema, so an edit without a prediction is rejected), apply through the guard (4.1), roll out, compute flips, verdicts, and reverts. Plot predicted-fix precision and recall per round against the chance baseline, with the same for regressions. You should see AHE's asymmetry in your own data. Keep a held-out set of 10–15 tasks untouched until the end, and report the final harness on it.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 4.2 — see clearly, predict better than chance</span>
+    <p>Your evidence corpus compresses <strong>≥1M trajectory tokens into ≤10k tokens at level 0–1</strong> while preserving the ability to drill to any specific failure. <strong>Prediction verification rate above chance.</strong></p>
+  </div>
+  <p>Demonstrate drill-down concretely. Pick three L1 lines at random, follow each to an L2 excerpt, then to the raw L3 trace event it cites, and show the claim holds. For "above chance," report <code>precision_vs_chance</code>'s p-value pooled over your three rounds. With small numbers of edits it may not reach significance, so report the effect size and say so honestly, as Chapter 3.6 requires.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why read the evidence corpus top-down rather than summarizing all trajectories into one document?</summary><div class="a"><p>One summary must choose in advance what to keep, and loses whatever the evolver later needs. A layered corpus keeps everything addressable. The evolver reads compact levels every round and drills into specifics only when a hypothesis needs checking, which is progressive disclosure for evidence.</p></div></details>
+  <details class="q"><summary>What does an edit prediction contain, and what does the next round do with it?</summary><div class="a"><p>The targeted failure class, root cause, evidence references, predicted fixes (task ids), at-risk regressions, and a falsifier. The next round computes which tasks flipped in each direction, intersects them with the predictions, gives the edit a verdict, and reverts it if it didn't deliver.</p></div></details>
+  <details class="q"><summary>AHE's fix predictions were about 5× chance, but regression predictions only about 2×. What does that change in your loop?</summary><div class="a"><p>You can't rely on the evolver to warn you about breakage, so the harness must detect it. Run the full task set every round, compute pass-to-fail flips, and count unforeseen regressions against an edit. A regression budget, rejecting edits that break passing tasks, becomes essential.</p></div></details>
+  <details class="q"><summary>What is context collapse, and what design avoids it?</summary><div class="a"><p>When an LLM repeatedly rewrites an accumulated context wholesale, it eventually compresses it drastically and loses what worked. In ACE's example, 18,282 tokens became 122 and accuracy fell below baseline. Incremental delta updates to itemized entries, with periodic refinement, avoid it.</p></div></details>
+  <details class="q"><summary>Why might AHE's evolved harness transfer across models when Self-Harness's edits were model-specific?</summary><div class="a"><p>AHE's main gains were executable structure (a richer shell tool, a finish-time check, lessons in memory) that helps any model, while weakness-targeted edits can encode one model's particular habits. Structure tends to transfer and style tends not to. Which happens depends on what the evolver changed, which is why Chapter 4.7 treats transfer empirically.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Experience observability</dt><dd>Making trajectories usable: distilled, layered evidence the evolver can read and drill into.</dd>
+    <dt>Decision observability</dt><dd>Making edits attributable: each paired with a prediction verified later.</dd>
+    <dt>Evidence corpus</dt><dd>Layered artifacts: outcomes, failure taxonomy, representative excerpts, raw traces.</dd>
+    <dt>Change manifest</dt><dd>AHE's per-edit record: evidence, root cause, targeted fix, predicted fixes and regressions.</dd>
+    <dt>Flip</dt><dd>A task whose majority outcome over k rollouts changes between rounds (fail→pass or pass→fail).</dd>
+    <dt>Regression blindness</dt><dd>An evolver's inability to foresee what its edits will break.</dd>
+    <dt>Brevity bias</dt><dd>Context optimizers' drift toward short, generic instructions.</dd>
+    <dt>Context collapse</dt><dd>Catastrophic shrinkage of a context under repeated wholesale rewriting.</dd>
+    <dt>Delta update</dt><dd>A localized edit to an itemized context, instead of a full rewrite.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>AHE and ACE were read from arXiv full text. Quotations are AHE's own wording. The four-level corpus (L0–L3) is the curriculum's design, inspired by AHE's per-task reports, benchmark overview, and traces. AHE doesn't use those level names. Cross-model and SWE-bench figures are from AHE's transfer section. ACE's context-collapse numbers come from its AppWorld case study. The lab's <code>flips</code>, <code>verdict</code>, and <code>precision_vs_chance</code> were exercised on 2026-10-16 with synthetic rounds (targeted predictions scored well above the random baseline; random predictions did not).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-1-the-case-for-evolution.html"><span>← Previous</span>4.1 The case for evolution</a>
+  <a class="next" href="4-3-weakness-mining.html"><span>Next →</span>4.3 Weakness mining</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.2 · Part IV · Self-Evolving Harnesses.</p></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2.4 Subagents — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 2.4: subagents as forked agents with isolated context — why isolation extends horizon, why the narrow return channel limits them, the design surface (tools, models, parallelism, structured returns, cost, cancellation), the Anthropic-vs-Cognition debate, and deep dives on multi-agent research, Don't Build Multi-Agents, Chain-of-Agents and AgentSquare.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 2.4</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Delegating with a brief</span><i class="lv dot1"></i></a>
+    <a href="#works"><span class="n">02</span><span>Why they work: isolation</span><i class="lv dot1"></i></a>
+    <a href="#fails"><span class="n">03</span><span>Why they fail: the return channel</span><i class="lv dot2"></i></a>
+    <a href="#design"><span class="n">04</span><span>The design surface</span><i class="lv dot2"></i></a>
+    <a href="#cost"><span class="n">05</span><span>Cost</span><i class="lv dot3"></i></a>
+    <a href="#debate"><span class="n">06</span><span>The great debate</span><i class="lv dot3"></i></a>
+    <a href="#production"><span class="n">07</span><span>Subagents in production</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">08</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 2.4: ext/subagent.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="2-3-skills.html"><b>← Previous</b>2.3 Skills</a>
+    <a href="2-5-agent-teams.html"><b>Next →</b>2.5 Agent teams</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part II — The Extension Surface / Phase 6</div>
+  <span class="badge">Chapter 2.4 · Weeks 12–13</span>
+  <h1>Subagents</h1>
+  <p class="standfirst">A subagent is a second agent the main agent spins up for a focused job, with its own context window, its own tools, and its own instructions, that hands back a result instead of a transcript. It is the single most reliable way to extend how long an agent can work, and one of the easiest ways to waste tokens and lose information. This chapter explains both sides, and the industry argument about when multi-agent designs pay off.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P6 · weeks 12–13</dd></div>
+    <div><dt>Lab output</dt><dd><code>ext/subagent.py</code> + win/lose study</dd></div>
+    <div><dt>Builds on</dt><dd>1.1, 1.2, 1.4</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Delegation, isolation, and the return value.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Scoping, routing, schemas, cancellation.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Costs, the debate, production knobs.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Long-context chains, architecture search.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Delegating with a brief <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A lawyer preparing for trial asks a junior associate: "Find every case in this circuit since 2015 where a court excluded expert testimony on this ground. Give me a one-page memo with citations." The associate spends two days in the library. The lawyer gets one page. They do not get the associate's notes, the hundred cases read and discarded, or the dead-end searches, and for this job that is exactly right.</p>
+  <p>A <strong>subagent</strong> is that associate. Concretely it is a forked agent with:</p>
+  <ul>
+    <li><strong>its own context window</strong>, starting nearly empty, without the parent's conversation;</li>
+    <li><strong>its own tool subset</strong>, for example read-only for a researcher;</li>
+    <li><strong>its own system prompt</strong>, specialized for the job;</li>
+    <li>and a <strong>return value</strong>, a summary or structured result, rather than a shared transcript.</li>
+  </ul>
+  <p>From the parent's point of view a subagent is just a tool call (<code>Agent</code> or <code>Task</code> in Claude Code) whose result happens to be produced by another agent loop. Everything from Part I applies recursively: the subagent has a loop, a context assembler, tools, a policy gate, and a trace.</p>
+</section>
+
+<section id="works" class="measure">
+  <h2><span class="hn">02</span>Why they work: context isolation <span class="lvl l1">Foundations</span></h2>
+  <p>Chapter 1.4 named three levers against context pressure, in order: isolation, reduction, retrieval. Subagents are <strong>lever #1 made concrete</strong>. A search that reads 200 files leaves 200 files' worth of tokens in whichever context performed it. Done by a subagent, those tokens live and die in the subagent's window; the parent receives a paragraph.</p>
+  <figure>
+  <svg viewBox="0 0 720 250" role="img" aria-label="Two scenarios. On the left, a single agent's context fills with system prompt, task, and 200 file reads, approaching the window limit. On the right, the parent context holds the system prompt, task, and a short summary returned by a subagent, while the subagent's separate context holds the 200 file reads and is discarded after it returns.">
+    <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <text x="30" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">Single agent</text>
+    <rect x="30" y="30" width="120" height="200" rx="6" fill="none" stroke="var(--rule-2)" stroke-dasharray="4 3"/>
+    <rect x="30" y="200" width="120" height="30" rx="4" fill="var(--accent)"/><text x="90" y="219" text-anchor="middle" font-size="10.5" fill="var(--surface)">system + task</text>
+    <rect x="30" y="44" width="120" height="154" rx="4" fill="var(--warn)"/><text x="90" y="118" text-anchor="middle" font-size="11" font-weight="700" fill="var(--surface)">200 file reads</text><text x="90" y="134" text-anchor="middle" font-size="10" fill="var(--surface)">~150k tokens</text>
+    <text x="160" y="40" font-size="10" fill="var(--fail)">← near limit</text>
+    <text x="300" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">Parent + subagent</text>
+    <rect x="300" y="30" width="120" height="200" rx="6" fill="none" stroke="var(--rule-2)" stroke-dasharray="4 3"/>
+    <rect x="300" y="200" width="120" height="30" rx="4" fill="var(--accent)"/><text x="360" y="219" text-anchor="middle" font-size="10.5" fill="var(--surface)">system + task</text>
+    <rect x="300" y="176" width="120" height="22" rx="4" fill="var(--pass)"/><text x="360" y="191" text-anchor="middle" font-size="10.5" fill="var(--surface)">summary ~1.5k</text>
+    <text x="360" y="110" text-anchor="middle" font-size="11" fill="var(--ink-3)">room to keep working</text>
+    <rect x="540" y="30" width="150" height="200" rx="6" fill="none" stroke="var(--violet)" stroke-dasharray="4 3"/>
+    <text x="615" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="var(--violet)">subagent window</text>
+    <rect x="540" y="200" width="150" height="30" rx="4" fill="var(--violet)"/><text x="615" y="219" text-anchor="middle" font-size="10.5" fill="var(--surface)">own prompt + brief</text>
+    <rect x="540" y="44" width="150" height="154" rx="4" fill="var(--warn)" opacity=".85"/><text x="615" y="118" text-anchor="middle" font-size="11" font-weight="700" fill="var(--surface)">200 file reads</text><text x="615" y="134" text-anchor="middle" font-size="10" fill="var(--surface)">discarded after return</text>
+    <path d="M538 186 C 480 186, 470 186, 424 187" stroke="var(--pass)" stroke-width="2.5" fill="none" marker-end="url(#sa)"/>
+    <text x="482" y="176" text-anchor="middle" font-size="10.5" fill="var(--pass)" font-weight="700">narrow return</text>
+    <path d="M424 215 C 470 215, 480 215, 538 215" stroke="var(--ink-3)" stroke-width="1.3" fill="none" marker-end="url(#sa)"/>
+    <text x="482" y="232" text-anchor="middle" font-size="10" fill="var(--ink-3)">brief</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Isolation in one picture. The total tokens spent can be <em>higher</em> with a subagent, but the parent's context stays lean, so the parent can keep working, longer and with less rot. Anthropic's context-engineering guide describes subagent summaries as "often 1,000–2,000 tokens."</figcaption>
+  </figure>
+  <p>Two further benefits follow from isolation. <strong>Fresh attention</strong>: the subagent reasons in a short, focused context with none of the parent's 150 turns of history to distract it (1.4's context rot, avoided). <strong>Independent judgment</strong>: a reviewer subagent that never saw the author's reasoning cannot be talked into agreeing with it. That property is the whole point of Chapter 3.5's evaluator.</p>
+</section>
+
+<section id="fails" class="measure">
+  <h2><span class="hn">03</span>Why they fail: the narrow return channel <span class="lvl l2">Working knowledge</span></h2>
+  <p>Isolation cuts both ways. The parent gets a summary and loses the subagent's reasoning, false starts, and evidence. If the parent later needs a detail the subagent saw but didn't report, it must redo the work, or worse, it doesn't know the detail exists and proceeds without it. Each delegation is a lossy compression step, and chains of delegation become a game of telephone.</p>
+  <p>There is a deeper problem when subagents <em>act</em> rather than just look. Cognition's essay (deep dive below) puts it in two principles. First, <strong>share context, and full agent traces, not just individual messages</strong>. Second, <strong>actions carry implicit decisions, and conflicting decisions carry bad results</strong>. Their example: a parent splits "build a Flappy Bird clone" into "background with pipes" and "a bird that flaps." One subagent builds something that looks like Super Mario; the other produces a bird that fits neither the background nor the game. Each made dozens of reasonable but unstated decisions about style, scale, physics, and conventions, and the decisions conflicted. No summary can carry all the implicit choices embedded in a piece of work.</p>
+  <div class="note key"><span class="h">The rule of thumb</span><p><strong>Subagents are excellent for search and verification and poor for tasks whose output is a rich intermediate state.</strong> Searching, reading, reviewing, and checking produce compact conclusions. Designing and building produce artifacts full of implicit decisions that later work depends on.</p></div>
+</section>
+
+<section id="design" class="measure">
+  <h2><span class="hn">04</span>The design surface <span class="lvl l2">Working knowledge</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Knob</th><th>Choices</th><th>Guidance</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tool scoping</b></td><td>Allowlist and/or denylist</td><td>A research subagent should not be able to write. Least privilege also limits what a prompt-injected subagent can do (3.7). Enforce in the executor, not in the prompt.</td></tr>
+      <tr><td><b>Model tier</b></td><td>Small / mid / frontier, or inherit</td><td>Cheap models for fan-out search; strong models for planning and review (1.2's routing, at the sub-task level).</td></tr>
+      <tr><td><b>Prompt specialization</b></td><td>A system prompt per role</td><td>Short and role-specific. The subagent doesn't need the parent's coding instructions to search logs.</td></tr>
+      <tr><td><b>The brief</b></td><td>The task message the parent writes</td><td>Objective, output format, tool guidance, and boundaries. Vague briefs cause duplicated and overlapping work (Anthropic).</td></tr>
+      <tr><td><b>Parallelism</b></td><td>Fan-out width, concurrency limit</td><td>Bound it. Ten parallel subagents can cost more than the whole parent session.</td></tr>
+      <tr><td><b>Return format</b></td><td>Prose vs. a structured schema</td><td><strong>Structured returns beat prose</strong>: a JSON schema with findings, evidence pointers (path:line), confidence, and what wasn't found. Validate it and reject malformed returns.</td></tr>
+      <tr><td><b>Budgets</b></td><td>Max steps, max cost, timeout</td><td>Every subagent gets its own stop conditions (1.1). A child hitting its budget returns a partial result; it doesn't kill the parent.</td></tr>
+      <tr><td><b>Cancellation</b></td><td>Scope linkage</td><td>Parent cancel → child cancel; never child → parent (1.1's warning about shared cancellation scopes).</td></tr>
+      <tr><td><b>Memory &amp; context</b></td><td>Which project memory loads</td><td>Usually the project conventions but not the parent's agent-written memory. Read-only explorers may skip even CLAUDE.md for focus.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two patterns soften the narrow return channel. <strong>Evidence pointers</strong>: the subagent returns <code>path:line</code> references rather than paraphrased content, so the parent can verify or read more cheaply. <strong>Artifacts on disk</strong>: Anthropic's research system lets subagents write full results to files and return lightweight references, which reduces information loss through the lead agent. The subagent's full trace also stays in <code>traces/</code>, where Part IV's tools can read it later even though the parent never did.</p>
+</section>
+
+<section id="cost" class="measure">
+  <h2><span class="hn">05</span>Cost: fan-out multiplies tokens <span class="lvl l3">Production depth</span></h2>
+  <p>Anthropic's multi-agent research write-up gives the clearest published numbers. Agents typically use about <strong>4×</strong> the tokens of chat interactions, and multi-agent systems about <strong>15×</strong>. They make economic sense only for tasks valuable enough to pay for that. In their analysis of the BrowseComp benchmark, <strong>token usage alone explained 80%</strong> of performance variance, and token usage, number of tool calls, and model choice together explained 95%. Part of why multi-agent systems win is simply that they spend more tokens on the problem in parallel, each in a clean context.</p>
+  <p>Budget explicitly and attribute cost per subagent in traces (1.8): <code>SubagentSpawn</code> and <code>SubagentReturn</code> events with the child session ID, steps, tokens, and cost. Two cache details from Chapter 1.2 matter here. Each subagent's prefix is cached separately per model, and parallel subagents launched before any of them has started responding all pay full cache writes for their shared prefix. Pre-warm the prefix, or stagger the first launch.</p>
+</section>
+
+<section id="debate" class="measure">
+  <h2><span class="hn">06</span>The great debate: build multi-agent or don't? <span class="lvl l3">Production depth</span></h2>
+  <p>Two widely read 2025 essays appear to contradict each other, and the curriculum's view is that <strong>both are right within their scope</strong>. The skill is telling which scope you're in.</p>
+  <div class="compare">
+    <div><h4>Anthropic: "How we built our multi-agent research system"</h4><p>An orchestrator (Claude Opus 4) plans and spawns parallel subagents (Claude Sonnet 4) that each search in their own context, then synthesizes. On their internal research evaluation it <strong>outperformed a single Opus 4 agent by 90.2%</strong>. Their own scoping: multi-agent fits "heavily parallelizable" work whose information exceeds a single window, and fits poorly where agents need shared context or have many dependencies. They note explicitly that coding has fewer truly parallelizable tasks than research.</p></div>
+    <div><h4>Cognition: "Don't Build Multi-Agents"</h4><p>For long-running agents that <em>build</em> things, dispersed decision-making produces fragile systems: subagents can't see each other's work, so their actions rest on conflicting unstated assumptions. Recommendation: a <strong>single-threaded linear agent</strong>, with a compression model for very long histories. It cites Claude Code's subagents with approval, because they are mostly used to answer well-defined questions and keep investigation out of the main context, not to write code in parallel.</p></div>
+  </div>
+  <p>Read side by side, they agree on the variable that matters: <strong>whether the subtasks share evolving state.</strong></p>
+  <div class="tw"><table>
+    <thead><tr><th>Task shape</th><th>Subagents?</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Breadth research, literature or code search, log triage</td><td><span class="pill p">win</span></td><td>Read-heavy, parallelizable, conclusions compress well</td></tr>
+      <tr><td>Independent review or verification</td><td><span class="pill p">win</span></td><td>Isolation is the feature: no anchoring on the author's reasoning</td></tr>
+      <tr><td>Exploring an unfamiliar codebase before a change</td><td><span class="pill p">usually win</span></td><td>Keeps exploration out of the main context; returns a map</td></tr>
+      <tr><td>Implementing one feature across coupled modules</td><td><span class="pill f">lose</span></td><td>Shared evolving state; implicit decisions conflict</td></tr>
+      <tr><td>A design whose parts must stylistically cohere</td><td><span class="pill f">lose</span></td><td>The Flappy Bird problem</td></tr>
+      <tr><td>Independent services against a fixed interface contract</td><td><span class="pill w">maybe: teams</span></td><td>Separable only because the contract pins the shared decisions (Chapter 2.5)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="production" class="measure">
+  <h2><span class="hn">07</span>Subagents in production <span class="lvl l3">Production depth</span></h2>
+  <p>Claude Code's subagent system is a useful map of the design surface as shipped (current documentation, October 2026):</p>
+  <ul>
+    <li><strong>Definition as a file</strong> (<code>.claude/agents/&lt;name&gt;.md</code>): a name, a <em>description</em> used for automatic delegation (exactly like a skill's), a <code>tools</code> allowlist and <code>disallowedTools</code> denylist, a <code>model</code>, a <code>permissionMode</code>, <code>maxTurns</code>, optional preloaded skills, MCP servers, scoped hooks, its own persistent memory, and <code>isolation: worktree</code> to give it a separate git worktree. The body is its system prompt.</li>
+    <li><strong>What a subagent starts with</strong>: its own system prompt (not the main one), the brief the parent wrote, project CLAUDE.md files, a git status snapshot, and any preloaded skills, but <em>not</em> the parent's conversation, auto memory, or output style. The built-in read-only <em>Explore</em> agent skips even CLAUDE.md and git status, for focus.</li>
+    <li><strong>Fork vs. subagent</strong>: a <em>fork</em> inherits the entire conversation, system prompt, and tools, but its own tool calls stay out of the parent's context. Use it when the subtask needs everything the parent knows. A <em>subagent</em> starts fresh. Use it when the subtask should <em>not</em> be anchored by the parent's history.</li>
+    <li><strong>Limits</strong>: by default 20 concurrent subagents, and nesting up to three levels below the main conversation. At the depth limit, the spawning tool is withheld.</li>
+    <li><strong>Return and resume</strong>: the subagent's final report returns to the parent along with an ID, so the parent can send it follow-up messages and resume it. Each subagent's transcript is stored separately.</li>
+  </ul>
+  <p>Notice how much of this is Chapter 0.2's Plane 2 discipline: a subagent is a file with declared capabilities, so it can be reviewed, versioned, audited, and, in Part IV, proposed by an evolver. AHE's seven component types include "sub-agent configuration."</p>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">08</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <h3>Long context by delegation</h3>
+  <p>Chain-of-Agents (deep dive below) attacks long-context tasks by splitting the input across a chain of worker agents, each reading one chunk and passing a running summary of evidence to the next, with a manager agent producing the final answer. Each agent keeps a short context, avoiding lost-in-the-middle, while the chain as a whole sees everything. It is isolation plus sequential handoff, and its handoff messages are exactly the "narrow return channel" made explicit and optimized.</p>
+  <h3>Searching over agent architectures</h3>
+  <p>AgentSquare treats an agent design as a combination of four modules (planning, reasoning, tool use, memory) with standard interfaces, and searches that space automatically, evolving and recombining modules with a learned predictor to skip unpromising designs. Decisions like "should this task use a planner subagent?" become search variables rather than taste. Chapter 4.4 places it among ADAS and AFlow.</p>
+  <h3>Training the subagent itself</h3>
+  <p>Harness-1 (Chapter 5.1) trains a 20B <em>retrieval subagent</em> with reinforcement learning inside a stateful search harness, which tracks candidate documents, curated evidence, and verification records, so the policy only makes the semantic decisions. A subagent is a natural unit for specialized training: narrow role, clear output, measurable success.</p>
+  <h3>Handoffs as a protocol</h3>
+  <p>The ETCLOVG survey lists "standard handoffs" as an open problem. Its argument is that handoffs should transfer intent, constraints, permissions, artifacts, provenance, budget state, risk level, trace history, and unresolved decisions, not a text summary. That is precisely the information Cognition says gets lost. Structured return schemas are a first step; a real handoff protocol is unsolved.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-anthropic-ma">
+    <div class="ph">
+      <div class="kind">Engineering report · Anthropic <span class="verified">verified</span></div>
+      <h3>How we built our multi-agent research system</h3>
+      <div class="by">Jeremy Hadfield, Barry Zhang, Kenneth Lien, Florian Scholz, Jeremy Fox, Daniel Ford · June 13, 2025 · <a href="https://www.anthropic.com/engineering/multi-agent-research-system">anthropic.com/engineering/multi-agent-research-system</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> an orchestrator-worker research system, with a lead agent that plans and parallel subagents that search in separate contexts, beat a single strong agent by 90.2% on internal research tasks, at roughly 15× the tokens of a chat, with hard-won lessons about prompting, evaluation, and production reliability.</div>
+      <h4>Architecture</h4>
+      <p>A lead agent (Opus 4) analyzes the query, saves its plan to memory (since its context can be truncated past 200,000 tokens), and spawns subagents (Sonnet 4) that each run their own search loop and return condensed findings. A dedicated citation agent then attributes claims to sources. Subagents can also write outputs to files and return references, reducing information loss through the lead.</p>
+      <h4>Eight prompting lessons</h4>
+      <ol>
+        <li><strong>Think like your agents</strong>: simulate them step by step; that revealed failures such as continuing after enough results were found.</li>
+        <li><strong>Teach the orchestrator to delegate</strong>: each subtask needs an objective, output format, tool guidance, and boundaries, or subagents duplicate each other.</li>
+        <li><strong>Scale effort to query complexity</strong> with explicit rules: one agent with 3–10 tool calls for simple facts, 2–4 subagents for comparisons, 10+ for complex research.</li>
+        <li><strong>Tool design matters</strong> (Chapter 1.5).</li>
+        <li><strong>Let agents improve their own tools</strong>: a tool-testing agent that rewrote a flawed tool description cut later agents' task time by 40%.</li>
+        <li><strong>Start wide, then narrow</strong> with searches.</li>
+        <li><strong>Guide the thinking process</strong>: extended thinking for planning, interleaved thinking for evaluating results.</li>
+        <li><strong>Parallelize</strong>: parallel subagents plus parallel tool calls cut research time by up to 90% on complex queries.</li>
+      </ol>
+      <h4>Evaluation and production</h4>
+      <p>They started evaluating with about 20 queries ("effect sizes were large"), used an LLM judge with a rubric covering factual accuracy, citation accuracy, completeness, source quality, and tool efficiency, and kept human testers, who caught agents preferring SEO content farms over authoritative sources. In production: errors compound in stateful agents, so resume from checkpoints rather than restarting; non-determinism makes debugging hard, so trace everything; deploy updates gradually ("rainbow deployments") so running agents aren't broken mid-task; and synchronous waiting on subagents is a bottleneck.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The 90.2% is on an internal evaluation of breadth-first research queries with an LLM judge. It is not a coding result, and the comparison spends far more tokens on one side. The token-variance finding cuts both ways: if most of the gain comes from spending more, a single agent given the same budget sequentially is the fair baseline, which Chapter 4.7 insists on.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-cognition">
+    <div class="ph">
+      <div class="kind">Essential counterargument · Cognition <span class="verified">verified</span></div>
+      <h3>Don't Build Multi-Agents</h3>
+      <div class="by">Walden Yan · June 12, 2025 · <a href="https://cognition.ai/blog/dont-build-multi-agents">cognition.ai/blog/dont-build-multi-agents</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> in 2025-era systems, splitting work across agents disperses decision-making and context, producing fragile results; build single-threaded agents and manage long histories with compression rather than delegation.</div>
+      <h4>The argument</h4>
+      <p>The essay frames reliability as a context-engineering problem and states two principles: <strong>share context, and share full agent traces, not just individual messages</strong>; and <strong>actions carry implicit decisions, and conflicting decisions carry bad results</strong>. Giving subagents the original task isn't enough, because real conversations are multi-turn and tool calls shape the interpretation of the task. Even with the earlier context, parallel subagents can't see each other's work, so their outputs rest on conflicting, never-specified assumptions. The Flappy Bird example makes it concrete.</p>
+      <h4>What it recommends</h4>
+      <p>A single-threaded linear agent. For tasks whose history overflows the window, a separate model that compresses actions and conversation into key details, events, and decisions. Cognition reports fine-tuning smaller models for this, and says it is hard to get right. It also recounts a 2024 lesson: the "big model writes instructions, small model applies edits" split was error-prone, because small ambiguities in the handoff produced wrong edits. By 2025, one model more often both decided and edited.</p>
+      <h4>Why it's essential</h4>
+      <p>It names the failure mode that multi-agent advocates underweight, and it is right about building tasks. Read it as the strongest form of the "narrow return channel" argument from Section 03.</p>
+      <h4>Where to be skeptical</h4>
+      <p>It is explicitly time-bound ("in 2025") and anticipates that cross-agent context passing will improve. Its own approval of Claude Code's question-answering subagents concedes the scope: isolation for <em>reading</em> is fine. Production harnesses have since added mechanisms (worktree isolation, contracts, integrator roles) aimed at exactly the conflicts it describes, which Chapter 2.5 examines.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-coa">
+    <div class="ph">
+      <div class="kind">Long-context collaboration <span class="verified">verified on arXiv</span></div>
+      <h3>Chain of Agents: Large Language Models Collaborating on Long-Context Tasks</h3>
+      <div class="by">Yusen Zhang, Ruoxi Sun, Yanfei Chen, Tomas Pfister, Rui Zhang, Sercan Ö. Arık (Penn State, Google Cloud AI Research) · NeurIPS 2024 · <a href="https://arxiv.org/abs/2406.02818">arXiv:2406.02818</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> split a long input into chunks, have a chain of worker agents read them in order while passing forward a growing message of relevant evidence, and let a manager agent answer from the final message. Training-free, it improved by up to 10% over RAG, full-context, and other multi-agent baselines.</div>
+      <h4>How it works</h4>
+      <p><strong>Stage 1</strong>: worker <em>i</em> receives its chunk, the query, and the "communication unit" from worker <em>i−1</em>, and produces an updated communication unit. <strong>Stage 2</strong>: a manager receives the last unit and the query and writes the answer. Each agent's context is short, which addresses lost-in-the-middle (1.4), yet the chain reads the whole input, which addresses RAG's risk of not retrieving the needed part. Cost scales as <em>nk</em> rather than <em>n</em>² for input length <em>n</em> and window <em>k</em>.</p>
+      <h4>Results</h4>
+      <p>Across nine datasets (question answering, summarization, code completion) and six models from the PaLM 2, Gemini, and Claude 3 families, CoA beat RAG and full-context baselines, by up to 10% overall, with large wins over vanilla 8k-window models on several QA datasets. Removing the manager, so that the last worker answers directly, dropped performance by more than 10 points on MuSiQue. A separate synthesizer matters.</p>
+      <h4>What to take away</h4>
+      <p>CoA is the constructive version of the return-channel problem: design the inter-agent message deliberately, as an accumulating evidence record, and give a dedicated agent the job of synthesis. It is also a reminder that "multi-agent" needn't mean parallel; a sequential chain trades latency for coherence.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Its baselines predate today's long-context models; with million-token windows, the full-context baseline is stronger. Sequential chains are slow and propagate early mistakes.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-agentsquare">
+    <div class="ph">
+      <div class="kind">Modular agent search <span class="verified">verified on arXiv</span></div>
+      <h3>AgentSquare: Automatic LLM Agent Search in Modular Design Space</h3>
+      <div class="by">Yu Shang, Yu Li, Keyu Zhao, Likai Ma, Jiahe Liu, Fengli Xu, Yong Li (Tsinghua) · ICLR 2025 · <a href="https://arxiv.org/abs/2410.06153">arXiv:2410.06153</a> · full context in Chapter 4.4</div>
+    </div>
+    <div class="pb">
+      <p>AgentSquare defines a modular design space in which an agent is a combination of four modules (<strong>Planning, Reasoning, Tool Use, Memory</strong>) with uniform input/output interfaces, populated with modules extracted from published agent designs. It searches this space with two operators: <strong>module evolution</strong> (an LLM proposes new module implementations) and <strong>module recombination</strong> (an LLM reasons about promising combinations), plus an in-context <strong>performance predictor</strong> that skips unpromising candidates. Across six benchmarks spanning web, embodied, tool-use, and game tasks, the searched agents beat the best hand-designed ones by 17.2% on average. For this chapter, its lesson is that whether to decompose a task across modules or agents, and how, can be an <em>empirical search variable</em>. Chapter 4.4 compares it with ADAS and AFlow.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 2.4 — <code>ext/subagent.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement a fork with isolated context, tool-subset enforcement, model routing, bounded parallelism, a structured return schema, cost attribution, and cancellation propagation from the parent. Build a fan-out search subagent and measure two things: parent-context tokens saved versus total tokens spent, and end-task quality versus a single-agent baseline.</p>
+<pre class="solo"><code><span class="t-k">@dataclass</span>(frozen=<span class="t-k">True</span>)
+<span class="t-k">class</span> SubagentSpec:                          <span class="t-c"># loaded from .hx/agents/&lt;name&gt;.md (Plane 2)</span>
+    name: str; description: str; system_prompt: str
+    tools: frozenset[str]; route: str
+    max_steps: int; budget_usd: float
+    output_schema: dict                       <span class="t-c"># JSON Schema the final answer must satisfy</span>
+
+SEARCHER = SubagentSpec(
+    name=<span class="t-s">"code-searcher"</span>, description=<span class="t-s">"Finds code locations relevant to a question; read-only."</span>,
+    system_prompt=<span class="t-s">"You search a codebase and report evidence. Never edit. Return JSON matching the schema."</span>,
+    tools=frozenset({<span class="t-s">"read_file"</span>, <span class="t-s">"grep"</span>, <span class="t-s">"list_dir"</span>}), route=<span class="t-s">"summarize_file"</span>,   <span class="t-c"># a cheap tier (1.2)</span>
+    max_steps=<span class="t-n">25</span>, budget_usd=<span class="t-n">0.40</span>,
+    output_schema={<span class="t-s">"type"</span>: <span class="t-s">"object"</span>, <span class="t-s">"required"</span>: [<span class="t-s">"findings"</span>, <span class="t-s">"confidence"</span>, <span class="t-s">"not_found"</span>], <span class="t-s">"properties"</span>: {
+        <span class="t-s">"findings"</span>: {<span class="t-s">"type"</span>: <span class="t-s">"array"</span>, <span class="t-s">"items"</span>: {<span class="t-s">"type"</span>: <span class="t-s">"object"</span>, <span class="t-s">"required"</span>: [<span class="t-s">"path"</span>, <span class="t-s">"lines"</span>, <span class="t-s">"why"</span>]}},
+        <span class="t-s">"confidence"</span>: {<span class="t-s">"enum"</span>: [<span class="t-s">"high"</span>, <span class="t-s">"medium"</span>, <span class="t-s">"low"</span>]},
+        <span class="t-s">"not_found"</span>: {<span class="t-s">"type"</span>: <span class="t-s">"array"</span>, <span class="t-s">"items"</span>: {<span class="t-s">"type"</span>: <span class="t-s">"string"</span>}}}})
+
+<span class="t-k">async def</span> spawn(spec: SubagentSpec, brief: str, parent: "Session", sem: asyncio.Semaphore) -&gt; dict:
+    <span class="t-k">async with</span> sem:                                                    <span class="t-c"># bounded parallelism</span>
+        child_cancel = asyncio.Event()
+        relay = asyncio.create_task(_relay(parent.cancel, child_cancel))  <span class="t-c"># parent → child only</span>
+        trace = parent.trace.child(spec.name)
+        parent.trace.emit(<span class="t-s">"SubagentSpawn"</span>, child=trace.session, role=spec.name, brief=brief, route=spec.route)
+        tools = {n: t <span class="t-k">for</span> n, t <span class="t-k">in</span> parent.tools.items() <span class="t-k">if</span> n <span class="t-k">in</span> spec.tools}   <span class="t-c"># enforced: absent = uncallable</span>
+        s = EmptySession()                                             <span class="t-c"># so the Return event is emitted even if run() raises</span>
+        <span class="t-k">try</span>:
+            s = <span class="t-k">await</span> run(task=brief, system=spec.system_prompt, model=route(spec.route),
+                          execute=executor(tools, policy=parent.policy.narrow_to(spec.tools)),
+                          stops=[MaxSteps(spec.max_steps), CostCeiling(spec.budget_usd)],
+                          cancel=child_cancel, emit=trace.emit)
+            result = parse_and_validate(final_text(s), spec.output_schema)
+        <span class="t-k">except</span> SchemaError <span class="t-k">as</span> e:
+            result = {<span class="t-s">"error"</span>: <span class="t-s">f"subagent returned invalid output: {e}"</span>}   <span class="t-c"># parent sees a clear error</span>
+        <span class="t-k">finally</span>:
+            relay.cancel()
+        parent.trace.emit(<span class="t-s">"SubagentReturn"</span>, child=trace.session, steps=s.steps, tokens=s.tokens,
+                          cost_usd=s.cost_usd, stop=s.stop_reason, ok=<span class="t-s">"error"</span> <span class="t-k">not in</span> result)
+        <span class="t-k">return</span> result
+
+<span class="t-k">async def</span> _relay(parent_cancel: asyncio.Event, child_cancel: asyncio.Event):
+    <span class="t-k">await</span> parent_cancel.wait()
+    child_cancel.set()
+
+<span class="t-c"># fan-out: four searchers at most at once, each with its own narrow question</span>
+sem = asyncio.Semaphore(<span class="t-n">4</span>)                                           <span class="t-c"># ONE semaphore shared by all spawns</span>
+results = <span class="t-k">await</span> asyncio.gather(*(spawn(SEARCHER, q, session, sem) <span class="t-k">for</span> q <span class="t-k">in</span> questions))</code></pre>
+  <p>Note what the parent's policy does: <code>narrow_to</code> produces a child policy that can only be <em>stricter</em> than the parent's. A subagent never gains permissions its parent lacks. If the child stops on its budget, its stop reason travels back in <code>SubagentReturn</code>, and the parent decides what to do.</p>
+  <h3>The measurements</h3>
+  <ul>
+    <li><strong>Parent tokens saved</strong> = tokens the parent would have accumulated doing the reads itself, measured by running the same task single-agent, minus the tokens of the returned summaries.</li>
+    <li><strong>Total tokens spent</strong> = parent plus all children. Expect it to be <em>higher</em> than single-agent.</li>
+    <li><strong>Quality</strong> = verified task outcome on a small set of tasks, several seeds each, single-agent versus subagent version.</li>
+  </ul>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 2.4 — know when they win</span>
+    <p>Demonstrate <strong>one task where subagents clearly win</strong> and <strong>one where they clearly lose</strong>, with token and quality numbers for both. <strong>Explain the structural difference.</strong></p>
+  </div>
+  <p>Suggested pair. <em>Win</em>: "Find every caller of the deprecated <code>old_auth()</code> across a large repository, classify each by migration difficulty, and propose an order." The fan-out searchers return compact, verifiable findings, the parent stays lean, and quality should match or beat single-agent at higher total cost. <em>Lose</em>: "Add rate limiting across the API layer, middleware, and config." Split it among parallel subagents that each write code. Expect inconsistent conventions, conflicting configuration keys, and integration rework, with worse quality and more tokens. Your explanation should name the variable: read-only, independent subproblems with compressible conclusions, versus shared evolving state with implicit decisions.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Total tokens go up when you use subagents. Why can it still be the right choice?</summary><div class="a"><p>The parent's context stays small and focused, which extends how long the parent can work and avoids context rot; subagents also work in clean, short contexts with fresh attention. You pay more tokens for better use of attention and longer horizons, and, in parallel setups, for lower wall-clock time.</p></div></details>
+  <details class="q"><summary>Why are structured return schemas better than prose summaries?</summary><div class="a"><p>They force the subagent to report what the parent needs (evidence pointers, confidence, what wasn't found), can be validated mechanically, are cheaper to read, and make omissions visible. An empty <code>not_found</code> list is a claim you can check.</p></div></details>
+  <details class="q"><summary>A subagent hits its step budget. What should happen to the parent?</summary><div class="a"><p>Nothing drastic: the subagent returns a partial result or a clear error with its stop reason, and the parent decides whether to retry with a narrower brief, spawn another subagent, or proceed. Child failures must not cancel the parent.</p></div></details>
+  <details class="q"><summary>Restate Cognition's two principles and connect them to the Flappy Bird example.</summary><div class="a"><p>Share context and full traces, not just messages; actions carry implicit decisions, and conflicting decisions carry bad results. The two subagents each made unstated decisions about art style, scale, and fit without seeing each other's work, so their outputs conflicted, and no summary could have carried all those decisions.</p></div></details>
+  <details class="q"><summary>Fork or subagent: "independently review this diff for security issues"?</summary><div class="a"><p>A fresh subagent with read-only tools. A fork would inherit the parent's reasoning and anchor the review on it, which defeats the point of an independent review (Chapter 3.5).</p></div></details>
+  <details class="q"><summary>Why did Anthropic's research system let subagents write results to files?</summary><div class="a"><p>To reduce information loss through the lead agent (the "game of telephone"). Full outputs persist on disk, and lightweight references flow through the narrow return channel, so details remain retrievable.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Subagent</dt><dd>A forked agent with its own context, tools, and prompt, returning a result to its parent.</dd>
+    <dt>Fork</dt><dd>A child that inherits the parent's full conversation but keeps its own tool calls out of the parent's context.</dd>
+    <dt>Brief</dt><dd>The task message a parent writes for a subagent: objective, output format, tools, boundaries.</dd>
+    <dt>Return channel</dt><dd>What flows back from a subagent; narrow by design, which is both its benefit and its cost.</dd>
+    <dt>Fan-out</dt><dd>Spawning several subagents in parallel on parts of a task.</dd>
+    <dt>Orchestrator-worker</dt><dd>A lead agent that decomposes and delegates to worker agents, then synthesizes.</dd>
+    <dt>Implicit decisions</dt><dd>Unstated choices embedded in an action's output that later work depends on.</dd>
+    <dt>Evidence pointer</dt><dd>A <code>path:line</code> or file reference returned instead of paraphrased content.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>Both essays were read on their sites. Cognition's has moved to cognition.com and the old link redirects. Chain-of-Agents and AgentSquare were read from arXiv full text. The curriculum lists "[Chain-of-Agents / long-context collaboration literature]" without a link; this chapter uses the NeurIPS 2024 Chain-of-Agents paper (arXiv:2406.02818). Claude Code's subagent mechanics (fields, startup context, fork semantics, 20-concurrent and 3-level nesting defaults) are from its documentation, read 2026-10-15. The 1,000–2,000-token summary figure is from Anthropic's context-engineering guide (Chapter 1.3).</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="2-3-skills.html"><span>← Previous</span>2.3 Skills</a>
+  <a class="next" href="2-5-agent-teams.html"><span>Next →</span>2.5 Agent teams</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 2.4 · Part II · The Extension Surface.</p></footer>
+</main>
+</div>
+</body>
+</html>

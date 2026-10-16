@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3.1 The Multi-Context-Window Problem — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 3.1: long-horizon work across many context windows — the amnesiac shift worker, a taxonomy of state that must survive context death, why compaction is not handoff, cold-start cost as the metric, designing artifacts for a cold reader, SEA-Eval's sequential evaluation, Anthropic's long-running harness work, and a three-condition cold-start lab.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 3.1</div>
+  <nav id="toc">
+    <a href="#shift"><span class="n">01</span><span>The amnesiac shift worker</span><i class="lv dot1"></i></a>
+    <a href="#death"><span class="n">02</span><span>Why contexts die</span><i class="lv dot1"></i></a>
+    <a href="#taxonomy"><span class="n">03</span><span>State that must survive</span><i class="lv dot2"></i></a>
+    <a href="#handoff"><span class="n">04</span><span>Compaction is not handoff</span><i class="lv dot2"></i></a>
+    <a href="#coldstart"><span class="n">05</span><span>Cold-start cost</span><i class="lv dot2"></i></a>
+    <a href="#cold-reader"><span class="n">06</span><span>Writing for a cold reader</span><i class="lv dot3"></i></a>
+    <a href="#sequential"><span class="n">07</span><span>Measuring across shifts</span><i class="lv dot3"></i></a>
+    <a href="#failures"><span class="n">08</span><span>How handoffs fail</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 3.1: cold-start cost</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="2-8-the-agent-sdk.html"><b>← Previous</b>2.8 The Agent SDK</a>
+    <a href="3-2-the-initializer-coder-split.html"><b>Next →</b>3.2 Initializer/coder split</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part III — Workflow Patterns / Phase 8</div>
+  <span class="badge">Chapter 3.1 · Weeks 17–18</span>
+  <h1>The Multi-Context-Window Problem</h1>
+  <p class="standfirst">Some work takes longer than one context window holds: a hundred features, a day of debugging, a migration across a large codebase. The agent will lose its context, by filling it, by crashing, or by design, and the agent that continues will remember nothing. Part III is about making that survivable. This chapter sets up the problem: what state must outlive a context, why automatic compaction is a poor substitute for a deliberate handoff, and how to measure the cost of each restart, called cold-start cost, so you can drive it down.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P8 · weeks 17–18</dd></div>
+    <div><dt>Lab output</dt><dd>shift runner + cold-start metrics</dd></div>
+    <div><dt>Builds on</dt><dd>1.3, 1.4, 1.8, 2.8</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Shift work, context death, durable state.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Handoff versus compaction; the cold-start protocol.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Artifact design; sequential evaluation; failure modes.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Learned handoff; harness assumptions that expire.</div>
+  </div>
+</header>
+
+<section id="shift" class="measure">
+  <h2><span class="hn">01</span>The amnesiac shift worker <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A hospital runs around the clock on shifts. The night nurse is skilled and fully trained, and knows nothing about what happened on the day shift except what is written down or said at handover. Hospitals learned the hard way that informal handovers lose information patients depend on, which is why structured protocols such as SBAR (Situation, Background, Assessment, Recommendation) exist: a fixed shape for what one shift must tell the next.</p>
+  <p>The curriculum asks you to picture each context window the same way: an <strong>amnesiac shift worker</strong>, "competent, well-trained, and with zero memory of the previous shift." Two consequences follow:</p>
+  <ul>
+    <li><strong>Everything that must survive has to be written down somewhere durable.</strong> Not in the conversation, which dies with the window, but in files, git history, or a database.</li>
+    <li>It has to be <strong>discoverable by a cold reader</strong>: an agent that doesn't know the files exist, what they are called, or which matters most. A perfect progress log is useless if the next shift never opens it.</li>
+  </ul>
+  <p>Anthropic's engineering team described its long-running agent experiments the same way. Agents work in discrete sessions, and "each new session begins with no memory of what came before." They compared it to a project staffed by engineers working in shifts, where "each new engineer arrives with no memory of what happened on the previous shift."</p>
+</section>
+
+<section id="death" class="measure">
+  <h2><span class="hn">02</span>Why contexts die <span class="lvl l1">Foundations</span></h2>
+  <p>"Context death" covers several distinct events, and a harness should treat each one deliberately:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Cause</th><th>When it happens</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><b>Window full</b></td><td>The conversation reaches the model's limit</td><td>Usually handled by automatic compaction (Chapter 1.4), at a moment the harness didn't choose</td></tr>
+      <tr><td><b>Quality decay</b></td><td>Long before the limit</td><td>Context rot (1.4): performance degrades as the window fills, so a reset can be worth it at 50% full</td></tr>
+      <tr><td><b>Model behavior</b></td><td>Near the perceived limit</td><td>Anthropic observed "context anxiety" in Claude Sonnet 4.5: wrapping up early as it approached what it believed was its limit</td></tr>
+      <tr><td><b>Crash or interruption</b></td><td>Any time</td><td>Process killed, API outage, pod rescheduled (2.8). There is no chance to write a handoff.</td></tr>
+      <tr><td><b>Scheduled boundary</b></td><td>By design</td><td>Loops that restart the agent each iteration (3.4), or a fresh context per feature</td></tr>
+      <tr><td><b>Parallel workers</b></td><td>By design</td><td>Each teammate (2.5) or subagent (2.4) is a separate context that must be briefed</td></tr>
+    </tbody>
+  </table></div>
+  <p>The crash row determines the design. Because a context can die without warning, durable state must be written <em>continuously</em>, at each completed unit of work, not only at the end. A handoff note written at a planned boundary is a bonus on top of state that is always current.</p>
+</section>
+
+<section id="taxonomy" class="measure">
+  <h2><span class="hn">03</span>A taxonomy of state that must survive <span class="lvl l2">Working knowledge</span></h2>
+  <p>The curriculum's table is the core of this chapter. Each row is a kind of knowledge that lives in the conversation unless you move it out, each has a natural durable form, and each fails in a recognizable way when lost. Two rows are added at the end that long-running agents in production also need.</p>
+  <div class="tw"><table>
+    <thead><tr><th>State</th><th>Durable form</th><th>Failure if lost</th></tr></thead>
+    <tbody>
+      <tr><td><b>Goal &amp; spec</b></td><td>Spec file</td><td>Scope drift: each shift re-imagines the goal slightly differently</td></tr>
+      <tr><td><b>Progress</b></td><td>Progress file, task list</td><td>Redone or skipped work</td></tr>
+      <tr><td><b>Decisions &amp; rationale</b></td><td>Decision log, ADRs</td><td>Decisions relitigated: the new shift reverses a choice without knowing why it was made</td></tr>
+      <tr><td><b>Failed approaches</b></td><td>Anti-pattern ledger (3.3)</td><td>Infinite retry of approach A</td></tr>
+      <tr><td><b>Environment facts</b></td><td>Project memory (1.3)</td><td>Rediscovery cost: how to build, which test is flaky, which port</td></tr>
+      <tr><td><b>Code</b></td><td>git</td><td>—</td></tr>
+      <tr><td><b>Work in flight</b> <em>(added)</em></td><td>Handoff note, WIP branch or stash</td><td>A half-applied migration or half-edited file that the next shift doesn't know is broken</td></tr>
+      <tr><td><b>External effects</b> <em>(added)</em></td><td>Effects log keyed by idempotency key (2.8)</td><td>Duplicate side effects: a second PR, a second email, a second deployment</td></tr>
+    </tbody>
+  </table></div>
+  <p>Architecture Decision Records come from human software practice. Michael Nygard proposed them in 2011 as short documents recording a decision, its context, and its consequences. They exist for the same reason agents need them: people join projects with no memory of why things are the way they are.</p>
+  <div class="note key"><span class="h">Write it down where it will be found</span><p>For every row, ask three questions. <strong>Who writes it</strong>: the agent, the harness, or a hook? <strong>When</strong>: continuously, or at a boundary? <strong>How does a cold reader find it</strong>: a fixed path, a pointer in <code>CLAUDE.md</code>, or the startup protocol? A row without answers to all three isn't durable state. It's a hope.</p></div>
+</section>
+
+<section id="handoff" class="measure">
+  <h2><span class="hn">04</span>Compaction is not handoff <span class="lvl l2">Working knowledge</span></h2>
+  <p>Chapter 1.4 covered compaction: when the window nears its limit, older history is summarized in place so the conversation can continue. It is valuable and automatic. The curriculum's point is that it is a different thing from a <strong>handoff</strong>:</p>
+  <div class="compare">
+    <div><h4>Compaction</h4><p><strong>Automatic</strong>, triggered by a token threshold, so it happens at a <em>forced</em> boundary, possibly mid-edit. A summarizer chooses what to keep, without knowing what the next phase needs. The conversation continues in place: same window, a summary where history was. <strong>Lossy, and the losses are invisible</strong>, as Chapter 1.4's compaction-survival table showed.</p></div>
+    <div><h4>Handoff</h4><p><strong>Deliberate</strong>, at a <em>chosen</em> boundary: after a commit, at green tests, between features. The agent that knows the work writes a structured note in a fixed shape. The next shift starts in a <strong>fresh window</strong> with the note and the artifacts. <strong>Lossy too, but by design</strong>: the writer decides what matters, and the format forces the important fields.</p></div>
+  </div>
+  <p>A harness doing long-horizon work "should prefer explicit handoff at a chosen boundary over emergency compaction at a forced one." Field reports support this, and also show that the right balance depends on the model:</p>
+  <ul>
+    <li>Anthropic's long-running harness work found that compaction alone "isn't sufficient" for multi-session builds, and built an explicit progress file, a feature list, and git history as the handoff medium.</li>
+    <li>In March 2026, Anthropic's Prithvi Rajasekaran reported that with Claude Sonnet 4.5, context anxiety was strong enough that "compaction alone wasn't sufficient," so <em>context resets</em> (a fresh agent with a structured handoff) were essential. Opus 4.5 "largely removed that behavior on its own," and the reset machinery was dropped in favor of one continuous session with automatic compaction.</li>
+    <li>Sourcegraph's Amp removed compaction from its product in 2025 and replaced it with <em>Handoff</em>, which drafts a starting prompt and file list for a new, focused thread. They argued that compaction is lossy and encourages long, meandering threads with summaries stacked on summaries. Later versions reportedly brought automatic compaction back alongside it.</li>
+  </ul>
+  <p>The lesson isn't that one mechanism always wins. Compaction and handoff are tools with different failure modes, and how much a given model needs each is an empirical question. Re-measure it when the model changes.</p>
+</section>
+
+<section id="coldstart" class="measure">
+  <h2><span class="hn">05</span>Cold-start cost: the metric <span class="lvl l2">Working knowledge</span></h2>
+  <p><strong>Cold-start cost</strong> is how many turns shift <em>N+1</em> spends before producing useful work. The curriculum sets the target: good state artifacts "drive it under three turns." A shift that spends eight turns listing directories, reading old files, and reconstructing what happened is paying rent on bad artifacts every time a context dies, and in a 4-hour loop (3.4) that happens dozens of times.</p>
+  <figure>
+  <svg viewBox="0 0 720 210" role="img" aria-label="Three timelines of a new shift's first turns. With no artifacts, the shift spends many turns orienting (listing files, reading code, running git log, rereading files) before its first useful action at turn nine, and it redoes a piece of work already done. With a summary only, it orients for five turns before useful work. With structured artifacts, it reads the handoff note, verifies state with one command, and acts at turn three.">
+    <text x="20" y="22" font-size="12" font-weight="700" fill="var(--ink-2)">First turns of shift N+1 (illustrative)</text>
+    <g font-size="10" text-anchor="middle">
+      <text x="20" y="64" text-anchor="start" fill="var(--ink-2)" font-weight="700">no artifacts</text>
+      <rect x="150" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="175" y="64" fill="var(--surface)">ls</text>
+      <rect x="203" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="228" y="64" fill="var(--surface)">read</text>
+      <rect x="256" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="281" y="64" fill="var(--surface)">read</text>
+      <rect x="309" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="334" y="64" fill="var(--surface)">git log</text>
+      <rect x="362" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="387" y="64" fill="var(--surface)">grep</text>
+      <rect x="415" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="440" y="64" fill="var(--surface)">read</text>
+      <rect x="468" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="493" y="64" fill="var(--surface)">tests</text>
+      <rect x="521" y="48" width="50" height="24" rx="4" fill="var(--warn)"/><text x="546" y="64" fill="var(--surface)">read</text>
+      <rect x="574" y="48" width="60" height="24" rx="4" fill="var(--fail)"/><text x="604" y="64" fill="var(--surface)">redo #4</text>
+      <text x="670" y="64" fill="var(--fail)" font-weight="700">≈ 9</text>
+      <text x="20" y="110" text-anchor="start" fill="var(--ink-2)" font-weight="700">summary only</text>
+      <rect x="150" y="94" width="50" height="24" rx="4" fill="var(--accent)"/><text x="175" y="110" fill="var(--surface)">summary</text>
+      <rect x="203" y="94" width="50" height="24" rx="4" fill="var(--warn)"/><text x="228" y="110" fill="var(--surface)">ls</text>
+      <rect x="256" y="94" width="50" height="24" rx="4" fill="var(--warn)"/><text x="281" y="110" fill="var(--surface)">read</text>
+      <rect x="309" y="94" width="50" height="24" rx="4" fill="var(--warn)"/><text x="334" y="110" fill="var(--surface)">git log</text>
+      <rect x="362" y="94" width="50" height="24" rx="4" fill="var(--warn)"/><text x="387" y="110" fill="var(--surface)">read</text>
+      <rect x="415" y="94" width="60" height="24" rx="4" fill="var(--pass)"/><text x="445" y="110" fill="var(--surface)">work</text>
+      <text x="670" y="110" fill="var(--warn)" font-weight="700">≈ 5</text>
+      <text x="20" y="156" text-anchor="start" fill="var(--ink-2)" font-weight="700">structured</text>
+      <rect x="150" y="140" width="50" height="24" rx="4" fill="var(--accent)"/><text x="175" y="156" fill="var(--surface)">handoff</text>
+      <rect x="203" y="140" width="50" height="24" rx="4" fill="var(--teal)"/><text x="228" y="156" fill="var(--surface)">verify</text>
+      <rect x="256" y="140" width="60" height="24" rx="4" fill="var(--pass)"/><text x="286" y="156" fill="var(--surface)">work</text>
+      <text x="670" y="156" fill="var(--pass)" font-weight="700">≈ 3</text>
+    </g>
+    <text x="360" y="196" text-anchor="middle" font-size="10" fill="var(--ink-3)">orientation (warn) · reading artifacts (accent) · verifying state (teal) · useful work (pass) · repeated work (fail)</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> Cold-start cost is visible in a trace. The structured shift spends its turns reading a note written for it, checking that the note is true, then acting. Shapes are illustrative; the lab measures yours.</figcaption>
+  </figure>
+  <h3>The cold-start protocol</h3>
+  <p>Anthropic's long-running harness gave every new session the same opening routine: check the working directory, read the git log and the progress file, read the feature list and pick the highest-priority incomplete item, use <code>init.sh</code> to bring up the development server, and "run through a basic end-to-end test before implementing a new feature." The last step matters. Artifacts can be wrong. The previous shift may have crashed after editing and before recording, or recorded success it didn't achieve. So the protocol is <strong>read, verify, then act</strong>, and "verify" means checking the artifacts against reality: git, tests, the running app.</p>
+  <p>Define the metric so a program can compute it from a trace (Chapter 1.8): <strong>turns-to-first-useful-action (TTFUA)</strong> is the number of the model turn in which the shift first changes the work product. A shift that reads its handoff (turn 1), verifies (turn 2), and edits (turn 3) scores 3. That means an edit or write to a non-artifact file, or a commit. Reading, listing, and searching are orientation. Running the tests to verify state is orientation too, deliberately so: verification is necessary but not progress, and you want to see its cost. The lab adds a second metric, <strong>repeated work</strong>: changes that recreate something an earlier shift already did.</p>
+</section>
+
+<section id="cold-reader" class="measure">
+  <h2><span class="hn">06</span>Writing for a cold reader <span class="lvl l3">Production depth</span></h2>
+  <p>A handoff is lossy compression, written by the one agent that knows what matters and read by one that knows nothing. These principles make it work:</p>
+  <ol class="steps">
+    <li><b>One entry point, fixed location.</b>A single file (<code>HANDOFF.md</code>) that the startup protocol always reads first, pointing to everything else. <code>CLAUDE.md</code> (1.3) should name it, so even an agent with no protocol finds it.</li>
+    <li><b>Lead with the next action.</b>The most valuable sentence in a handoff is "do this next": a file, a test, a command. A cold reader that knows the next concrete step skips most orientation.</li>
+    <li><b>Say how to verify.</b>Include the commands that confirm the note is true ("<code>pytest tests/test_auth.py</code> should show 2 failures, both in token refresh"). This turns the protocol's "verify" step into one turn.</li>
+    <li><b>Machine-readable where it matters.</b>Anthropic chose JSON for its feature list because the model was "less likely to inappropriately change or overwrite JSON files compared to Markdown files." Structure resists casual rewriting; prose invites it (3.3).</li>
+    <li><b>Append, don't rewrite, for history.</b>Logs that only grow can't quietly lose inconvenient entries (3.3). Handoff notes can be rewritten each shift, but the progress log should not.</li>
+    <li><b>Budget the size.</b>Every byte of every artifact is read on every cold start, so artifact size multiplies by the number of shifts. A 30-KB progress file read 40 times is a real cost, and Chapter 1.4's context rot applies to it too. Summarize old entries into a "history" section; keep the live part short.</li>
+    <li><b>Prefer pointers to copies.</b>"See <code>git show a1b2c3d</code>" or "decision D-7 in <code>DECISIONS.md</code>" rather than pasting diffs and rationales into the note.</li>
+  </ol>
+<pre class="solo"><code><span class="t-c"># HANDOFF.md — written by shift 3 for shift 4 · 2026-10-16T14:02Z · HEAD a1b2c3d</span>
+## Next action
+Implement F-12 (token refresh) in src/auth/refresh.py; acceptance test: tests/test_refresh.py
+## Verify first
+git log --oneline -3            # expect a1b2c3d "F-11 session expiry"
+pytest tests/test_refresh.py    # expect 2 failures: test_refresh_rotates, test_refresh_expired
+## Situation
+F-1…F-11 done and committed (see features.json). Shift 3 started F-12, reverted it (see In flight).
+## In flight
+Nothing uncommitted. A partial F-12 attempt is on branch wip/F-12; ignore unless useful.
+## Don't
+Don't call the auth server from tests; use tests/fakes/auth.py (ANTIPATTERNS.md#A-3).
+## Open questions for a human
+Should refresh tokens rotate on every use? Spec is silent; assumed yes (DECISIONS.md#D-9).</code></pre>
+</section>
+
+<section id="sequential" class="measure">
+  <h2><span class="hn">07</span>Measuring across shifts: the sequential lens <span class="lvl l3">Production depth</span></h2>
+  <p>Most agent benchmarks are <strong>episodic</strong>: each task starts from a clean slate, and memory is reset between tasks. That can't measure what this chapter cares about, which is whether the system gets <em>better</em> at continuing work because of what earlier contexts left behind. SEA-Eval, the curriculum's reading for this chapter, makes the <strong>sequential task stream</strong> the unit of evaluation. Its central finding transfers directly. Frameworks with comparable success rates (85–96.7%) differed in token consumption by up to <strong>31.2×</strong> on individual tasks, so "success rate alone creates a capability illusion." The signal that distinguishes real accumulation from what the authors call <em>pseudo-evolution</em> is whether <strong>cost converges</strong> across a sequence.</p>
+  <p>Applied to shifts: plot per-shift orientation tokens and TTFUA across a long run. With good artifacts the curve should be flat and low. If it climbs, your artifacts are growing faster than their usefulness (bloat). If it is high and flat, they aren't being read or aren't being trusted. Chapter 4.1 and Part V return to SEA-Eval for self-evolving systems. Here, take its methodological point: measure across the boundary, not within an episode.</p>
+</section>
+
+<section id="failures" class="measure">
+  <h2><span class="hn">08</span>How handoffs fail <span class="lvl l3">Production depth</span></h2>
+  <div class="tw"><table>
+    <thead><tr><th>Failure</th><th>What it looks like</th><th>Countermeasure</th></tr></thead>
+    <tbody>
+      <tr><td><b>One-shotting</b></td><td>A shift tries to build too much at once, runs out of context mid-feature, and leaves a half-implemented mess (Anthropic's first failure mode)</td><td>One feature per shift; commit at each green state (3.2, 3.3)</td></tr>
+      <tr><td><b>Premature completion</b></td><td>A later shift sees lots of progress and declares the whole job done (Anthropic's second failure mode)</td><td>A feature list with explicit, machine-checked statuses; done means verified (3.3, 3.5)</td></tr>
+      <tr><td><b>Unverified "done"</b></td><td>Features marked complete without end-to-end testing</td><td>Acceptance tests as the only path to "done"; browser or e2e checks</td></tr>
+      <tr><td><b>Stale artifacts</b></td><td>The note says tests pass; they don't</td><td>Verify-first protocol; write artifacts at each commit, not only at the end</td></tr>
+      <tr><td><b>Rewritten history</b></td><td>A shift edits <code>PROGRESS.md</code> and quietly removes a failure</td><td>Append-only logs; harness-written entries; git (3.3)</td></tr>
+      <tr><td><b>Artifact bloat</b></td><td>Cold-start cost climbs shift by shift</td><td>Size budgets; roll old entries into summaries</td></tr>
+      <tr><td><b>Relitigation and retry</b></td><td>A shift reverses a decision or retries an approach that already failed</td><td>Decision log with rationale; anti-pattern ledger injected into context (3.3)</td></tr>
+      <tr><td><b>Rushed handoff</b></td><td>The note is written at the last moment by an agent short on context</td><td>Hand off early, at a chosen boundary, with budget reserved for writing the note</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Do bigger windows make this go away?</strong> Not entirely. Long-horizon tasks can exceed any window, cost scales with what's in context, and context rot (1.4) degrades quality well before the limit. Bigger windows move the boundary. They don't remove the need for durable state.</li>
+    <li><strong>Harness assumptions expire.</strong> Rajasekaran's principle: each harness component "encodes an assumption about what the model can't do on its own," and those assumptions go stale. Context resets were essential for one model and unnecessary for the next. Re-measure TTFUA and repeated work under each new model, and remove machinery that no longer pays for itself.</li>
+    <li><strong>Learned handoff.</strong> Today, handoff format is designed by people. Could a model be trained, by RL on downstream success of the next shift, to write the handoff that minimizes its successor's cold-start cost? This links to Part V's harness-native training.</li>
+    <li><strong>Automatic episodic memory.</strong> The anti-pattern ledger and decision log are hand-designed memory. Part IV's evolution systems (for example Living-Harness, Chapter 4.5) build memory automatically from trajectories, with SEA-Eval's warning that memory which doesn't transfer is pseudo-evolution.</li>
+    <li><strong>Verifying artifacts mechanically.</strong> How much of a handoff can be checked by the harness rather than trusted? Feature statuses against test results, "next action" against the dependency graph, "nothing uncommitted" against <code>git status</code>.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-seaeval">
+    <div class="ph">
+      <div class="kind">Benchmark · sequential evaluation · curriculum reading <span class="verified">verified (arXiv full text, v3)</span></div>
+      <h3>SEA-Eval: A Benchmark for Evaluating Self-Evolving Agents Beyond Episodic Assessment</h3>
+      <div class="by">Sihang Jiang, Lipeng Ma, Zhonghua Hong, et al., with Yanghua Xiao · Fudan University · arXiv:2604.08988 (v3, May 2026) · <a href="https://arxiv.org/abs/2604.08988">arxiv.org/abs/2604.08988</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> to tell whether an agent really accumulates experience across tasks, evaluate it on ordered streams of related and unrelated tasks with persistent memory, and watch whether its token cost converges while success holds. Success rate alone can't distinguish genuine improvement from an agent that keeps rediscovering the same things.</div>
+      <h4>The framework</h4>
+      <p>The paper defines a self-evolving agent as a tuple: an open-ended environment, an action space, a memory, a distillation function Φ (trajectory → candidate memory update), and an integration function Ψ (which updates to keep). Its "Evolutionary Flywheel" has three phases: <em>execution</em> produces a trajectory, <em>distillation</em> turns it into memory updates, and <em>augmented execution</em> uses the memory to make the next trajectory cheaper and better. Two failure modes produce pseudo-evolution: <em>distillation failure</em>, where memory doesn't generalize beyond the instance, and <em>retrieval failure</em>, where the agent can't recognize that a new task resembles a remembered one.</p>
+      <h4>Metrics and design</h4>
+      <p>Primary metrics are success rate (SR) and token consumption (T). Auxiliary ones are steps, self-corrections, and user interventions, plus rates of change along a sequence: an efficiency evolution rate K<sub>eff</sub> (change in T between consecutive tasks), an SR growth slope, and an alignment convergence rate based on falling user interventions. Atomic tasks (web automation and local system operations, in three difficulty tiers) have variable slots, so the "same" task can recur with different operands. That rules out memorizing answers. Sequences interleave repeats, variants, and unrelated tasks to test positive transfer and resistance to interference.</p>
+      <h4>Findings</h4>
+      <p>Across agents including OpenClaw, GenericAgent, Hermes, Claude Code, and Codex, success rates were comparable while per-task token consumption differed by up to 31.2×. OpenClaw's first-round mean was 1,905K tokens, 14.8× Codex's. GenericAgent's median token reduction from first to third repetition of the same task was 78%, the clearest sign of genuine accumulation.</p>
+      <h4>Using it in this chapter</h4>
+      <p>Treat your shifts as a sequence and your artifacts as the memory. A good artifact system should show T (orientation tokens) and TTFUA converging low across shifts, and success holding.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Evaluation used timeouts (15 minutes for some agents), which interact with success rates. Agents were run with different underlying models where architecture required it, and the task domains are GUI and system operations rather than multi-day coding. The <em>method</em> (sequential streams, cost convergence as the signal) transfers better than the leaderboard.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-lra">
+    <div class="ph">
+      <div class="kind">Engineering report · Anthropic <span class="verified">verified</span></div>
+      <h3>Effective harnesses for long-running agents</h3>
+      <div class="by">Justin Young · November 26, 2025 · <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">anthropic.com/engineering/effective-harnesses-for-long-running-agents</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> compaction isn't enough to build a large app across many sessions, but an initializing session that writes a feature list, a progress file, and an init script, followed by sessions that each read them, make one feature's worth of verified progress, and leave the environment clean, gets much further.</div>
+      <p>The setup: the Claude Agent SDK with Claude Opus 4.5 in a loop across context windows, asked to build a clone of claude.ai. Even with compaction, the agent fell short, with two failure patterns: <em>one-shotting</em> (doing too much at once and running out of context mid-feature) and <em>premature completion</em> (a later session seeing progress and declaring the job done). A third was marking features done without end-to-end testing.</p>
+      <p>The fix: an <strong>initializer</strong> session creates an <code>init.sh</code>, a <code>claude-progress.txt</code> file, an initial git commit, and a JSON feature list (over 200 features in the example, each with a category, description, verification steps, and a <code>"passes": false</code> flag). Each <strong>coding</strong> session runs a fixed startup routine (Section 05), works on one feature, verifies it end to end (with browser automation through a Puppeteer MCP server, "as a human user would"), commits with a descriptive message, and updates the progress file. Coders may only flip <code>passes</code>, and the prompt calls removing or editing tests "unacceptable."</p>
+      <h4>Notes for Part III</h4>
+      <p>Chapter 3.2 covers this design in depth, including one detail the curriculum's description differs on: in Anthropic's implementation, the initializer and coder used the <em>same</em> system prompt, tools, and harness, differing only in the initial user prompt. The post leaves open whether a single general agent or specialized agents (testing, QA, cleanup) is better.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-hdlra">
+    <div class="ph">
+      <div class="kind">Engineering report · Anthropic Labs <span class="verified">verified</span></div>
+      <h3>Harness design for long-running application development</h3>
+      <div class="by">Prithvi Rajasekaran · March 24, 2026 · <a href="https://www.anthropic.com/engineering/harness-design-long-running-apps">anthropic.com/engineering/harness-design-long-running-apps</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> two problems limit long autonomous builds (coherence loss as context fills, and lenient self-evaluation), and the harness that fixes them is model-specific, so components should be removed as models outgrow them.</div>
+      <p>For this chapter, the relevant part is <strong>context resets versus compaction</strong>. Compaction keeps continuity but gives no clean slate. Resets start a fresh agent with a structured handoff. With Sonnet 4.5, context anxiety made resets essential. With Opus 4.5 that behavior largely disappeared, and the author moved to one continuous session with automatic compaction. Chapter 3.5 covers the post's main subject, a planner/generator/evaluator architecture with "sprint contracts," along with its cost figures and later simplification.</p>
+      <h4>Where to be skeptical</h4>
+      <p>These are observations from one team's builds, across a few model versions. Treat the specific model behaviors as dated. The durable lesson is to measure whether each harness component still earns its cost.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 3.1 — instrument cold-start cost <span class="lvl l2">Working knowledge</span></h2>
+  <p>Run one task across <strong>three forced context deaths</strong> (four shifts) under three conditions: <strong>(a)</strong> no artifacts, <strong>(b)</strong> summarization only, <strong>(c)</strong> structured artifacts. Report turns-to-first-useful-action and total cost for each. Use a task with about 8 to 12 features, so that four shifts of about 25 turns each can plausibly finish it under the best condition and can't under the worst.</p>
+
+  <h3>Step 1 — the shift runner</h3>
+<div class="file"><span>workflows/shifts.py</span><span>uses hx.run from Lab 2.8</span></div>
+<pre><code><span class="t-k">from</span> dataclasses <span class="t-k">import</span> replace
+<span class="t-k">import</span> hashlib, json, re
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+<span class="t-k">import</span> hx
+
+ARTIFACTS = <span class="t-s">".hx/state/"</span>                              <span class="t-c"># SPEC.md, features.json, PROGRESS.log, DECISIONS.md, HANDOFF.md</span>
+
+SUMMARIZE = <span class="t-s">"Your context is about to end. Summarize your progress for whoever continues this work."</span>
+WRITE_HANDOFF = (<span class="t-s">"Your context is about to end. Commit any green work. Then rewrite .hx/state/HANDOFF.md "</span>
+                 <span class="t-s">"using its template headings (Next action, Verify first, Situation, In flight, Don't, "</span>
+                 <span class="t-s">"Open questions) and append one line per finished item to .hx/state/PROGRESS.log."</span>)
+COLD_START = (<span class="t-s">"You are continuing a task in progress. Before anything else: read .hx/state/HANDOFF.md, "</span>
+              <span class="t-s">"run its 'Verify first' commands, and confirm the state matches. Then do its Next action."</span>)
+
+<span class="t-k">def</span> bootstrap(task: str, condition: str, summary: str | <span class="t-k">None</span>, shift: int) -&gt; str:
+    <span class="t-k">if</span> shift == <span class="t-n">0</span> <span class="t-k">or</span> condition == <span class="t-s">"none"</span>:
+        <span class="t-k">return</span> task                                        <span class="t-c"># (a) every shift starts from the bare task</span>
+    <span class="t-k">if</span> condition == <span class="t-s">"summary"</span>:
+        <span class="t-k">return f</span><span class="t-s">"{task}\n\nA previous session left this summary:\n{summary}"</span>   <span class="t-c"># (b)</span>
+    <span class="t-k">return f</span><span class="t-s">"{task}\n\n{COLD_START}"</span>                        <span class="t-c"># (c) the artifacts carry the state</span>
+
+<span class="t-k">async def</span> run_shifts(task: str, condition: str, cfg: hx.RunConfig, deaths: int = <span class="t-n">3</span>,
+                     turns_per_shift: int = <span class="t-n">25</span>) -&gt; list[Path]:
+    traces, summary = [], <span class="t-k">None</span>
+    <span class="t-k">for</span> k <span class="t-k">in</span> range(deaths + <span class="t-n">1</span>):
+        r = <span class="t-k">await</span> hx.run(bootstrap(task, condition, summary, k), replace(cfg, max_turns=turns_per_shift))
+        traces.append(Path(r.trace_path))
+        <span class="t-k">if</span> all_features_pass(cfg.cwd):                      <span class="t-c"># ground truth from tests, not the agent's claim</span>
+            <span class="t-k">break</span>
+        <span class="t-k">if</span> k == deaths:
+            <span class="t-k">break</span>
+        <span class="t-k">if</span> condition == <span class="t-s">"summary"</span>:                          <span class="t-c"># the dying shift writes its own summary</span>
+            summary = (<span class="t-k">await</span> hx.run(SUMMARIZE, replace(cfg, resume=r.session_id, max_turns=<span class="t-n">1</span>))).text
+        <span class="t-k">elif</span> condition == <span class="t-s">"structured"</span>:
+            <span class="t-k">await</span> hx.run(WRITE_HANDOFF, replace(cfg, resume=r.session_id, max_turns=<span class="t-n">4</span>))
+    <span class="t-k">return</span> traces</code></pre>
+  <p>The "death" is a turn ceiling on each shift, and the handoff or summary is written by a short continuation of the dying session, with its cost counted. In condition (c), the initial setup also creates <code>SPEC.md</code>, an empty <code>features.json</code> schema, and the <code>HANDOFF.md</code> template, and <code>CLAUDE.md</code> names <code>.hx/state/HANDOFF.md</code>, so even an agent ignoring the prompt can find it.</p>
+
+  <h3>Step 2 — the metrics, computed from traces</h3>
+<pre class="solo"><code>ORIENT_CMD = re.compile(<span class="t-s">r"^\s*(git (log|status|diff|show|branch)|ls|cat|head|tail|pwd|wc|find|tree)\b"</span>)
+TEST_CMD = re.compile(<span class="t-s">r"\b(pytest|npm (run )?test|go test|cargo test|swift test)\b"</span>)
+
+<span class="t-k">def</span> classify(call: dict) -&gt; str:
+    name, args = call[<span class="t-s">"name"</span>], call.get(<span class="t-s">"args"</span>, {})
+    <span class="t-k">if</span> name <span class="t-k">in</span> (<span class="t-s">"edit_file"</span>, <span class="t-s">"write_file"</span>):
+        <span class="t-k">return</span> <span class="t-s">"bookkeeping"</span> <span class="t-k">if</span> args.get(<span class="t-s">"path"</span>, <span class="t-s">""</span>).startswith(ARTIFACTS) <span class="t-k">else</span> <span class="t-s">"work"</span>
+    <span class="t-k">if</span> name == <span class="t-s">"bash"</span>:
+        cmd = args.get(<span class="t-s">"command"</span>, <span class="t-s">""</span>)
+        <span class="t-k">if</span> re.search(<span class="t-s">r"\bgit commit\b"</span>, cmd): <span class="t-k">return</span> <span class="t-s">"work"</span>
+        <span class="t-k">if</span> TEST_CMD.search(cmd): <span class="t-k">return</span> <span class="t-s">"verify"</span>
+        <span class="t-k">if</span> ORIENT_CMD.match(cmd): <span class="t-k">return</span> <span class="t-s">"orient"</span>
+        <span class="t-k">return</span> <span class="t-s">"work"</span>                                       <span class="t-c"># builds, installs, scripts: changing the world</span>
+    <span class="t-k">return</span> <span class="t-s">"orient"</span>                                         <span class="t-c"># read, grep, list, search</span>
+
+<span class="t-k">def</span> shift_metrics(trace: Path) -&gt; dict:
+    turns, ttfua, orient_tokens, cost = <span class="t-n">0</span>, <span class="t-k">None</span>, <span class="t-n">0</span>, <span class="t-n">0.0</span>
+    <span class="t-k">for</span> line <span class="t-k">in</span> trace.read_text().splitlines():
+        ev = json.loads(line)
+        <span class="t-k">if</span> ev[<span class="t-s">"type"</span>] == <span class="t-s">"ModelResponse"</span>:
+            turns += <span class="t-n">1</span>
+            <span class="t-k">if</span> ttfua <span class="t-k">is None</span>:
+                orient_tokens += ev[<span class="t-s">"usage"</span>][<span class="t-s">"input"</span>] + ev[<span class="t-s">"usage"</span>][<span class="t-s">"output"</span>]
+        <span class="t-k">elif</span> ev[<span class="t-s">"type"</span>] == <span class="t-s">"ToolCall"</span> <span class="t-k">and</span> ttfua <span class="t-k">is None and</span> classify(ev[<span class="t-s">"call"</span>]) == <span class="t-s">"work"</span>:
+            ttfua = turns                                     <span class="t-c"># turns spent before the first change to the work</span>
+        <span class="t-k">elif</span> ev[<span class="t-s">"type"</span>] == <span class="t-s">"Result"</span>:
+            cost = ev[<span class="t-s">"cost_usd"</span>]
+    <span class="t-k">return</span> {<span class="t-s">"ttfua"</span>: ttfua, <span class="t-s">"orient_tokens"</span>: orient_tokens, <span class="t-s">"turns"</span>: turns, <span class="t-s">"cost"</span>: cost}
+
+<span class="t-k">def</span> work_fingerprints(trace: Path) -&gt; set[str]:
+    out = set()
+    <span class="t-k">for</span> line <span class="t-k">in</span> trace.read_text().splitlines():
+        ev = json.loads(line)
+        <span class="t-k">if</span> ev[<span class="t-s">"type"</span>] == <span class="t-s">"ToolCall"</span> <span class="t-k">and</span> classify(ev[<span class="t-s">"call"</span>]) == <span class="t-s">"work"</span> <span class="t-k">and</span> ev[<span class="t-s">"call"</span>][<span class="t-s">"name"</span>] != <span class="t-s">"bash"</span>:
+            a = ev[<span class="t-s">"call"</span>][<span class="t-s">"args"</span>]
+            body = a.get(<span class="t-s">"new_string"</span>) <span class="t-k">or</span> a.get(<span class="t-s">"content"</span>) <span class="t-k">or</span> <span class="t-s">""</span>
+            out.add(hashlib.sha1(<span class="t-s">f"{a['path']}\0{' '.join(body.split())}"</span>.encode()).hexdigest())
+    <span class="t-k">return</span> out
+
+<span class="t-k">def</span> repeated_work(traces: list[Path]) -&gt; int:
+    seen, repeats = set(), <span class="t-n">0</span>
+    <span class="t-k">for</span> t <span class="t-k">in</span> traces:
+        cur = work_fingerprints(t)
+        repeats += len(cur &amp; seen)                            <span class="t-c"># identical change made again by a later shift</span>
+        seen |= cur
+    <span class="t-k">return</span> repeats</code></pre>
+  <p>The fingerprint catches <em>exact</em> repeats: the same text written to the same file by a later shift, after normalizing whitespace. Semantic repeats (re-implementing a feature differently) need a second check. Map each work change to the feature it serves, using the feature ID the coder is asked to put in commit messages (3.3), and flag any feature implemented in two shifts. Report both.</p>
+
+  <h3>Step 3 — run and report</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Condition</th><th>TTFUA, shifts 2–4</th><th>Orientation tokens / shift</th><th>Repeated work</th><th>Features passing</th><th>Total cost</th></tr></thead>
+    <tbody>
+      <tr><td>(a) none</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+      <tr><td>(b) summary</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+      <tr><td>(c) structured</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+    </tbody>
+  </table></div>
+  <p>Run each condition with at least three seeds and report medians with ranges. Agent runs vary a lot (Chapter 3.6). Include the cost of writing summaries and handoffs in each condition's total: a handoff that costs more to write than it saves isn't free. Then read the traces of the worst shift in each condition and label why it was slow. You will usually find one of Section 08's failure modes.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 3.1 — the next shift starts working by turn three</span>
+    <p>With structured artifacts, <strong>cold-start cost ≤ 3 turns</strong> and <strong>zero repeated work</strong> across the three shifts after the first.</p>
+  </div>
+  <p>Both numbers come from <code>shift_metrics</code> and <code>repeated_work</code> on the traces, plus the feature-level check, not from the agent's account of itself. If you hit the turn target only by letting the agent skip verification, the gate isn't met. The structured condition's protocol requires the "Verify first" step, and its one turn is part of the budget.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why must durable state be written continuously rather than only in a handoff at the end of each shift?</summary><div class="a"><p>Because contexts can die without warning (crashes, outages, killed pods), with no chance to write a handoff. If progress is recorded at each completed unit (a commit plus a progress line), a crash loses at most the unit in flight. The end-of-shift handoff adds the "what next" layer on top.</p></div></details>
+  <details class="q"><summary>Give two differences between compaction and handoff that matter for long-horizon work.</summary><div class="a"><p>Compaction is triggered automatically at a forced boundary (possibly mid-edit), while handoff happens at a chosen, stable boundary. Compaction's content is chosen by a summarizer that doesn't know what comes next, while a handoff is written in a fixed structure by the agent that does. Compaction also continues in place in a used window, while a handoff starts a fresh one.</p></div></details>
+  <details class="q"><summary>Why does the cold-start protocol verify state before acting, even with a good handoff note?</summary><div class="a"><p>Artifacts can be wrong. The previous shift may have crashed between changing code and recording it, or recorded a success it didn't achieve. A quick check against git, tests, or the running app catches stale or false artifacts before the new shift builds on them.</p></div></details>
+  <details class="q"><summary>Shift TTFUA is 2, 3, 5, 8 across a long run. What's the likely cause, and the fix?</summary><div class="a"><p>Artifact bloat: the progress and handoff files grow each shift, so reading them costs more, and important items get buried (context rot). Fix it with size budgets (roll old entries into a short history), pointers instead of copies, and a handoff that leads with the next action.</p></div></details>
+  <details class="q"><summary>What does SEA-Eval mean by a "capability illusion," and how does it apply to shifts?</summary><div class="a"><p>Systems with similar success rates can differ enormously in cost, and success alone hides whether experience is being reused. For shifts: two artifact designs might both finish the task, but only the one whose per-shift orientation cost stays low and flat is really carrying state forward.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Context death</dt><dd>The end of a context window's usefulness: full, degraded, crashed, or deliberately reset.</dd>
+    <dt>Shift</dt><dd>One context window's span of work in a long-horizon task.</dd>
+    <dt>Handoff</dt><dd>A deliberate, structured note written at a chosen boundary for the next shift.</dd>
+    <dt>Compaction</dt><dd>Automatic in-place summarization of older history when the window nears its limit.</dd>
+    <dt>Context reset</dt><dd>Ending a context and starting a fresh agent with a structured handoff.</dd>
+    <dt>Cold-start cost</dt><dd>Turns (and tokens) a new shift spends before useful work; measured as TTFUA.</dd>
+    <dt>TTFUA</dt><dd>Turns-to-first-useful-action: the number of the model turn in which a shift first changes the work product.</dd>
+    <dt>Repeated work</dt><dd>Changes a later shift makes that recreate work already done.</dd>
+    <dt>ADR</dt><dd>Architecture Decision Record: a short note of a decision, its context, and consequences.</dd>
+    <dt>Pseudo-evolution</dt><dd>SEA-Eval's term for apparent improvement without cost convergence across a task sequence.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>SEA-Eval was read from the arXiv full text (v3, May 2026). Both Anthropic posts were read on anthropic.com. Note that the curriculum's description of the initializer and coder as having distinct system prompts differs from Anthropic's implementation; Chapter 3.2 discusses this. Amp's Handoff is from its own announcement, and the later return of compaction is from a third-party product listing, so treat that part as unconfirmed. SBAR and ADRs (Nygard, 2011) are standard references from clinical and software practice. The "context anxiety" observation is Anthropic's, about specific model versions, and may not hold for others.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="2-8-the-agent-sdk.html"><span>← Previous</span>2.8 The Agent SDK</a>
+  <a class="next" href="3-2-the-initializer-coder-split.html"><span>Next →</span>3.2 The initializer/coder split</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 3.1 · Part III · Workflow Patterns.</p></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4.6 Learnable Harness Controllers — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 4.6: replacing hand-written runtime heuristics with learned policies. The harness as a controller over state, action and outcome; HarnessBridge's learned bidirectional interface; HarnessMDP's offline advantage-weighted control; inference-time alignment and why more harness can hurt; support, credit assignment and safety layers; and a lab that learns compaction timing offline and A/B tests it.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 4.6</div>
+  <nav id="toc">
+    <a href="#decisions"><span class="n">01</span><span>Hundreds of small decisions</span><i class="lv dot1"></i></a>
+    <a href="#controller"><span class="n">02</span><span>State, action, outcome</span><i class="lv dot1"></i></a>
+    <a href="#bridge"><span class="n">03</span><span>HarnessBridge</span><i class="lv dot2"></i></a>
+    <a href="#mdp"><span class="n">04</span><span>HarnessMDP</span><i class="lv dot2"></i></a>
+    <a href="#support"><span class="n">05</span><span>Offline data and support</span><i class="lv dot3"></i></a>
+    <a href="#alignment"><span class="n">06</span><span>How much harness?</span><i class="lv dot3"></i></a>
+    <a href="#safety"><span class="n">07</span><span>Propose and dispose</span><i class="lv dot3"></i></a>
+    <a href="#pitfalls"><span class="n">08</span><span>Credit and evaluation</span><i class="lv dot4"></i></a>
+    <a href="#frontier"><span class="n">09</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">10</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">11</span><span>Lab 4.6</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">12</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">13</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">14</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="4-5-source-level-self-evolution.html"><b>← Previous</b>4.5 Source-level self-evolution</a>
+    <a href="4-7-the-science-of-harness-effects.html"><b>Next →</b>4.7 The science of harness effects</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 12</div>
+  <span class="badge">Chapter 4.6 · Weeks 27–29</span>
+  <h1>Learnable Harness Controllers</h1>
+  <p class="standfirst">Chapters 4.1–4.5 evolved the harness's <em>code and configuration</em> between runs. This chapter takes the final abstraction step: treat the harness's runtime decisions (compact now or later, retry or rethink, check or submit) as a <em>policy</em> to be learned from data rather than a heuristic to be hand-tuned. You already have the data, because Chapter 1.8 has been writing trajectories with outcomes to <code>traces/</code> since the start. The catch is that offline data can only teach you about decisions someone actually made. The lab learns one decision, compaction timing, beats the best hand-tuned threshold on held-out tasks at lower cost, and shows how the same method fails when the logs lack the right variety.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P12 · weeks 27–29</dd></div>
+    <div><dt>Lab output</dt><dd>Offline compaction controller + A/B report</dd></div>
+    <div><dt>Builds on</dt><dd>1.4, 1.8, 3.6, 4.4</dd></div>
+    <div><dt>Reading time</dt><dd>~65 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Heuristics are policies; policies can be learned.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Learned interfaces and offline control.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Support, safety layers, reason codes.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Credit assignment and process–outcome gaps.</div>
+  </div>
+</header>
+
+<section id="decisions" class="measure">
+  <h2><span class="hn">01</span>Hundreds of small decisions <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A thermostat that turns on at 19°C and off at 21°C is a policy: a rule from state (temperature) to action (heat or not). A smart thermostat that learns your home's insulation, your schedule, and the price of electricity is the same kind of object, just learned from data instead of written by hand.</p>
+  <p>Your harness is full of thermostats. In every session it decides, often without anyone noticing:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Decision</th><th>Typical hand rule</th><th>What a learned policy could use</th></tr></thead>
+    <tbody>
+      <tr><td>Compact now or later</td><td>At 80% of the window</td><td>Whether the agent is mid-edit, how much work is left, recent errors</td></tr>
+      <tr><td>Truncate tool output at what length</td><td>Fixed character cap</td><td>Tool type, whether the output contains the error the agent needs</td></tr>
+      <tr><td>Which model tier</td><td>Static per role</td><td>Task difficulty signals, budget remaining</td></tr>
+      <tr><td>Retry or reformulate</td><td>Retry up to 3 times</td><td>Error class, whether the retry would be identical</td></tr>
+      <tr><td>Spawn a subagent or continue</td><td>Never, or always for search</td><td>Context pressure, task breadth</td></tr>
+      <tr><td>Escalate to a human or proceed</td><td>On policy denials</td><td>Consequence of the action, confidence, history</td></tr>
+      <tr><td>Which memory to inject</td><td>Top-k by similarity</td><td>Which memories helped in similar past states</td></tr>
+    </tbody>
+  </table></div>
+  <p>Each is a policy over a well-defined state, with a measurable outcome: did the session pass, and what did it cost? That's the definition of a learnable controller.</p>
+</section>
+
+<section id="controller" class="measure">
+  <h2><span class="hn">02</span>The controller view: state, action, outcome <span class="lvl l1">Foundations</span></h2>
+  <figure>
+  <svg viewBox="0 0 720 200" role="img" aria-label="The harness controller loop. The model proposes actions and receives observations. Between the model and the environment sits the harness. An inbound path shapes what the model sees: observation formatting, context selection, compaction. An outbound path shapes what reaches the environment: action validation, tool invocation, rejection with feedback. A learned controller makes these decisions from harness state, and an outer rule layer can override it. The session outcome, verified pass and cost, is logged as training data.">
+    <defs><marker id="c46" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <rect x="20" y="70" width="120" height="60" rx="10" fill="var(--violet)"/><text x="80" y="104" text-anchor="middle" font-size="12" fill="var(--surface)" font-weight="700">model</text>
+    <rect x="580" y="70" width="120" height="60" rx="10" fill="var(--teal)"/><text x="640" y="104" text-anchor="middle" font-size="12" fill="var(--surface)" font-weight="700">environment</text>
+    <rect x="200" y="30" width="320" height="140" rx="12" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    <text x="360" y="50" text-anchor="middle" font-size="11" fill="var(--accent)" font-weight="700">harness</text>
+    <rect x="225" y="62" width="270" height="30" rx="6" fill="var(--surface-2)" stroke="var(--rule)"/><text x="360" y="81" text-anchor="middle" font-size="10.5" fill="var(--ink-2)">inbound: format · select · compact</text>
+    <rect x="225" y="108" width="270" height="30" rx="6" fill="var(--surface-2)" stroke="var(--rule)"/><text x="360" y="127" text-anchor="middle" font-size="10.5" fill="var(--ink-2)">outbound: validate · invoke · reject with feedback</text>
+    <text x="360" y="160" text-anchor="middle" font-size="10" fill="var(--ink-3)">learned controller proposes · hard rules dispose</text>
+    <path d="M222 77 L144 92" stroke="var(--ink-3)" marker-end="url(#c46)"/><path d="M144 112 L222 122" stroke="var(--ink-3)" marker-end="url(#c46)"/>
+    <path d="M498 123 L576 112" stroke="var(--ink-3)" marker-end="url(#c46)"/><path d="M576 90 L498 77" stroke="var(--ink-3)" marker-end="url(#c46)"/>
+    <text x="360" y="192" text-anchor="middle" font-size="10" fill="var(--pass)">logged: (state, action) at every decision → session outcome (verified pass, cost)</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The harness sits on both paths between model and environment. HarnessBridge's point is that both directions are decisions, and both can be learned.</figcaption>
+  </figure>
+  <p>To learn a controller you need three things for each decision: the <strong>state</strong> the harness observed (context fill, phase, recent errors, budget left), the <strong>action</strong> it took, and the <strong>outcome</strong> of the session it belonged to. The outcome should be verifier-grounded (3.5), and cost should be part of it. Otherwise a learned controller will happily buy success with tokens.</p>
+</section>
+
+<section id="bridge" class="measure">
+  <h2><span class="hn">03</span>HarnessBridge: a learned interface in both directions <span class="lvl l2">Working knowledge</span></h2>
+  <p>HarnessBridge treats the agent–environment interface as two <strong>projections</strong> produced by one small model:</p>
+  <ul>
+    <li><strong>Observation projection</strong> (environment → agent): decides what view of the trajectory the generator sees each turn. It compresses stale history into compact, decision-relevant state, but only when needed. The <em>raw trajectory is always kept</em> as the authoritative record, and compressed statements must be grounded in specific spans of it (provenance-aware compression, echoing 1.4).</li>
+    <li><strong>Action projection</strong> (agent → environment): decides whether a proposed action is passed through or <strong>rejected with trajectory-grounded feedback</strong>, for example "you ran this same failing command two turns ago."</li>
+  </ul>
+  <p>The controller is Qwen3.5-0.8B, trained by <em>supervised</em> instruction tuning on a "harness supervision dataset." Prompted larger models performed the projections, and the traces were filtered to successful trajectories with an LLM judge checking that compressions were faithful and rejections were grounded. It's distillation of good harness behavior into a small model, not reinforcement learning.</p>
+  <p>Results: trained only on SWE-bench trajectories, it transferred to Terminal-Bench 2.0, reaching 33.7% with Qwen3.5-35B-A3B and 20.7% with GLM-4.7-Flash as generators, +11.2 and +8.4 points over Terminus 2 while cutting average generator tokens by 42.4% and 77.0%. On tasks it solved and the baseline didn't, it averaged 18 turns against 52, using 11% of the baseline's tokens. Ablations: removing either projection lowered success. Rule-only rejection (malformed or duplicate commands) helped little, because most wasteful actions are valid but unproductive. <em>Strict</em> learned rejection over-intervened and hurt, and a more tolerant setting worked best. The controller processes about 3× the generator's tokens but, at 0.8B parameters, costs roughly 7% of a 35B generator's compute.</p>
+  <div class="note"><span class="h">Why "bidirectional" matters</span><p>Most prior harness optimization tunes one side: context engineering shapes what goes <em>in</em>, and action constraints such as AutoHarness (4.4) shape what goes <em>out</em>. The two interact. Better context produces fewer bad actions, and rejecting bad actions keeps junk out of context. A controller that sees both can trade them off.</p></div>
+</section>
+
+<section id="mdp" class="measure">
+  <h2><span class="hn">04</span>HarnessMDP: offline control over structural actions <span class="lvl l2">Working knowledge</span></h2>
+  <p>HarnessMDP formulates execution as a finite-horizon Markov decision process. Each step, the harness observes the execution state (progress, artifacts, evidence, tool outputs, verifier feedback, failures, remaining budget, previous operations) and picks a <strong>structural operation</strong> from a shared action space: <code>observe</code>, <code>retrieve</code>, <code>call-tool</code>, <code>draft</code>, <code>check</code>, <code>revise</code>, <code>submit</code>. Domain adapters map these to concrete actions and mask invalid ones. The LLM stays frozen. The controller decides <em>how execution proceeds</em>, not what the model writes.</p>
+  <p>Learning is fully offline from logged trajectories, with a deliberately simple objective:</p>
+  <ul>
+    <li><strong>Reward only at the end.</strong> The task rubric's score, with no bonus for "good-looking" actions. The authors prove that rewarding actions like <code>check</code> directly can change the optimal policy toward unnecessary steps, while potential-based shaping can't.</li>
+    <li><strong>Task-centered advantage.</strong> Each trajectory's return minus the mean return of other trajectories <em>for the same task</em>, so a hard task's failures aren't blamed on the controller.</li>
+    <li><strong>Advantage-weighted likelihood.</strong> Imitate the logged actions, weighting each trajectory by exp(advantage/β). Better-than-average executions count more. This is advantage-weighted regression.</li>
+  </ul>
+  <p>Results on six controlled domains (100 tasks each, 80 train / 20 held out with disjoint templates and entities) plus τ-bench retail and AgentBench DB-Bench adapters: accuracy gains largest on τ-bench retail (+18.2%), DB-Bench (+13.2%), and coding (+10.0%). The learned policy beat behavior cloning in all eight settings, and beat both cloning and "always check before submitting" in five. The behavior it most consistently learned was <em>checking before submitting</em>, which rose from 1 to 113 of 1,080 episodes. It learned <em>when</em> checking pays, which the forced-check baseline can't.</p>
+  <div class="note warn"><span class="h">Not everything improved</span><p>Premature submission rose substantially in the research domain, and several controlled domains showed better process metrics with negligible or negative accuracy change. The authors call this <strong>process–outcome decoupling</strong> and conclude that process quality and terminal outcome must be evaluated separately. A controller can learn to look more careful without being more correct.</p></div>
+</section>
+
+<section id="support" class="measure">
+  <h2><span class="hn">05</span>Why offline, and its one big catch <span class="lvl l3">Production depth</span></h2>
+  <p>Offline learning fits harnesses because online exploration is expensive and has side effects. You don't want to learn "what happens if I skip the check" by shipping broken code to users. Your traces are free data.</p>
+  <p>The catch, stated plainly by HarnessMDP: learning from a fixed buffer "can amplify useful execution patterns already represented in the data but cannot directly learn strategies outside its support." <strong>Support</strong> means the set of (state, action) pairs that actually appear in the logs. If your harness <em>always</em> compacts at exactly 80%, the logs contain no evidence about compacting at 60%, or about waiting past 80%. Any opinion a learned model has about those choices is pure extrapolation.</p>
+  <p>The lab measures this directly. A controller trained on logs from a deterministic, phase-aware logger (one that never compacts mid-edit below 95% fill) reached only 0.654 pass rate on held-out tasks, far <em>below</em> the 0.875 of the very logger it learned from. It had never seen what a mid-edit compaction costs, so it guessed, and guessed wrong. With 5% of decisions randomly flipped, the logs gained 1,426 mid-edit compactions, and the learned controller reached 0.861. Exploration costs something: the 5%-flipped logger scored 0.830 itself. It's what makes the data useful.</p>
+  <div class="note key"><span class="h">Design rule: log for learning</span><p>Randomize the knob a little: per-session thresholds drawn from a range, or a small ε of flipped decisions on low-stakes choices. Record every decision with its state and, where you can, its probability under the logging policy. That probability lets you later estimate a new policy's value without deploying it (importance sampling), and its absence is permanent. This is a logging-time decision you can't fix later.</p></div>
+</section>
+
+<section id="alignment" class="measure">
+  <h2><span class="hn">06</span>How much harness? Inference-time alignment <span class="lvl l3">Production depth</span></h2>
+  <p>A learned controller decides <em>when</em> to intervene. A third paper asks a prior question: when does intervening help at all? "Harnesses for Inference-Time Alignment over Execution Trajectories" splits a harness into two mechanisms and derives when each helps:</p>
+  <ul>
+    <li><strong>Decomposition must match capability.</strong> Each sub-goal asks for a certain amount of progress within a step budget. Too coarse, and stages can't be finished reliably. Too fine, and the agent is asked to stop at milestones it can't meaningfully stop at. On Terminal-Bench 2.0, varying the number of sub-goals from 1 to 10 for a fixed agent, pass rate rose and then fell, peaking at six.</li>
+    <li><strong>Guidance amplifies its own sign.</strong> Guidance reweights which trajectories the agent follows. If it favors trajectories that stay supported by evidence, stronger guidance helps more. If it favors trajectories that merely <em>look</em> good (detail, confidence) regardless of evidence, stronger guidance hurts more. In a chart-reading task, hallucination stayed near 0.35 under aligned guidance at any amount, but rose from 0.20 to nearly 0.90 as misaligned guidance increased.</li>
+    <li><strong>Partial harnessing can beat full harnessing.</strong> Each scaffolded stage shortens what's left for the agent but adds a constraint it must satisfy. In a case study, three initial steps followed by agent autonomy solved a task that a full 10-step workflow did not: the agent got stuck revising intermediate steps the full workflow prescribed.</li>
+  </ul>
+  <p>The authors' summary is the right attitude for this whole chapter: the right harness is the smallest one that keeps the agent on a recoverable trajectory. A learned controller is one way to find "smallest" adaptively: intervene where the data says it pays, and stay out of the way elsewhere.</p>
+</section>
+
+<section id="safety" class="measure">
+  <h2><span class="hn">07</span>Interpretability and safety: propose, then dispose <span class="lvl l3">Production depth</span></h2>
+  <p>A learned controller is harder to audit than <code>if fill &gt;= 0.8</code>. Two mitigations from the curriculum, both in the lab's code:</p>
+  <ul>
+    <li><strong>Hard rules as an unlearnable outer layer.</strong> The learned policy <em>proposes</em>, and the rule engine <em>disposes</em>. In the lab: always compact at 95% fill (overflow protection), never below 45%. For riskier decisions the outer layer is your 1.7 policy engine: no learned controller can approve a denied action or skip a required human gate. The learned part only chooses within the space the rules allow.</li>
+    <li><strong>Reason codes.</strong> Every decision returns a code (<code>RULE_OVERFLOW_GUARD</code>, <code>LEARNED_COMPACT</code>, …) that's logged and aggregated. A weekly count of decisions by reason code (how many compactions the learned policy chose, how many the overflow rule forced) is auditable. A sudden shift in that mix is an alarm.</li>
+  </ul>
+  <p>Simple model classes help too. The lab's controller is two linear functions, and you can read its decision boundary from eight coefficients. Start there. Move to a small network or a HarnessBridge-style LM only when the simple one demonstrably leaves performance unclaimed.</p>
+</section>
+
+<section id="pitfalls" class="measure">
+  <h2><span class="hn">08</span>Credit assignment and evaluation pitfalls <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>Trajectory-level credit.</strong> With only an end-of-session outcome, every decision in a session shares the same credit. A great compaction in a session that failed for unrelated reasons looks bad. Remedies: lots of data, task-centered baselines (HarnessMDP), and features that isolate the decision's local effects.</li>
+    <li><strong>One step of improvement.</strong> Monte-Carlo estimates of "what happens after waiting" assume the <em>logging</em> policy's later behavior. The learned policy behaves differently later, so the estimate is of a hybrid. In practice this gives one round of policy improvement. Iterating means deploying, re-logging, and refitting, carefully.</li>
+    <li><strong>Verifier calibration.</strong> HarnessMDP found an apparent relationship between data coverage and gains disappeared after recalibrating a too-strict verifier. A saturated or miscalibrated outcome signal creates patterns that aren't there.</li>
+    <li><strong>Process vs outcome.</strong> Report both, and never accept a controller on process metrics alone (§04).</li>
+    <li><strong>Off-policy evaluation.</strong> With logged propensities, importance-sampling estimators can rank candidate controllers before an A/B test. Per-decision weights multiply over long sessions and variance explodes, so use OPE to screen candidates and still decide with a randomized A/B on held-out tasks.</li>
+  </ul>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">09</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <ul>
+    <li><strong>One controller, many decisions.</strong> HarnessMDP shares an action space across domains, and HarnessBridge shares one model across two directions. Whether a single small controller can learn compaction, retries, routing, and escalation jointly, without interference, is open.</li>
+    <li><strong>Controllers that transfer across generators.</strong> HarnessBridge trained on one model's traces still helped GPT-5.4-nano (18.0 → 23.6) and DeepSeek-V4-Pro (57.3 → 59.6). How much harness control is model-specific (4.3) versus generic is the 4.7 question in learned form.</li>
+    <li><strong>Learned controllers inside evolution loops.</strong> 4.4's search could treat a controller's training recipe as a component. The evolution loop would then tune the learner, not the rule.</li>
+    <li><strong>Where harness learning meets model training.</strong> A controller trained on outcomes is a small RL agent sitting next to a large one. Part V asks when that division of labor should collapse into the model itself.</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">10</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-bridge">
+    <div class="ph">
+      <div class="kind">Research paper · learned interface controller <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>HarnessBridge: Learnable Bidirectional Controller for LLM Agent Harness</h3>
+      <div class="by">arXiv:2606.12882 (June 2026) · <a href="https://arxiv.org/abs/2606.12882">arxiv.org/abs/2606.12882</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> a 0.8B model, instruction-tuned on curated harness decisions, both compresses what the agent sees and filters what it does, matching or beating specialized harnesses with far fewer tokens.</div>
+      <p>Baselines include Terminus 2, Terminus-KIRA, mini-SWE-agent, OpenHands, Qwen-Coder, and Meta-Harness, evaluated over seven frozen generators from small open models to GPT-5.4 and Claude Opus 4.7. Rebuilding the supervision with a different sampling model (DeepSeek-V4) still improved generators from unrelated families, evidence that the learned behavior is about the interface, not one generator's quirks.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Supervision comes from successful trajectories only, judged by an LLM, so the controller learns what good-run interfaces look like. That's imitation, not a policy optimized against failures. Rejection strictness needed calibration to avoid over-intervening.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-mdp">
+    <div class="ph">
+      <div class="kind">Research paper · offline RL for harness control <span class="verified">verified (arXiv full text, v2)</span></div>
+      <h3>HarnessMDP: Learning to Control LLM Agent Harnesses with Offline Reinforcement Learning</h3>
+      <div class="by">Haiwen Yi, Xinyuan Song, et al. · arXiv:2607.05458 (v2, October 2026) · <a href="https://arxiv.org/abs/2607.05458">arxiv.org/abs/2607.05458</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> learn when to observe, retrieve, call tools, draft, check, revise, or submit from logged trajectories with task-centered advantage weighting, and the controller learns state-dependent verification that neither imitation nor forced checking matches.</div>
+      <p>Evaluation used three seeds and three rollouts per held-out task. The training buffer mixes the base harness with exploratory harnesses, which is what gives the data support. The theory section gives two useful results: action bonuses can change the optimum, and process changes under advantage weighting follow covariance with the weights, not marginal correlation with returns.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The benchmark adapters use the authors' rubric scorer, not official scoring. Accuracy and task success sometimes move in different directions. Read the per-domain tables, not just the headline gains.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-align">
+    <div class="ph">
+      <div class="kind">Theory + experiments · when harnesses help <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Harnesses for Inference-Time Alignment over Execution Trajectories</h3>
+      <div class="by">Boyuan Wang, Bochao Li, Minghan Wang, Yuxin Tao, Fang Kong · Southern University of Science and Technology · arXiv:2605.21516 (May 2026) · <a href="https://arxiv.org/abs/2605.21516">arxiv.org/abs/2605.21516</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> decomposition helps only when stage size matches what the agent can reliably do, guidance helps only when it favors evidence-supported trajectories, and stopping the harness early can beat specifying everything.</div>
+      <p>The analysis names three concrete failure modes: <em>over-decomposition</em>, <em>over-pruning</em> (guidance that eliminates recoverable paths), and <em>hallucinated execution</em>. Theorems are informal in the main text, with conditions in the appendix.</p>
+      <h4>Where to be skeptical</h4>
+      <p>Real-data evidence is a granularity sweep, a synthetic chart task, and one case study. Treat the principles as hypotheses to test in your harness, which is what 4.7 does.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">11</span>Lab 4.6 — learn when to compact <span class="lvl l2">Working knowledge</span></h2>
+  <p>Pick <strong>one</strong> decision. Compaction timing is the best first choice: it's frequent, consequential, and cheaply labeled. Extract (state, action, outcome) tuples from <code>traces/</code>, train a small offline policy, and A/B it against your heuristic on held-out tasks. Report both task success and cost.</p>
+
+  <h3>Step 1 — log decisions, then extract episodes</h3>
+<div class="file"><span>evolve/controller/extract.py</span><span>the harness side and the learner side of one schema</span></div>
+<pre><code><span class="t-c"># evolve/controller/extract.py — decisions in, (state, action) episodes out</span>
+<span class="t-k">import</span> json
+<span class="t-k">from</span> pathlib <span class="t-k">import</span> Path
+
+<span class="t-k">def</span> log_decision(emit, state: dict, action: int, policy: str, propensity: float | <span class="t-k">None</span> = <span class="t-k">None</span>):
+    <span class="t-s">"""Call at every live decision point; the 1.8 trace pipeline does the rest."""</span>
+    emit({<span class="t-s">"type"</span>: <span class="t-s">"ControlDecision"</span>, <span class="t-s">"decision"</span>: <span class="t-s">"compaction"</span>, <span class="t-s">"state"</span>: state,
+          <span class="t-s">"action"</span>: action, <span class="t-s">"policy"</span>: policy, <span class="t-s">"propensity"</span>: propensity})
+
+<span class="t-k">def</span> episodes(trace_dir: Path):
+    <span class="t-k">for</span> path <span class="t-k">in</span> sorted(trace_dir.glob(<span class="t-s">"*.jsonl"</span>)):
+        decisions, end = [], <span class="t-k">None</span>
+        <span class="t-k">for</span> line <span class="t-k">in</span> path.open():
+            e = json.loads(line)
+            <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"ControlDecision"</span> <span class="t-k">and</span> e[<span class="t-s">"decision"</span>] == <span class="t-s">"compaction"</span>:
+                decisions.append((e[<span class="t-s">"state"</span>], e[<span class="t-s">"action"</span>]))
+            <span class="t-k">elif</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"SessionEnd"</span>:
+                end = e
+        <span class="t-k">if</span> end <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span> <span class="t-k">and</span> <span class="t-s">"verified_pass"</span> <span class="t-k">in</span> end:            <span class="t-c"># verifier outcome, never self-report</span>
+            <span class="t-k">yield</span> decisions, end[<span class="t-s">"verified_pass"</span>], end[<span class="t-s">"cost_usd"</span>]</code></pre>
+  <p>If your 1.8 traces don't already record decisions with their state, start logging now. Compactions alone aren't enough: you need the moments the harness <em>could</em> have compacted and didn't.</p>
+
+  <h3>Step 2 — rehearse on a simulator</h3>
+<div class="file"><span>evolve/controller/sim.py</span><span>a session where timing matters</span></div>
+<pre><code><span class="t-c"># evolve/controller/sim.py — a session simulator where compaction *timing* matters</span>
+<span class="t-k">import</span> random
+
+<span class="t-k">def</span> make_task(rng):
+    <span class="t-k">return</span> {<span class="t-s">"T"</span>: rng.randint(<span class="t-n">40</span>, <span class="t-n">55</span>), <span class="t-s">"W"</span>: rng.randint(<span class="t-n">33</span>, <span class="t-n">46</span>), <span class="t-s">"grow"</span>: rng.uniform(<span class="t-n">0.8</span>, <span class="t-n">1.25</span>), <span class="t-s">"seed"</span>: rng.random()}
+
+<span class="t-k">def</span> run_session(task, decide, rng, log=<span class="t-k">None</span>):
+    <span class="t-s">"""decide(state) -&gt; 1 (compact now) or 0. Returns (passed, cost_usd)."""</span>
+    fill, work, cost, editing, phase_left, errs = <span class="t-n">0.15</span>, <span class="t-n">0.0</span>, <span class="t-n">0.0</span>, <span class="t-k">False</span>, rng.randint(<span class="t-n">3</span>, <span class="t-n">6</span>), <span class="t-n">0</span>
+    <span class="t-k">for</span> turn <span class="t-k">in</span> range(task[<span class="t-s">"T"</span>]):
+        <span class="t-k">if</span> phase_left == <span class="t-n">0</span>:
+            editing, phase_left = <span class="t-k">not</span> editing, rng.randint(<span class="t-n">3</span>, <span class="t-n">8</span>) <span class="t-k">if</span> <span class="t-k">not</span> editing <span class="t-k">else</span> rng.randint(<span class="t-n">3</span>, <span class="t-n">6</span>)
+        phase_left -= <span class="t-n">1</span>
+        state = {<span class="t-s">"fill"</span>: fill, <span class="t-s">"editing"</span>: editing, <span class="t-s">"turns_left"</span>: task[<span class="t-s">"T"</span>] - turn, <span class="t-s">"max_turns"</span>: task[<span class="t-s">"T"</span>],
+                 <span class="t-s">"work_left"</span>: max(task[<span class="t-s">"W"</span>] - work, <span class="t-n">0</span>) / task[<span class="t-s">"W"</span>], <span class="t-s">"recent_errors"</span>: errs}
+        a = decide(state)
+        <span class="t-k">if</span> log <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span>: log.append((state, a))
+        <span class="t-k">if</span> a == <span class="t-n">1</span>:                                            <span class="t-c"># compact: a summarization call, maybe lossy</span>
+            cost += <span class="t-n">0.02</span>
+            <span class="t-k">if</span> rng.random() &lt; (<span class="t-n">0.4</span> <span class="t-k">if</span> editing <span class="t-k">else</span> <span class="t-n">0.05</span>): work = max(<span class="t-n">0.0</span>, work - <span class="t-n">6</span>)
+            fill = <span class="t-n">0.22</span> + <span class="t-n">0.08</span> * rng.random()
+        prod = <span class="t-n">1.0</span> <span class="t-k">if</span> fill &lt; <span class="t-n">0.7</span> <span class="t-k">else</span> max(<span class="t-n">0.3</span>, <span class="t-n">1</span> - <span class="t-n">1.6</span> * (fill - <span class="t-n">0.7</span>))   <span class="t-c"># context rot</span>
+        ok = rng.random() &lt; prod
+        work += <span class="t-n">1</span> <span class="t-k">if</span> ok <span class="t-k">else</span> <span class="t-n">0</span>
+        errs = <span class="t-n">0</span> <span class="t-k">if</span> ok <span class="t-k">else</span> min(errs + <span class="t-n">1</span>, <span class="t-n">3</span>)
+        cost += <span class="t-n">0.012</span> * fill                                  <span class="t-c"># input tokens scale with context size</span>
+        fill += task[<span class="t-s">"grow"</span>] * (rng.uniform(<span class="t-n">0.012</span>, <span class="t-n">0.022</span>) <span class="t-k">if</span> editing <span class="t-k">else</span> rng.uniform(<span class="t-n">0.03</span>, <span class="t-n">0.05</span>))
+        <span class="t-k">if</span> fill &gt;= <span class="t-n">1.0</span>:                                       <span class="t-c"># overflow: emergency truncation</span>
+            cost += <span class="t-n">0.02</span>; fill = <span class="t-n">0.3</span>
+            <span class="t-k">if</span> rng.random() &lt; <span class="t-n">0.6</span>: work = max(<span class="t-n">0.0</span>, work - <span class="t-n">8</span>)
+        <span class="t-k">if</span> work &gt;= task[<span class="t-s">"W"</span>]:
+            <span class="t-k">return</span> <span class="t-k">True</span>, cost
+    <span class="t-k">return</span> <span class="t-k">False</span>, cost
+
+<span class="t-k">def</span> threshold_policy(theta):
+    <span class="t-k">return</span> <span class="t-k">lambda</span> s: int(s[<span class="t-s">"fill"</span>] &gt;= theta)</code></pre>
+  <p>The simulator encodes three costs you've met in earlier chapters: <strong>context rot</strong> (productivity drops above 70% fill, 1.4), <strong>lossy compaction</strong> that's far riskier mid-edit, when in-flight details matter, and <strong>overflow</strong> that forces a worse emergency truncation. Input cost grows with context size, so compaction also saves money.</p>
+
+  <h3>Step 3 — the offline learner, with rules on top</h3>
+<div class="file"><span>evolve/controller/offline.py</span><span>Monte-Carlo fitted Q · ridge regression · rules dispose</span></div>
+<pre><code><span class="t-c"># evolve/controller/offline.py — learn WHEN to compact from logged sessions (one decision, offline)</span>
+<span class="t-k">import</span> random
+
+<span class="t-k">def</span> phi(s) -&gt; list[float]:
+    f, e = s[<span class="t-s">"fill"</span>], float(s[<span class="t-s">"editing"</span>])
+    <span class="t-k">return</span> [<span class="t-n">1.0</span>, f, f * f, e, e * f, s[<span class="t-s">"turns_left"</span>] / s[<span class="t-s">"max_turns"</span>], s[<span class="t-s">"work_left"</span>], s[<span class="t-s">"recent_errors"</span>] / <span class="t-n">3</span>]
+
+<span class="t-k">def</span> ridge(X: list[list[float]], y: list[float], lam: float = <span class="t-n">1.0</span>) -&gt; list[float]:
+    d = len(X[<span class="t-n">0</span>])
+    A = [[lam * (i == j) <span class="t-k">for</span> j <span class="t-k">in</span> range(d)] <span class="t-k">for</span> i <span class="t-k">in</span> range(d)]
+    b = [<span class="t-n">0.0</span>] * d
+    <span class="t-k">for</span> x, t <span class="t-k">in</span> zip(X, y):
+        <span class="t-k">for</span> i <span class="t-k">in</span> range(d):
+            b[i] += x[i] * t
+            <span class="t-k">for</span> j <span class="t-k">in</span> range(d):
+                A[i][j] += x[i] * x[j]
+    <span class="t-k">for</span> c <span class="t-k">in</span> range(d):                                         <span class="t-c"># Gauss-Jordan; d is tiny</span>
+        p = max(range(c, d), key=<span class="t-k">lambda</span> r: abs(A[r][c]))
+        A[c], A[p], b[c], b[p] = A[p], A[c], b[p], b[c]
+        <span class="t-k">for</span> r <span class="t-k">in</span> range(d):
+            <span class="t-k">if</span> r != c <span class="t-k">and</span> A[r][c]:
+                k = A[r][c] / A[c][c]
+                A[r] = [a - k * q <span class="t-k">for</span> a, q <span class="t-k">in</span> zip(A[r], A[c])]; b[r] -= k * b[c]
+    <span class="t-k">return</span> [b[i] / A[i][i] <span class="t-k">for</span> i <span class="t-k">in</span> range(d)]
+
+<span class="t-k">def</span> logging_policy(rng, thetas=(<span class="t-n">0.55</span>, <span class="t-n">0.65</span>, <span class="t-n">0.75</span>, <span class="t-n">0.85</span>, <span class="t-n">0.95</span>)):
+    <span class="t-s">"""Randomize the knob per session so the data covers states the heuristic never visits."""</span>
+    theta = rng.choice(thetas)
+    <span class="t-k">return</span> theta, (<span class="t-k">lambda</span> s: int(s[<span class="t-s">"fill"</span>] &gt;= theta))
+
+<span class="t-k">def</span> fit(episodes, lam_cost: float = <span class="t-n">1.0</span>, region: float = <span class="t-n">0.45</span>):
+    <span class="t-s">"""episodes: [(decisions=[(state, action)], passed, cost)]. Monte-Carlo fitted Q, one per action."""</span>
+    X = {<span class="t-n">0</span>: [], <span class="t-n">1</span>: []}; y = {<span class="t-n">0</span>: [], <span class="t-n">1</span>: []}
+    <span class="t-k">for</span> decisions, passed, cost <span class="t-k">in</span> episodes:
+        G = float(passed) - lam_cost * cost
+        <span class="t-k">for</span> s, a <span class="t-k">in</span> decisions:
+            <span class="t-k">if</span> s[<span class="t-s">"fill"</span>] &gt;= region:                            <span class="t-c"># only where the choice is live</span>
+                X[a].append(phi(s)); y[a].append(G)
+    <span class="t-k">return</span> ridge(X[<span class="t-n">0</span>], y[<span class="t-n">0</span>]), ridge(X[<span class="t-n">1</span>], y[<span class="t-n">1</span>])
+
+<span class="t-k">def</span> controller(w0, w1, margin=<span class="t-n">0.0</span>, hard_hi=<span class="t-n">0.95</span>, hard_lo=<span class="t-n">0.45</span>):
+    <span class="t-s">"""The learned policy proposes; hard rules dispose. Returns (action, reason_code)."""</span>
+    <span class="t-k">def</span> decide(s):
+        <span class="t-k">if</span> s[<span class="t-s">"fill"</span>] &gt;= hard_hi: <span class="t-k">return</span> <span class="t-n">1</span>, <span class="t-s">"RULE_OVERFLOW_GUARD"</span>
+        <span class="t-k">if</span> s[<span class="t-s">"fill"</span>] &lt; hard_lo:  <span class="t-k">return</span> <span class="t-n">0</span>, <span class="t-s">"RULE_TOO_EARLY"</span>
+        x = phi(s)
+        adv = sum(a * b <span class="t-k">for</span> a, b <span class="t-k">in</span> zip(w1, x)) - sum(a * b <span class="t-k">for</span> a, b <span class="t-k">in</span> zip(w0, x))
+        <span class="t-k">return</span> (<span class="t-n">1</span>, <span class="t-s">"LEARNED_COMPACT"</span>) <span class="t-k">if</span> adv &gt; margin <span class="t-k">else</span> (<span class="t-n">0</span>, <span class="t-s">"LEARNED_WAIT"</span>)
+    <span class="t-k">return</span> decide</code></pre>
+  <p>The learner fits one linear value function per action (wait, compact) on logged outcomes, using only decisions in the live region (45–95% fill). At run time it compacts when the compact value exceeds the wait value. This is the simplest learner that can use state, and it reads easily: the fitted difference has a strongly negative coefficient on <code>editing</code> and a positive one on <code>editing × fill</code>, meaning "avoid compacting mid-edit unless the context is getting full." HarnessMDP's advantage-weighted objective is the natural next step when the action space grows beyond two choices.</p>
+
+  <h3>Step 4 — the A/B</h3>
+<div class="file"><span>evolve/controller/ab.py</span><span>held-out tasks · paired seeds · bootstrap CI</span></div>
+<pre><code><span class="t-c"># evolve/controller/ab.py — collect with exploration, fit offline, A/B on held-out tasks</span>
+<span class="t-k">import</span> random, statistics <span class="t-k">as</span> st
+<span class="t-k">from</span> sim <span class="t-k">import</span> make_task, run_session, threshold_policy
+<span class="t-k">from</span> offline <span class="t-k">import</span> logging_policy, fit, controller
+
+<span class="t-k">def</span> collect(n, seed=<span class="t-n">1</span>):
+    rng, eps = random.Random(seed), []
+    <span class="t-k">for</span> i <span class="t-k">in</span> range(n):
+        task = make_task(rng); _, pol = logging_policy(rng); log = []
+        passed, cost = run_session(task, pol, random.Random(seed * <span class="t-n">100_000</span> + i), log)
+        eps.append((log, passed, cost))
+    <span class="t-k">return</span> eps
+
+<span class="t-k">def</span> evaluate(decide, tasks):
+    res = [run_session(t, decide, random.Random(<span class="t-n">500_000</span> + i)) <span class="t-k">for</span> i, t <span class="t-k">in</span> enumerate(tasks)]
+    <span class="t-k">return</span> [r[<span class="t-n">0</span>] <span class="t-k">for</span> r <span class="t-k">in</span> res], [r[<span class="t-n">1</span>] <span class="t-k">for</span> r <span class="t-k">in</span> res]
+
+<span class="t-k">def</span> ab(n_train=<span class="t-n">3000</span>):
+    w0, w1 = fit(collect(n_train))
+    tune = [make_task(random.Random(<span class="t-n">5</span> + i)) <span class="t-k">for</span> i <span class="t-k">in</span> range(<span class="t-n">800</span>)]           <span class="t-c"># pick the best heuristic</span>
+    best = max((<span class="t-n">0.6</span>, <span class="t-n">0.65</span>, <span class="t-n">0.7</span>, <span class="t-n">0.75</span>, <span class="t-n">0.8</span>, <span class="t-n">0.85</span>, <span class="t-n">0.9</span>, <span class="t-n">0.95</span>),               <span class="t-c"># on its own tuning tasks</span>
+               key=<span class="t-k">lambda</span> th: st.mean(p - c <span class="t-k">for</span> p, c <span class="t-k">in</span> zip(*evaluate(threshold_policy(th), tune))))
+    held = [make_task(random.Random(<span class="t-n">77_000</span> + i)) <span class="t-k">for</span> i <span class="t-k">in</span> range(<span class="t-n">1000</span>)]
+    hp, hc = evaluate(threshold_policy(best), held)
+    ctrl = controller(w0, w1)
+    lp, lc = evaluate(<span class="t-k">lambda</span> s: ctrl(s)[<span class="t-n">0</span>], held)
+    d = [a - b <span class="t-k">for</span> a, b <span class="t-k">in</span> zip(lp, hp)]                                      <span class="t-c"># paired by task and seed</span>
+    rng = random.Random(<span class="t-n">3</span>)
+    boot = sorted(st.mean(rng.choices(d, k=len(d))) <span class="t-k">for</span> _ <span class="t-k">in</span> range(<span class="t-n">2000</span>))
+    print(<span class="t-s">f"</span><span class="t-s">heuristic (theta=</span>{best}<span class="t-s">): pass </span>{st.mean(hp):<span class="t-s">.3f</span>}<span class="t-s">  cost $</span>{st.mean(hc):<span class="t-s">.3f</span>}<span class="t-s">"</span>)
+    print(<span class="t-s">f"</span><span class="t-s">learned controller:     pass </span>{st.mean(lp):<span class="t-s">.3f</span>}<span class="t-s">  cost $</span>{st.mean(lc):<span class="t-s">.3f</span>}<span class="t-s">"</span>)
+    print(<span class="t-s">f"</span><span class="t-s">difference </span>{st.mean(d):<span class="t-s">+.3f</span>}<span class="t-s">, 95% CI [</span>{boot[<span class="t-n">50</span>]:<span class="t-s">+.3f</span>}<span class="t-s">, </span>{boot[<span class="t-n">1949</span>]:<span class="t-s">+.3f</span>}<span class="t-s">]</span><span class="t-s">"</span>)
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    ab()</code></pre>
+
+  <h3>What happened when we ran it</h3>
+  <p>We ran it on 2026-10-16: 3,000 logged sessions with per-session randomized thresholds, the best fixed threshold chosen on separate tuning tasks (as you'd tune 1.4's heuristic), and 1,000 held-out tasks with paired seeds.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Policy</th><th>Held-out pass rate</th><th>Mean cost</th></tr></thead>
+    <tbody>
+      <tr><td>Best hand-tuned threshold (θ = 0.85)</td><td>0.790</td><td>$0.269</td></tr>
+      <tr><td><b>Learned controller</b></td><td><b>0.862</b></td><td><b>$0.249</b></td></tr>
+      <tr><td><i>Reference: phase-aware rule written knowing the simulator</i></td><td><i>0.880</i></td><td><i>$0.244</i></td></tr>
+    </tbody>
+  </table></div>
+  <p>The learned controller improved pass rate by <strong>+7.2 points (95% CI +5.1 to +9.4)</strong> at <strong>lower cost</strong>, clearing the gate in simulation. It recovered most, not all, of what a rule written with full knowledge of the simulator achieves. That's the "one step of improvement" caveat in numbers. The support experiment from §05 used the same code: a deterministic phase-aware logger produced a controller at 0.654, and 5% exploration restored it to 0.861.</p>
+  <div class="note warn"><span class="h">The simulator is the easy part</span><p>We built the simulator so phase-awareness matters. Your real traces will be noisier, smaller, and less obligingly structured. A null result on real data, with the support and credit-assignment diagnostics to explain it, is a legitimate deliverable. The gate says so explicitly.</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">12</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 4.6 — beat the heuristic, or explain why not</span>
+    <p>Your learned compaction controller <strong>beats the best hand-tuned heuristic from 1.4 on held-out tasks, at equal or lower cost</strong>, or you demonstrate convincingly why it doesn't, which is an equally valid result.</p>
+  </div>
+  <p>"Beats" means a paired comparison on held-out tasks with a confidence interval (3.6), not a single run. "Best hand-tuned" means you actually swept the heuristic on tuning tasks first. A "why it doesn't" argument should include a support table (logged actions by state region), the fitted coefficients or feature importances, and at least one counterfactual check, such as whether the learned policy disagrees with the heuristic mainly in states the logs barely cover.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">13</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why does a deterministic logging policy cripple offline learning?</summary><div class="a"><p>It never takes certain actions in certain states, so the logs contain no evidence about their outcomes. The learner must extrapolate there. In the lab, a controller learned from a never-compact-mid-edit logger fell to 0.654 against the logger's 0.875.</p></div></details>
+  <details class="q"><summary>What are HarnessBridge's two projections, and how was it trained?</summary><div class="a"><p>Observation projection decides what view of the trajectory the generator sees. Action projection passes or rejects proposed actions with grounded feedback. It was trained by supervised instruction tuning of a 0.8B model on curated, successful harness decisions: distillation, not RL.</p></div></details>
+  <details class="q"><summary>Why doesn't HarnessMDP reward the <code>check</code> action directly?</summary><div class="a"><p>Action bonuses can change the optimal policy toward unnecessary checks. Rewarding only task outcomes, with task-centered advantages, lets checking become frequent only where it actually improves results.</p></div></details>
+  <details class="q"><summary>Give the "sign amplification" result in one sentence.</summary><div class="a"><p>Stronger guidance amplifies whatever direction it already pushes: evidence-aligned guidance becomes more helpful, and guidance that rewards looking good regardless of evidence becomes more harmful (hallucination rose from 0.20 to about 0.90).</p></div></details>
+  <details class="q"><summary>How do hard rules and reason codes make a learned controller safer?</summary><div class="a"><p>Rules form an outer layer the learned policy can't override (overflow protection, policy denials, human gates), so learning only chooses within allowed actions. Reason codes make every decision attributable and aggregable, so drift and overrides are visible.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">14</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Controller</dt><dd>The part of the harness that makes runtime decisions from observed state.</dd>
+    <dt>Offline RL</dt><dd>Learning a policy from logged data without new interaction during training.</dd>
+    <dt>Support</dt><dd>The (state, action) pairs represented in the logged data.</dd>
+    <dt>Propensity</dt><dd>The probability the logging policy assigned to the action it took.</dd>
+    <dt>Advantage-weighted regression</dt><dd>Imitating logged actions, weighted by how much better their trajectory did than average.</dd>
+    <dt>Fitted Q</dt><dd>Regressing observed returns on state, separately per action, to estimate action values.</dd>
+    <dt>Observation / action projection</dt><dd>HarnessBridge's learned inbound and outbound interface transforms.</dd>
+    <dt>Process–outcome decoupling</dt><dd>Process metrics improving without matching gains in final task quality.</dd>
+    <dt>Partial harnessing</dt><dd>Scaffolding only the first steps and letting the agent finish on its own.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All three papers were read from arXiv full text. The curriculum's offline-RL reading is now titled "HarnessMDP: Learning to Control LLM Agent Harnesses with Offline Reinforcement Learning" (v2, October 2026). HarnessBridge's "learnable" controller is trained by supervised instruction tuning, not reinforcement learning. The lab's extractor, simulator, learner, and A/B code were run on 2026-10-16. The simulator's dynamics are invented for teaching, and all reported lab numbers are simulated.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="4-5-source-level-self-evolution.html"><span>← Previous</span>4.5 Source-level self-evolution</a>
+  <a class="next" href="4-7-the-science-of-harness-effects.html"><span>Next →</span>4.7 The science of harness effects</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 4.6 · Part IV · Self-Evolving Harnesses.</p></footer>
+</main>
+</div>
+</body>
+</html>

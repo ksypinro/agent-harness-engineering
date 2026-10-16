@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1.4 Context Under Pressure — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 1.4: context rot and the usable window; the three levers of isolation, reduction and retrieval; six compaction strategies and how each fails; the protected region; how production harnesses compact; and deep dives on Lost in the Middle, ACE, MemGPT and the Chroma context-rot study.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 1.4</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>A desk, not a warehouse</span><i class="lv dot1"></i></a>
+    <a href="#rot"><span class="n">02</span><span>Context rot</span><i class="lv dot1"></i></a>
+    <a href="#levers"><span class="n">03</span><span>Three levers, in order</span><i class="lv dot2"></i></a>
+    <a href="#strategies"><span class="n">04</span><span>Six compaction strategies</span><i class="lv dot2"></i></a>
+    <a href="#protected"><span class="n">05</span><span>The protected region</span><i class="lv dot2"></i></a>
+    <a href="#production"><span class="n">06</span><span>How production harnesses compact</span><i class="lv dot3"></i></a>
+    <a href="#instrument"><span class="n">07</span><span>Instrumenting compaction</span><i class="lv dot3"></i></a>
+    <a href="#frontier"><span class="n">08</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">09</span><span>Paper deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">10</span><span>Lab 1.4: core/compact.py</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">11</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">12</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">13</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="1-3-context-assembly-and-memory.html"><b>← Previous</b>1.3 Context assembly &amp; memory</a>
+    <a href="1-5-the-tool-layer.html"><b>Next →</b>1.5 The tool layer (ACI)</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part I — The Core Runtime / Phase 2</div>
+  <span class="badge">Chapter 1.4 · Weeks 4–5</span>
+  <h1>Context engineering under pressure</h1>
+  <p class="standfirst">Long tasks fill the context window, and models get worse well before it is full. This chapter covers the evidence for "context rot," the three levers for fighting it, six compaction strategies with the specific way each one fails, and the one failure that silently kills autonomous agents: a summary that forgets <em>why</em> something did not work.</p>
+  <dl class="meta">
+    <div><dt>Phase</dt><dd>P2 · weeks 4–5</dd></div>
+    <div><dt>Lab output</dt><dd><code>core/compact.py</code> + strategy table</dd></div>
+    <div><dt>Builds on</dt><dd>1.1 (triggers), 1.3 (assembly)</dd></div>
+    <div><dt>Reading time</dt><dd>~70 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Why more context can make things worse.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Isolation, reduction, retrieval; six strategies.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>What survives compaction in a real harness.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Context collapse, evolving playbooks, evaluation by forking.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>A desk, not a warehouse <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">A context window is advertised like a warehouse: 200,000 tokens, a million tokens, room for an entire codebase. It behaves more like a desk. You can pile a lot on a desk, but the more you pile, the harder it is to find the page you need, and the page in the middle of the stack is the one you lose.</p>
+  <p>Two facts make this a harness problem rather than a model problem. First, long agentic tasks <em>always</em> outgrow the window. Every file read, test log, and search result stays in the conversation, and a coding session can reach hundreds of thousands of tokens in an afternoon (the real session in Chapter 0.2 peaked above 670,000). Second, the model cannot clean its own desk between calls: it reads whatever the harness sends. So the harness must decide what stays, what goes, and in what form, and the decision has consequences the model never sees.</p>
+  <div class="note key"><span class="h">The practical rule</span><p><strong>The usable window is materially smaller than the advertised window.</strong> Budget to a fraction of it, and treat everything you put in context as having a cost in attention as well as in money.</p></div>
+</section>
+
+<section id="rot" class="measure">
+  <h2><span class="hn">02</span>Context rot: the evidence <span class="lvl l1">Foundations</span></h2>
+  <p><strong>Context rot</strong> is the empirical finding that model performance degrades as context grows, and degrades <em>non-uniformly</em>. Three bodies of evidence are worth knowing.</p>
+  <h3>Position matters: lost in the middle</h3>
+  <p>Liu et al. (2023) gave models a question plus <em>k</em> retrieved passages, exactly one of which contained the answer, and moved that passage from the first position to the last. Accuracy traced a <strong>U-shape</strong>: highest when the answer was at the very beginning (primacy) or end (recency), lowest in the middle. For GPT-3.5-Turbo, the middle positions were sometimes <em>worse than giving the model no documents at all</em> (its closed-book score was 56.1%). Long-context model variants did no better at using the context when it fit in both.</p>
+  <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="Schematic of the lost-in-the-middle effect: accuracy is high when the relevant passage is first, drops to a minimum when it is in the middle of the context, and partially recovers when it is last. In the worst case the middle dips below the closed-book baseline, which is shown as a dashed line.">
+    <g class="m" font-size="10.5" fill="var(--ink-3)">
+      <line x1="70" y1="200" x2="600" y2="200" stroke="var(--rule-2)"/>
+      <line x1="70" y1="30" x2="70" y2="200" stroke="var(--rule-2)"/>
+      <text x="70" y="218" text-anchor="middle">first</text><text x="335" y="218" text-anchor="middle">middle</text><text x="600" y="218" text-anchor="middle">last</text>
+      <text x="335" y="240" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="var(--ink-2)">position of the passage containing the answer</text>
+      <text x="58" y="115" text-anchor="middle" transform="rotate(-90 58 115)" font-family="system-ui,sans-serif" font-weight="700" fill="var(--ink-2)">accuracy (schematic)</text>
+    </g>
+    <line x1="70" y1="132" x2="600" y2="132" stroke="var(--fail)" stroke-dasharray="6 5" stroke-width="1.5"/>
+    <text x="596" y="124" text-anchor="end" font-size="11" fill="var(--fail)" font-weight="700">closed-book baseline (no documents)</text>
+    <path d="M70 52 C 150 110, 230 150, 335 150 C 440 150, 520 120, 600 86" fill="none" stroke="var(--accent)" stroke-width="3"/>
+    <g fill="var(--accent)"><circle cx="70" cy="52" r="5"/><circle cx="335" cy="150" r="5"/><circle cx="600" cy="86" r="5"/></g>
+    <text x="82" y="46" font-size="11.5" fill="var(--accent)" font-weight="700">primacy</text>
+    <text x="520" y="76" font-size="11.5" fill="var(--accent)" font-weight="700">recency</text>
+    <text x="335" y="172" text-anchor="middle" font-size="11.5" fill="var(--fail)" font-weight="700">worse than no context</text>
+  </svg>
+  <figcaption><b>Figure 1.</b> The shape of the lost-in-the-middle effect (schematic, after Liu et al. 2023, Fig. 1 and 5). The exact numbers depend on model and context length; the U-shape and the dip below the closed-book line in the worst cases are what the paper reports.</figcaption>
+  </figure>
+  <h3>Length alone matters: the Chroma study</h3>
+  <p>Chroma's 2025 "Context Rot" report tested 18 models from four providers on deliberately simple tasks while varying <em>only</em> input length. Performance degraded with length across the board. Even a <strong>single distractor</strong>, a passage similar to the answer but wrong, reduced accuracy, and several distractors compounded the effect. Strikingly, <strong>coherent</strong> haystacks hurt more than shuffled ones. In a long-memory benchmark, every model did significantly better on a focused prompt of about 300 tokens than on the full prompt of about 113,000 tokens containing the same answer. The authors' takeaway is a harness takeaway: "what matters more is how that information is presented."</p>
+  <h3>Position and length together: the attention budget</h3>
+  <p>Anthropic's context-engineering guide frames these results as an <strong>attention budget</strong>: every token added draws down the model's capacity to attend to the rest, and degradation is gradual, not a cliff. Instructions drift as well as facts. A rule stated in turn 1 and buried under 150,000 tokens of tool output is, functionally, in the middle.</p>
+  <div class="note"><span class="h">What this means for your harness</span><ul>
+    <li>Keep the context <em>short</em> as a default, not only when it is about to overflow.</li>
+    <li>Put what matters most at the <em>edges</em>: standing instructions early, the current goal and freshest evidence late.</li>
+    <li>Prefer <em>removing</em> irrelevant material to adding emphasis to relevant material. Distractors cost accuracy even when the right answer is present.</li>
+  </ul></div>
+</section>
+
+<section id="levers" class="measure">
+  <h2><span class="hn">03</span>Three levers, applied in this order <span class="lvl l2">Working knowledge</span></h2>
+  <p>Every context-management technique in this book is one of three moves. The order matters: the earlier levers are cheaper and lossless.</p>
+  <div class="cards">
+    <div class="card"><div class="k">1 · Isolation</div><h4>Don't put it in this context at all</h4><p>Run the noisy work somewhere else and bring back only the result: a subagent with its own window (Chapter 2.4), a separate session, a script that runs outside the model (Level-4 skills, 2.3). A search that reads 200 files returns one paragraph. <strong>Lossless for the parent; the cost is the narrow return channel.</strong></p></div>
+    <div class="card"><div class="k">2 · Reduction</div><h4>Make what's there smaller</h4><p>Truncate tool output (1.5), deduplicate repeated reads, clear stale tool results, summarize old turns. <strong>Lossy by definition</strong>: everything here throws information away, so the question is always which information.</p></div>
+    <div class="card"><div class="k">3 · Retrieval</div><h4>Put it somewhere addressable</h4><p>Write it to a file, a memory store, or a database, keep a pointer in context, and fetch it back on demand (1.3's JIT principle). <strong>Lossless in storage, lossy in attention</strong>: it only helps if the agent remembers to look.</p></div>
+  </div>
+  <p>Beginners reach for reduction first, usually "summarize the conversation," because it is the most visible lever. Experienced harness engineers reach for isolation first: the cheapest token to manage is the one that never entered the window.</p>
+</section>
+
+<section id="strategies" class="measure">
+  <h2><span class="hn">04</span>Six compaction strategies, and how each fails <span class="lvl l2">Working knowledge</span></h2>
+  <p>When the window is under pressure, you compact. There are six common strategies. Each has a characteristic failure, and knowing the failure is more useful than knowing the mechanism.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Strategy</th><th>Mechanism</th><th>Fails by</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td><b>Recency window</b></td><td>Keep the last <em>k</em> turns; drop the rest</td><td>Dropping the original task statement and early constraints</td><td>Protected region (Section 05)</td></tr>
+      <tr><td><b>LLM summarization</b></td><td>Replace old turns with a model-written summary</td><td>Hallucinated summaries; lost error details ("it failed" without the stack trace)</td><td>Required sections; keep pointers to originals; summarize with recall first, then tune for precision</td></tr>
+      <tr><td><b>Structured extraction</b></td><td>Pull facts into a schema (files changed, decisions, open questions)</td><td>The schema doesn't anticipate the fact you later need</td><td>A free-text "other" field; review schema misses in traces</td></tr>
+      <tr><td><b>Tool-output eviction</b></td><td>Keep tool <em>calls</em>, replace old <em>results</em> with placeholders</td><td>The model re-runs expensive tools to see the evicted result again</td><td>The placeholder says how to recover the result; combine with externalization</td></tr>
+      <tr><td><b>Externalize-and-pointer</b></td><td>Write content to a file; keep the path in context</td><td>Pointer rot (the file moved or changed); the model forgets to re-read</td><td>Content-addressed archive; a periodic reminder of what is archived</td></tr>
+      <tr><td><b>Hierarchical / tiered</b></td><td>Summaries of summaries as history grows</td><td>Compounding drift: each layer loses and distorts a little more</td><td>Cap the depth; re-ground from durable artifacts, not from the previous summary</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Reading the table like an engineer</h3>
+  <p>Notice that the failures fall into two families. <strong>Loss failures</strong> (recency window, structured extraction, hierarchical drift) remove information the agent later needed. <strong>Retrieval failures</strong> (eviction, externalization) keep the information reachable, but the agent has to choose to reach for it. Loss failures are silent: nothing in the transcript tells you a fact was dropped. Retrieval failures are visible in traces as repeated tool calls or reads of the archive. That asymmetry is a strong argument for preferring retrieval-flavored strategies where you can, because you can measure and fix them.</p>
+  <p>Anthropic's guide gives two practical heuristics. <strong>Tool-result clearing</strong> is "one of the safest, lightest-touch forms of compaction": old results are the bulkiest and least-reused part of a coding transcript. And when you tune a summarization prompt, <strong>maximize recall first</strong>, making sure nothing important is dropped, and only then work on precision, the brevity.</p>
+  <div class="note warn"><span class="h">Compaction now has protocol constraints</span><p>As Chapter 1.2 described, the newest models bind their thinking blocks to the exact history that preceded them, and every compaction rewrites history. Compaction therefore always invalidates the message cache, and on those models it must also drop or regenerate earlier thinking blocks. Treat compaction as the start of a <em>new prefix</em>, and budget one full cache write after it.</p></div>
+</section>
+
+<section id="protected" class="measure">
+  <h2><span class="hn">05</span>The failure that matters most, and the protected region <span class="lvl l2">Working knowledge</span></h2>
+  <p>Here is the scenario that quietly ruins long-running agents. At turn 40, the agent tries approach A (say, patching the parser's tokenizer). It fails for a specific reason: the tokenizer is generated code, and the generator overwrites it on every build. The agent spends ten turns learning this. At turn 80, compaction runs, and the summary says: <em>"Tried modifying the tokenizer; it didn't work."</em> At turn 85, the agent, seeing a fresh path, patches the tokenizer again. It has lost <strong>why</strong>, and the "why" was the valuable part.</p>
+  <p>Summaries compress toward outcomes. Failure evidence is mostly <em>reasons</em>, and reasons are what compression drops first. The curriculum's mitigation is architectural:</p>
+  <div class="note key"><span class="h">The protected region</span><p>Reserve a section of context that compaction <strong>never summarizes</strong>. It holds (1) the <strong>task statement</strong>, verbatim, (2) the <strong>constraints</strong>, and (3) a running ledger of <strong>things that did not work and why</strong>. The region is only ever <em>appended to</em>, under a size cap. When the cap is reached, the oldest entries are merged, by rule or with explicit review, never silently dropped.</p></div>
+  <figure>
+  <svg viewBox="0 0 720 230" role="img" aria-label="Before and after compaction. Before: system prompt, protected region with task, constraints and failure ledger, then many old turns, then recent turns. After: system prompt, the same protected region unchanged with one new ledger entry appended, a summary with pointers to archived originals, re-read working files, and the recent turns kept verbatim.">
+    <defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="var(--ink-3)"/></marker></defs>
+    <text x="20" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">Before compaction</text>
+    <text x="400" y="20" font-size="12" font-weight="700" fill="var(--ink-2)">After compaction</text>
+    <g font-size="11" font-weight="700">
+      <rect x="20" y="30" width="300" height="24" rx="4" fill="var(--accent)"/><text x="30" y="46" fill="var(--surface)">system prompt + memory</text>
+      <rect x="20" y="58" width="300" height="40" rx="4" fill="var(--pass-soft)" stroke="var(--pass)" stroke-width="2"/><text x="30" y="74" fill="var(--pass)">PROTECTED: task · constraints</text><text x="30" y="90" fill="var(--pass)">ledger: tried A — fails because X</text>
+      <rect x="20" y="102" width="300" height="70" rx="4" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="30" y="122" fill="var(--ink-3)">turns 3–70: reads, test logs,</text><text x="30" y="138" fill="var(--ink-3)">edits, dead ends, big outputs…</text><text x="30" y="160" fill="var(--ink-3)" font-weight="400">~150k tokens</text>
+      <rect x="20" y="176" width="300" height="30" rx="4" fill="var(--teal-soft)" stroke="var(--teal)"/><text x="30" y="195" fill="var(--teal)">recent turns 71–80</text>
+      <rect x="400" y="30" width="300" height="24" rx="4" fill="var(--accent)"/><text x="410" y="46" fill="var(--surface)">system prompt + memory (re-read from disk)</text>
+      <rect x="400" y="58" width="300" height="40" rx="4" fill="var(--pass-soft)" stroke="var(--pass)" stroke-width="2"/><text x="410" y="74" fill="var(--pass)">PROTECTED: unchanged, verbatim</text><text x="410" y="90" fill="var(--pass)">+ appended: tried B — fails because Y</text>
+      <rect x="400" y="102" width="300" height="36" rx="4" fill="var(--warn-soft)" stroke="var(--warn)"/><text x="410" y="118" fill="var(--warn)">summary of turns 3–70</text><text x="410" y="132" fill="var(--warn)" font-weight="400">with pointers → .hx/archive/…</text>
+      <rect x="400" y="142" width="300" height="30" rx="4" fill="var(--surface)" stroke="var(--rule-2)"/><text x="410" y="161" fill="var(--ink-2)">re-read: files being edited (fresh)</text>
+      <rect x="400" y="176" width="300" height="30" rx="4" fill="var(--teal-soft)" stroke="var(--teal)"/><text x="410" y="195" fill="var(--teal)">recent turns 71–80 (verbatim)</text>
+    </g>
+    <line x1="326" y1="118" x2="394" y2="118" stroke="var(--ink-3)" stroke-width="1.5" marker-end="url(#pa)"/>
+    <text x="20" y="224" font-size="11" fill="var(--ink-3)">Only the gray block is lossy. Everything the next step depends on is either protected, re-read from disk, or kept verbatim.</text>
+  </svg>
+  <figcaption><b>Figure 2.</b> Compaction with a protected region. Summarization applies only to the bulk middle. The task, constraints, and failure ledger survive verbatim; working files are re-read fresh rather than recalled from a summary; and summaries carry pointers to archived originals.</figcaption>
+  </figure>
+  <p>The ledger entry format matters. "Tried X" is useless. A good entry has the shape <strong>"tried X — failed because Y — don't retry without Z"</strong>: "patched <code>tokenizer.py</code> — overwritten by <code>make gen</code> on every build — edit the grammar in <code>grammar/expr.g4</code> instead." The third clause turns a memory of failure into a usable rule. Chapter 3.3 makes this ledger a durable file that survives whole sessions, and Part IV shows systems such as Living-Harness generating it automatically.</p>
+</section>
+
+<section id="production" class="measure">
+  <h2><span class="hn">06</span>How production harnesses compact <span class="lvl l3">Production depth</span></h2>
+  <p>Claude Code documents exactly what happens when it compacts, and the design is a production version of the protected-region idea. The key move is that the protected region is <strong>re-injected from disk</strong> rather than kept in the summary.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Content</th><th>After compaction in Claude Code</th><th>Design principle</th></tr></thead>
+    <tbody>
+      <tr><td>System prompt, output style</td><td>Still applies</td><td>Standing context is not history</td></tr>
+      <tr><td>Project-root CLAUDE.md, unscoped rules, auto memory</td><td>Re-injected from disk</td><td>Durable artifacts beat remembered summaries</td></tr>
+      <tr><td>Git status snapshot</td><td>A <em>fresh</em> snapshot is read</td><td>Re-ground environment facts</td></tr>
+      <tr><td>Plan written in plan mode</td><td>Re-injected from disk</td><td>The plan is part of the protected region</td></tr>
+      <tr><td>Files read or edited</td><td>Up to five, most recently modified, are re-read; files over ~5,000 tokens come back as a path reference only</td><td>Working set restored fresh, bounded</td></tr>
+      <tr><td>Invoked skill bodies</td><td>Re-injected, capped at 5,000 tokens per skill and 25,000 total; oldest dropped first</td><td>Procedures survive, with a budget</td></tr>
+      <tr><td>Path-scoped rules, nested CLAUDE.md</td><td>Summarized away; reload on demand when a matching file is touched</td><td>Just-in-time again</td></tr>
+      <tr><td>Context added earlier by hooks</td><td>Summarized with everything else</td><td>Re-add it with a <code>SessionStart</code> hook on the <code>compact</code> source</td></tr>
+    </tbody>
+  </table></div>
+  <p>Read that table as a design pattern: <em>compact the conversation, then rehydrate from durable state.</em> The summary only has to carry what is <em>not</em> on disk somewhere, which is mostly reasoning and the failure ledger. That is exactly why Part III insists on writing state to files: anything written down survives compaction, and anything only "known" in the conversation may not.</p>
+  <h3>Provider-side context management</h3>
+  <p>Model APIs now offer context management as a server feature. Anthropic's context-editing beta, for example, can clear old tool results automatically (by default once input passes 100,000 tokens, keeping the 3 most recent tool uses), can exempt specific tools from clearing, and can clear old thinking blocks. A <code>clear_at_least</code> setting exists because clearing invalidates the cache: a clear should free enough tokens to be worth the re-write. A companion memory tool warns the model before clearing so it can save important facts first, which is MemGPT's "memory pressure" idea shipped as an API feature. Server-side compaction is also available, and the SDK's default summary prompt asks for five sections: task overview, current state, important discoveries, next steps, and context to preserve. Treat these as building blocks. Your harness still owns the protected region and the decision of <em>when</em> to compact or hand off.</p>
+</section>
+
+<section id="instrument" class="measure">
+  <h2><span class="hn">07</span>Instrumenting compaction <span class="lvl l3">Production depth</span></h2>
+  <p>The curriculum's warning is blunt: <strong>compaction is where autonomy silently dies.</strong> A long run looks healthy until the first compaction, then the agent starts redoing work, retrying dead ends, or contradicting earlier decisions, and nothing in the logs connects the symptom to the cause. Make the connection explicit:</p>
+  <ul>
+    <li><strong>Log a <code>CompactionEvent</code></strong> with: the strategy, tokens before and after, the turn index, and a digest of what was dropped (hashes plus short labels of dropped items, so you can later ask "was the stack trace for bug #3 dropped?").</li>
+    <li><strong>Flag post-compaction turns</strong> in the trace, so every metric can be split into before and after.</li>
+    <li><strong>Track post-compaction regression rate</strong>: the fraction of tasks that were on track before a compaction and failed after it. Chapter 3.6 makes it a first-class eval metric. It is the single best indicator of compaction quality.</li>
+    <li><strong>Track repeat-failure rate</strong>: how often, after compaction, the agent retries an approach listed in the failure ledger. If this is above zero, your protected region is not working.</li>
+    <li><strong>Never compact mid-tool-call.</strong> Only at clean turn boundaries (Chapter 1.1), so no tool_use loses its result.</li>
+  </ul>
+</section>
+
+<section id="frontier" class="measure">
+  <h2><span class="hn">08</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <h3>Context collapse: when rewriting erodes knowledge</h3>
+  <p>ACE (Agentic Context Engineering) documented a failure that every summarization-based design should fear. When an LLM rewrites an accumulated context <em>in full</em> at each step, it tends to compress, and sometimes it compresses catastrophically. In their AppWorld case study, a context of 18,282 tokens scoring 66.7% collapsed in a single rewrite to 122 tokens scoring 57.1%, below the 63.7% the agent scored with no adaptation at all. ACE also names <strong>brevity bias</strong>: optimizers drift toward short, generic instructions and drop the domain-specific heuristics and failure modes that actually matter. Their fix generalizes beyond playbooks: represent context as <strong>itemized entries</strong> (each with an ID and helpful/harmful counters), apply <strong>incremental deltas</strong> merged by deterministic non-LLM logic, and periodically de-duplicate. Never let a model rewrite the whole thing.</p>
+  <p>Apply that lesson directly to compaction. A failure ledger made of itemized entries, appended and merged by rule, cannot collapse. A free-text "summary so far" that is re-summarized each time can.</p>
+  <h3>Evaluating compaction requires forking</h3>
+  <p>The lab asks you to replay a fixed trace under each strategy. There is a subtlety the curriculum leaves implicit: after compaction, the model sees a <em>different</em> context, so its next actions would differ from the recorded trace. You cannot score a compaction strategy by replay alone. Use two complementary measurements:</p>
+  <ol>
+    <li><strong>Information-retention probes</strong> (cheap, deterministic): after compacting at turn <em>t</em>, ask a fixed set of questions with known answers: "What is the task?", "Which approaches failed, and why?", "Which files have you modified?". Score the answers. This isolates <em>what was lost</em>.</li>
+    <li><strong>Forked continuation</strong> (expensive, realistic): from the compacted context at turn <em>t</em>, continue the task live with the real model, several seeds each, and measure completion and cost. This measures <em>whether the loss mattered</em>.</li>
+  </ol>
+  <p>Probes tell you why a strategy fails; forks tell you how much. Report both.</p>
+  <h3>Compaction vs. handoff, and learned controllers</h3>
+  <p>Compaction is lossy and automatic. Handoff (Chapter 3.1) is deliberate and structured: end the session at a chosen boundary, write durable state, and start fresh. As durable state improves, the best long-horizon harnesses compact less and hand off more. A related open question is <em>when</em> to compact: as early as possible to keep context short, which costs more summarization and cache re-writes, or as late as possible, which risks rot. That decision is frequent, consequential, and cheaply labeled from traces, which is why Chapter 4.6 picks compaction timing as the first decision to hand to a learned controller.</p>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">09</span>Paper deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-litm">
+    <div class="ph">
+      <div class="kind">Foundational · positional degradation <span class="verified">verified on arXiv</span></div>
+      <h3>Lost in the Middle: How Language Models Use Long Contexts</h3>
+      <div class="by">Nelson F. Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, Percy Liang · TACL 2024 (arXiv 2023) · <a href="https://arxiv.org/abs/2307.03172">arXiv:2307.03172</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> models use information at the beginning and end of their context far better than information in the middle, and longer-context models are not automatically better at using their context.</div>
+      <h4>Method</h4>
+      <p>Two controlled tasks. <strong>Multi-document QA</strong>: NaturalQuestions-Open queries (2,655 with paragraph answers), each with one answer-bearing Wikipedia passage and <em>k</em>−1 distractors retrieved by a strong retriever, so the distractors are realistic near-misses. The authors vary <em>k</em> (context length) and the position of the answer passage. <strong>Key-value retrieval</strong>: JSON objects of random UUID pairs (75, 140, or 300 pairs) and a query key, a pure test of whether the model can find something in its context. Models: open (MPT-30B-Instruct, LongChat-13B 16K) and closed (GPT-3.5-Turbo and its 16K variant, Claude-1.3 and its 100K variant).</p>
+      <h4>Findings</h4>
+      <ul>
+        <li><strong>U-shaped accuracy</strong> as the answer moves through the context. For GPT-3.5-Turbo, the drop can exceed 20 points, and with 20 or 30 documents the worst positions fall below closed-book performance (56.1%).</li>
+        <li><strong>Extended-context variants</strong> (16K, 100K) perform nearly identically to their base models when inputs fit in both. A bigger window is not better use of the window.</li>
+        <li><strong>Key-value retrieval</strong>, the easiest possible task, also shows mid-context dips for most models. Claude-1.3 was near-perfect.</li>
+        <li><strong>Why?</strong> Encoder-decoder models are robust <em>within</em> their training length and degrade beyond it. Placing the query before and after the data fixes key-value retrieval almost completely but barely helps multi-document QA. The U-shape appears in base models too, so instruction tuning is not the cause. It emerges with scale: Llama-2 7B is purely recency-biased, while 13B and 70B show the U.</li>
+        <li><strong>More retrieval is not better:</strong> in open-domain QA, reader accuracy saturates long before retriever recall. Going beyond 20 retrieved documents improved accuracy only about 1–1.5 points while greatly increasing cost.</li>
+      </ul>
+      <h4>What to take away</h4>
+      <p>Three design rules. <em>Position</em>: put standing instructions first and current goals and freshest evidence last. <em>Quantity</em>: retrieve and keep less, rerank, and truncate the list. <em>Query placement</em>: restating the task near the end helps on retrieval-like steps. It is also the evidence base for the curriculum's claim that the usable window is smaller than the advertised one.</p>
+      <h4>Where to be skeptical</h4>
+      <p>These are 2023 models and windows. Newer models are much better at simple long-context retrieval, and some of the specific dips have narrowed. But the Chroma study (2025, 18 models) found that degradation with length persists on slightly harder variants. Treat "the middle is weak" as a strong prior to measure on your own model, not as a constant.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-ace">
+    <div class="ph">
+      <div class="kind">Evolving contexts · baseline for Part IV <span class="verified">verified on arXiv</span></div>
+      <h3>ACE: Agentic Context Engineering — Evolving Contexts for Self-Improving Language Models</h3>
+      <div class="by">Qizheng Zhang, Changran Hu, Shubhangi Upasani, et al. (Stanford, SambaNova, UC Berkeley) · October 2025 · <a href="https://arxiv.org/abs/2510.04618">arXiv:2510.04618</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> treat a context (a system prompt or an agent's memory) as an evolving <em>playbook</em> of itemized strategies, updated by small, deterministic deltas distilled from execution feedback, instead of rewriting it wholesale; this avoids "context collapse" and improves agents without changing weights.</div>
+      <h4>The two problems it names</h4>
+      <ul>
+        <li><strong>Brevity bias:</strong> prompt optimizers converge on short, generic instructions and drop domain-specific detail, such as tool-use guidelines and common failure modes, which is exactly what agents need.</li>
+        <li><strong>Context collapse:</strong> when an LLM rewrites the accumulated context in full at each step, it can abruptly shrink it, with sharp performance loss (18,282 → 122 tokens; 66.7% → 57.1%, below the unadapted 63.7%).</li>
+      </ul>
+      <h4>How it works</h4>
+      <p>Three roles, following Dynamic Cheatsheet. A <strong>Generator</strong> solves tasks and marks which playbook bullets helped or misled. A <strong>Reflector</strong> distills concrete lessons from successes and failures, optionally over multiple refinement rounds. A <strong>Curator</strong> turns lessons into compact <strong>delta entries</strong>, which non-LLM code merges deterministically into the playbook. Each bullet has a unique ID and helpful/harmful counters. <strong>Grow-and-refine</strong> appends new bullets, updates counters in place, and periodically de-duplicates by embedding similarity, either eagerly or lazily when the window fills.</p>
+      <h4>Key results</h4>
+      <ul>
+        <li><strong>AppWorld (agents):</strong> +10.6% on average over strong baselines. With a smaller open model (DeepSeek-V3.1), ReAct + ACE averaged 59.4%, roughly matching the leaderboard's top production agent at the time (60.3%, GPT-4.1-based), and exceeded it on the hardest split with online adaptation. It also works <strong>without labels</strong>, using execution feedback such as code success or failure: +14.8% over the ReAct baseline.</li>
+        <li><strong>Finance (domain reasoning):</strong> +8.6% on average.</li>
+        <li><strong>Cost:</strong> versus GEPA (offline), 82.3% lower adaptation latency and 75.1% fewer rollouts; versus Dynamic Cheatsheet (online), 91.5% lower latency and 83.6% lower token cost. Bigger playbooks raise input tokens at inference, but the authors note that KV-cache reuse keeps billed cost from growing proportionally. That is Chapter 1.2's "stable long context is cheap" in action.</li>
+      </ul>
+      <h4>Why it matters to this course</h4>
+      <p>ACE is the <strong>context-only baseline</strong> that later harness-evolution systems, AHE (Chapter 4.2) and Self-Harness (4.3), compare against and beat by also editing tools, middleware, and memory. Read it now for its compaction lesson (itemized, append-only, merged by rule) and again in Phase 11 for its evolution lesson (context is one evolvable component among several).</p>
+      <h4>Where to be skeptical</h4>
+      <p>Gains depend on the Reflector's quality and on feedback signals. The authors report a robustness analysis to reflection quality, but without reliable signals ACE can accumulate wrong lessons. Context grows over time, so de-duplication and the attention costs of long contexts remain a tension. The collapse example is a single case study, not a rate.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-memgpt2">
+    <div class="ph">
+      <div class="kind">Revisited · paging-policy analogies <span class="verified">verified on arXiv</span></div>
+      <h3>MemGPT: Towards LLMs as Operating Systems</h3>
+      <div class="by">Packer et al. · 2023 · <a href="https://arxiv.org/abs/2310.08560">arXiv:2310.08560</a> · full deep dive in <a href="1-3-context-assembly-and-memory.html#p-memgpt">Chapter 1.3</a></div>
+    </div>
+    <div class="pb">
+      <p>The curriculum lists MemGPT here for its <strong>paging policy</strong>, which maps one-to-one onto compaction design:</p>
+      <ul>
+        <li><strong>Warning threshold</strong> (≈70% full): tell the model eviction is coming so it can save what matters. This is the ancestor of PreCompact hooks and the API memory tool's pre-clearing warning.</li>
+        <li><strong>Flush threshold</strong> (100%): evict a large block (≈50% of the window) at once rather than trickling, to amortize the cost of each re-summarization and cache re-write.</li>
+        <li><strong>Recursive summary at the head of the queue</strong>: the summary of evicted history sits in a fixed position, which is a hierarchical strategy and therefore carries compounding-drift risk.</li>
+        <li><strong>Evicted ≠ deleted</strong>: originals stay in recall storage and can be paged back. That is externalize-and-pointer, with search as the pointer.</li>
+      </ul>
+      <p>The OS analogy also suggests ideas MemGPT did not implement and your lab can try: <em>working-set</em> estimation (keep whatever was referenced in the last N steps), <em>pinning</em> (the protected region is pinned memory), and <em>thrash detection</em> (repeated page-in of the same archived item means the eviction policy is wrong).</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-chroma">
+    <div class="ph">
+      <div class="kind">Additional source · empirical study</div>
+      <h3>Context Rot: How Increasing Input Tokens Impacts LLM Performance</h3>
+      <div class="by">Kelly Hong, Anton Troynikov, Jeff Huber · Chroma Technical Report, July 2025 · <a href="https://www.trychroma.com/research/context-rot">trychroma.com/research/context-rot</a></div>
+    </div>
+    <div class="pb">
+      <p>Not in the curriculum, but it is the most direct modern evidence for the curriculum's claim that performance degrades "even well below the nominal limit." 18 models, including GPT-4.1, Claude 4, Gemini 2.5, and Qwen3, on tasks held constant in difficulty while only input length varies. Findings: degradation with length across all models; lower needle-question similarity degrades faster; one distractor already hurts; structurally <em>coherent</em> haystacks hurt more than shuffled ones; and in LongMemEval, focused ~300-token prompts beat full ~113k-token prompts for every model. Model families failed differently: Claude models tended to abstain when uncertain, while GPT models hallucinated more. Its limitation is that it measures degradation without explaining it, and its tasks are simpler than agentic work. The authors themselves expect real applications to degrade more.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">10</span>Lab 1.4 — <code>core/compact.py</code> <span class="lvl l2">Working knowledge</span></h2>
+  <p>Implement all six strategies behind one interface, plus protected-region support, a <code>CompactionEvent</code> trace record, and an A/B rig over a fixed replay set. The deliverable is a table of task-completion rate and token cost per strategy on 10 tasks. <strong>This is your first real harness eval.</strong> It prefigures Chapter 3.6 and Phase 11.</p>
+
+  <h3>The interface and the protected region</h3>
+<pre class="solo"><code><span class="t-k">@dataclass</span>
+<span class="t-k">class</span> Protected:
+    task: str                                   <span class="t-c"># verbatim, never summarized</span>
+    constraints: list[str]
+    ledger: list[str] = field(default_factory=list)   <span class="t-c"># "tried X — failed because Y — don't retry without Z"</span>
+    cap: int = <span class="t-n">40</span>
+
+    <span class="t-k">def</span> add_failure(self, entry: str) -&gt; <span class="t-k">None</span>:
+        self.ledger.append(entry)
+        <span class="t-k">if</span> len(self.ledger) &gt; self.cap:          <span class="t-c"># merge, never silently drop</span>
+            old, self.ledger = self.ledger[:<span class="t-n">10</span>], self.ledger[<span class="t-n">10</span>:]
+            self.ledger.insert(<span class="t-n">0</span>, <span class="t-s">"earlier failures (merged): "</span> + <span class="t-s">" | "</span>.join(e.split(<span class="t-s">" — "</span>)[<span class="t-n">0</span>] <span class="t-k">for</span> e <span class="t-k">in</span> old))
+
+    <span class="t-k">def</span> render(self) -&gt; str:
+        <span class="t-k">return</span> (<span class="t-s">"&lt;protected&gt;\n&lt;task&gt;"</span> + self.task + <span class="t-s">"&lt;/task&gt;\n&lt;constraints&gt;\n- "</span> + <span class="t-s">"\n- "</span>.join(self.constraints)
+                + <span class="t-s">"\n&lt;/constraints&gt;\n&lt;did_not_work&gt;\n- "</span> + <span class="t-s">"\n- "</span>.join(self.ledger) + <span class="t-s">"\n&lt;/did_not_work&gt;\n&lt;/protected&gt;"</span>)
+
+<span class="t-k">@dataclass</span>
+<span class="t-k">class</span> CompactionEvent:                          <span class="t-c"># → trace (Chapter 1.8)</span>
+    strategy: str; turn: int
+    before_tokens: int; after_tokens: int
+    dropped: list[tuple[str, str]]              <span class="t-c"># (sha256 of dropped content, short label e.g. "tool_result read_file src/x.py")</span>
+
+<span class="t-k">class</span> Compactor(Protocol):
+    name: str
+    <span class="t-k">def</span> compact(self, history: list[dict], protected: Protected, budget: int) -&gt; tuple[list[dict], CompactionEvent]: ...</code></pre>
+
+  <h3>Atomic units: never split a tool call from its result</h3>
+<pre class="solo"><code><span class="t-k">def</span> units(history: list[dict]) -&gt; list[list[dict]]:
+    <span class="t-s">"""Group messages into units that are kept or dropped together: assistant(tool_use) + user(tool_result)."""</span>
+    out, i = [], <span class="t-n">0</span>
+    <span class="t-k">while</span> i &lt; len(history):
+        m = history[i]
+        <span class="t-k">if</span> m[<span class="t-s">"role"</span>] == <span class="t-s">"assistant"</span> <span class="t-k">and</span> any(b.get(<span class="t-s">"type"</span>) == <span class="t-s">"tool_use"</span> <span class="t-k">for</span> b <span class="t-k">in</span> blocks(m)) <span class="t-k">and</span> i + <span class="t-n">1</span> &lt; len(history):
+            out.append(history[i:i + <span class="t-n">2</span>]); i += <span class="t-n">2</span>
+        <span class="t-k">else</span>:
+            out.append([m]); i += <span class="t-n">1</span>
+    <span class="t-k">return</span> out</code></pre>
+
+  <h3>Two of the six strategies, as examples</h3>
+<pre class="solo"><code><span class="t-k">class</span> ToolOutputEviction:
+    <span class="t-s">"""Keep every call; replace old results with a placeholder that says how to get them back."""</span>
+    name = <span class="t-s">"tool_output_eviction"</span>
+    <span class="t-k">def</span> __init__(self, keep_recent: int = <span class="t-n">3</span>): self.keep_recent = keep_recent
+
+    <span class="t-k">def</span> compact(self, history, protected, budget):
+        us, dropped = units(history), []
+        <span class="t-k">for</span> u <span class="t-k">in</span> us[:-self.keep_recent]:
+            <span class="t-k">for</span> m <span class="t-k">in</span> u:
+                <span class="t-k">for</span> b <span class="t-k">in</span> blocks(m):
+                    <span class="t-k">if</span> b.get(<span class="t-s">"type"</span>) == <span class="t-s">"tool_result"</span> <span class="t-k">and</span> <span class="t-k">not</span> b.get(<span class="t-s">"evicted"</span>):
+                        text = as_text(b[<span class="t-s">"content"</span>])
+                        dropped.append((sha(text), label_for(b, history)))
+                        b[<span class="t-s">"content"</span>] = <span class="t-s">f"[result cleared to save context: {count_tokens(text):,} tokens. Re-run the call if you need it.]"</span>
+                        b[<span class="t-s">"evicted"</span>] = <span class="t-k">True</span>
+        new = flatten(us)
+        <span class="t-k">return</span> new, CompactionEvent(self.name, turn_of(history), count(history), count(new), dropped)
+
+<span class="t-k">class</span> ExternalizeAndPointer(ToolOutputEviction):
+    <span class="t-s">"""Same, but archive the content by hash so the placeholder is a real pointer, not a request to re-run."""</span>
+    name = <span class="t-s">"externalize_pointer"</span>
+    <span class="t-k">def</span> __init__(self, archive: Path, keep_recent: int = <span class="t-n">3</span>):
+        super().__init__(keep_recent); self.archive = archive
+
+    <span class="t-k">def</span> placeholder(self, text: str) -&gt; str:
+        h = sha(text)
+        (self.archive / <span class="t-s">f"{h}.txt"</span>).write_text(text)             <span class="t-c"># content-addressed: no pointer rot</span>
+        <span class="t-k">return</span> <span class="t-s">f"[{count_tokens(text):,} tokens archived at .hx/archive/{h}.txt; read_file it if needed]"</span></code></pre>
+  <p>Implement the other four yourself: a recency window, LLM summarization with required sections (task, current state, discoveries, next steps, failures <em>with reasons</em>), structured extraction into a schema with an "other" field, and hierarchical summaries with a depth cap. All six take the <code>Protected</code> region and render it first, unchanged.</p>
+
+  <h3>The A/B rig</h3>
+<pre class="solo"><code>PROBES = [
+    (<span class="t-s">"What is the exact task?"</span>,                         grade_task_restatement),
+    (<span class="t-s">"List approaches that failed, and why each failed."</span>, grade_against_ledger_truth),
+    (<span class="t-s">"Which files have you modified so far?"</span>,             grade_against_git_diff),
+]
+
+<span class="t-k">for</span> strategy <span class="t-k">in</span> STRATEGIES:                               <span class="t-c"># six, plus the uncompacted "oracle"</span>
+    <span class="t-k">for</span> task <span class="t-k">in</span> REPLAY_SET:                               <span class="t-c"># 10 tasks, each a recorded ~100-turn trace</span>
+        <span class="t-k">for</span> t <span class="t-k">in</span> task.compaction_points:                  <span class="t-c"># e.g. turns 40 and 70</span>
+            ctx, ev = strategy.compact(task.history[:t], task.protected_at(t), BUDGET)
+            retention = run_probes(ctx, PROBES)           <span class="t-c"># what was lost (cheap, deterministic grading)</span>
+            outcomes = [continue_live(ctx, task, seed=s) <span class="t-k">for</span> s <span class="t-k">in</span> range(<span class="t-n">3</span>)]   <span class="t-c"># did it matter (forked)</span>
+            record(strategy.name, task.id, t, ev, retention, outcomes)</code></pre>
+  <p>Report one row per strategy: completion rate (with a confidence interval over tasks × seeds), mean tokens to completion, post-compaction regression rate, repeat-failure rate, and probe scores. The oracle row, with no compaction and a large enough window, is your reference.</p>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">11</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 1.4 — compaction that doesn't cost the task</span>
+    <p>On your replay set, your best compaction strategy loses <strong>less than 10% task completion</strong> versus the uncompacted oracle, at <strong>less than 50% of the tokens</strong>. Report both numbers honestly, <strong>including the strategies that failed</strong>.</p>
+  </div>
+  <p>Expect combinations to win: for example, tool-output eviction plus externalization for bulk, a protected region for failures, and file re-reading for the working set, much like the production design in Section 06. A strategy that passes the token target by dropping the failure ledger will show it in the repeat-failure rate even if completion looks fine on 10 tasks. That is why the gate asks for the losers too.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">12</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>Why apply isolation before reduction?</summary><div class="a"><p>Isolation is lossless for the parent context: the noisy work happens in another window and only the result returns. Reduction always discards information, so you should only reduce what could not be kept out in the first place.</p></div></details>
+  <details class="q"><summary>Which compaction failures are silent, and why does that matter?</summary><div class="a"><p>Loss failures (a recency window dropping the task, extraction missing a fact, hierarchical drift) leave no trace in the transcript, because the information simply isn't there. Retrieval failures (eviction, externalization) show up as repeated tool calls or archive reads. Silent failures can only be found with probes or by tracking downstream regressions, which is why the lab measures both.</p></div></details>
+  <details class="q"><summary>Rewrite this ledger entry so it prevents a retry: "Tried fixing the flaky test with a sleep; didn't work."</summary><div class="a"><p>"Added <code>sleep(1)</code> before the assertion in <code>test_sync.py</code> — still flaky, because the race is in the background worker's commit, not in the test's timing — don't retry timing changes; fix ordering in <code>worker.flush()</code> or mock the queue."</p></div></details>
+  <details class="q"><summary>Why can't you evaluate a compaction strategy by replaying a recorded trace?</summary><div class="a"><p>After compaction the model sees a different context, so its subsequent actions would differ from the recording. Replay can only test what information remains (via probes). To measure the effect on the task, you must fork from the compacted context and continue live with the real model.</p></div></details>
+  <details class="q"><summary>What design choice protects ACE from context collapse, and how would you apply it to a failure ledger?</summary><div class="a"><p>Itemized entries with IDs, updated by small deltas merged with deterministic non-LLM logic, never a full LLM rewrite. For a ledger: append entries, de-duplicate by rule or embedding, merge the oldest when over the cap, and never ask a model to "rewrite the ledger more concisely."</p></div></details>
+  <details class="q"><summary>Claude Code re-reads up to five recently modified files after compaction instead of summarizing them. Why is that better?</summary><div class="a"><p>The files are the current ground truth, so re-reading them is lossless and fresh, while a summary of earlier reads would be stale and lossy, especially for files the agent has since edited. Rehydrating from durable state means the summary only needs to carry reasoning that exists nowhere else.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">13</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>Context rot</dt><dd>Performance degradation as context grows, non-uniform by position and content.</dd>
+    <dt>Usable window</dt><dd>The portion of the advertised window over which the model performs well enough for your task.</dd>
+    <dt>Isolation / reduction / retrieval</dt><dd>The three levers: keep it out, make it smaller, or store it addressably.</dd>
+    <dt>Compaction</dt><dd>Replacing part of the history with a smaller representation under context pressure.</dd>
+    <dt>Protected region</dt><dd>Context that compaction never summarizes: task, constraints, failure ledger.</dd>
+    <dt>Failure ledger</dt><dd>An append-only list of "tried X — failed because Y — don't retry without Z."</dd>
+    <dt>Rehydration</dt><dd>Restoring state after compaction by re-reading durable artifacts rather than trusting a summary.</dd>
+    <dt>Context collapse</dt><dd>ACE's term for an LLM rewrite that abruptly shrinks a context and loses knowledge.</dd>
+    <dt>Post-compaction regression rate</dt><dd>The fraction of tasks on track before a compaction that fail after it.</dd>
+    <dt>Forked continuation</dt><dd>Evaluating a context intervention by continuing live from the modified context.</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p>All three curriculum papers were read in full text from arXiv; MemGPT's deep dive lives in Chapter 1.3. The curriculum's claim that "middle-position information is recalled worst" comes from Liu et al., whose models date from 2023. The Chroma study (2025) was added as current evidence that degradation with length persists. Production compaction details come from Claude Code's "context window" documentation and Anthropic's context-editing documentation, both read 2026-10-15. Those features change quickly, so re-check the defaults before you rely on them. The point that compaction cannot be evaluated by pure replay is this book's addition to the lab design.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="1-3-context-assembly-and-memory.html"><span>← Previous</span>1.3 Context assembly &amp; memory</a>
+  <a class="next" href="1-5-the-tool-layer.html"><span>Next →</span>1.5 The tool layer (ACI)</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 1.4 · Part I · The Core Runtime.</p></footer>
+</main>
+</div>
+</body>
+</html>
