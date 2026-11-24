@@ -1,0 +1,1187 @@
+<title>Milestone 4 — Context Assembly and Caching</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 4</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The bill is the prefix</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#baseline"><span class="n">03</span><span>Check the baseline first</span></a>
+    <a href="#measure"><span class="n">04</span><span>Measure before you build</span></a>
+    <a href="#order"><span class="n">05</span><span>Order by mutation rate</span></a>
+    <a href="#assemble"><span class="n">06</span><span>assemble() as a pure function</span></a>
+    <a href="#breakpoints"><span class="n">07</span><span>Where the breakpoints go</span></a>
+    <a href="#env"><span class="n">08</span><span>Environment, after the cut</span></a>
+    <a href="#memory"><span class="n">09</span><span>Project memory</span></a>
+    <a href="#lint"><span class="n">10</span><span>The lint that fails the build</span></a>
+    <a href="#retry"><span class="n">11</span><span>Retries with a taxonomy</span></a>
+    <a href="#record"><span class="n">12</span><span>Recording what caching did</span></a>
+    <a href="#experiment"><span class="n">13</span><span>The timestamp experiment</span></a>
+    <a href="#dod"><span class="n">14</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">15</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">16</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">17</span><span>What M5 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M4 · Context Assembly &amp; Caching</span>
+  <h1>Pay for the prefix once</h1>
+  <p class="standfirst">Every turn of every session re-sends everything that came before it, at full price. This milestone makes the context an assembled, deterministic artefact &mdash; and then stops paying for the parts that never change. Every number below the fold was measured against the live API before a line of the tutorial was written.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>3 days</dd></div>
+    <div><dt>Measured first</dt><dd>7 live probes, ~$0.08</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>2 of 6 (unchanged &mdash; on purpose)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 294" role="img" aria-label="Per-turn input tokens of a real 13-turn G2 session, split into the part readable from cache and the part sent fresh, under two breakpoint strategies. A breakpoint on the system prompt and tools only caches 62% of input; a breakpoint that rolls forward to the newest message each turn caches 90%.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="48" y="22" font-size="11.5" font-weight="700" fill="var(--ink)">breakpoint on system + tools only</text>
+<text x="48" y="38" font-size="10" fill="var(--ink-3)">62% of all input read from cache</text>
+<text x="42" y="60.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">1</text>
+<rect x="48.0" y="52" width="141.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="74.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">2</text>
+<rect x="48.0" y="66" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="66" width="11.8" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="88.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">3</text>
+<rect x="48.0" y="80" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="80" width="27.5" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="102.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">4</text>
+<rect x="48.0" y="94" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="94" width="33.8" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="116.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">5</text>
+<rect x="48.0" y="108" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="108" width="43.0" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="130.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">6</text>
+<rect x="48.0" y="122" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="122" width="52.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="144.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">7</text>
+<rect x="48.0" y="136" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="136" width="72.4" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="158.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">8</text>
+<rect x="48.0" y="150" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="150" width="85.2" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="172.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">9</text>
+<rect x="48.0" y="164" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="164" width="93.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="186.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">10</text>
+<rect x="48.0" y="178" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="178" width="98.8" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="200.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">11</text>
+<rect x="48.0" y="192" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="192" width="102.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="214.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">12</text>
+<rect x="48.0" y="206" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="206" width="113.7" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="42" y="228.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">13</text>
+<rect x="48.0" y="220" width="133.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="181.0" y="220" width="117.0" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="418" y="22" font-size="11.5" font-weight="700" fill="var(--ink)">rolling breakpoint on the newest message</text>
+<text x="418" y="38" font-size="10" fill="var(--ink-3)">90% of all input read from cache</text>
+<text x="412" y="60.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">1</text>
+<rect x="418.0" y="52" width="141.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="74.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">2</text>
+<rect x="418.0" y="66" width="141.1" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="559.1" y="66" width="3.7" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="88.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">3</text>
+<rect x="418.0" y="80" width="144.8" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="562.8" y="80" width="15.7" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="102.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">4</text>
+<rect x="418.0" y="94" width="160.5" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="578.5" y="94" width="6.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="116.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">5</text>
+<rect x="418.0" y="108" width="166.8" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="584.8" y="108" width="9.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="130.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">6</text>
+<rect x="418.0" y="122" width="176.0" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="594.0" y="122" width="9.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="144.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">7</text>
+<rect x="418.0" y="136" width="185.1" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="603.1" y="136" width="20.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="158.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">8</text>
+<rect x="418.0" y="150" width="205.4" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="623.4" y="150" width="12.8" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="172.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">9</text>
+<rect x="418.0" y="164" width="218.2" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="636.2" y="164" width="8.1" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="186.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">10</text>
+<rect x="418.0" y="178" width="226.3" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="644.3" y="178" width="5.5" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="200.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">11</text>
+<rect x="418.0" y="192" width="231.8" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="649.8" y="192" width="3.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="214.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">12</text>
+<rect x="418.0" y="206" width="235.1" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="653.1" y="206" width="11.6" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="412" y="228.5" font-size="8.5" text-anchor="end" fill="var(--ink-3)">13</text>
+<rect x="418.0" y="220" width="246.7" height="10" fill="var(--accent)" opacity="0.85"/>
+<rect x="664.7" y="220" width="3.3" height="10" fill="var(--warn)" opacity="0.75"/>
+<text x="36" y="44" font-size="8.5" text-anchor="end" fill="var(--ink-3)">turn</text>
+<rect x="48" y="256" width="11" height="9" fill="var(--accent)" opacity="0.85"/>
+<text x="64" y="264" font-size="9.5" fill="var(--ink-2)">read from cache (Anthropic: ~0.1× price)</text>
+<rect x="340" y="256" width="11" height="9" fill="var(--warn)" opacity="0.75"/>
+<text x="356" y="264" font-size="9.5" fill="var(--ink-2)">sent fresh (full price; Anthropic cache writes 1.25×)</text>
+<text x="48" y="282" font-size="9" text-anchor="start" fill="var(--ink-3)">bar length = input tokens that turn (max 2,782)</text>
+</g>
+</svg>
+<figcaption>A real 13-turn G2 session from <code>evals/fixtures/g2_session.jsonl</code>, replotted under two caching strategies. Caching only the system prompt and tool schemas reads <strong>62%</strong> of all input from cache &mdash; <em>below</em> the plan&rsquo;s own <code>cache_hit &gt; 0.7</code> gate. Moving a breakpoint onto the newest message every turn reads <strong>90%</strong>, because each request is the previous request plus one reply and one tool result. That one design choice is the difference between passing this milestone and not.</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>The bill is the prefix</h2>
+  <p class="sub">Pilot plan §5 · Curriculum 1.2 and 1.3</p>
+  <div class="measure">
+    <p class="lede">Look at the input-token column of any trace you have recorded. The committed G2 fixture sent 1,570 tokens on its first turn and 2,782 on its thirteenth, for 28,796 in total &mdash; and on turn thirteen, the only genuinely new content was the last tool result. Everything else was the system prompt, six tool schemas and twelve turns of history, sent again, priced again, for the thirteenth time.</p>
+
+    <p>M2 knowingly made this worse. Six tool schemas cost about 1,250 tokens of prefix on every turn, against one tool&rsquo;s 300, and the M2 README said so plainly: <em>&ldquo;Prompt caching is M4.&rdquo;</em> M3 added the policy tiers to the system prompt and grew the stable prefix to roughly 1,480 tokens. This is where that IOU comes due.</p>
+
+    <p>Curriculum 1.2 calls prompt-caching economics <strong>the single highest-leverage runtime skill</strong>, and states the constraint that shapes the rest of this milestone: cache validity is prefix-based, so <em>&ldquo;any edit near the front invalidates everything behind it&rdquo;</em> must be treated as a hard architectural constraint rather than a tuning detail.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Assembly · 1.3</div>
+      <h4>Context is assembled, not accumulated</h4>
+      <p>A pure function from <code>(state, env, config)</code> to the message list, with layers ordered by how often they change. Pure is what makes it testable, cacheable, and &mdash; at M10 &mdash; editable by something other than you.</p>
+    </div>
+    <div class="card">
+      <div class="k">Caching · 1.2</div>
+      <h4>Breakpoints, placed deliberately</h4>
+      <p>Where the cache boundary sits decides the ceiling on <code>cache_hit</code>. The figure above is the whole argument: one placement caps at 62%, the other reaches 90%, on the same session.</p>
+    </div>
+    <div class="card">
+      <div class="k">Retries · 1.2</div>
+      <h4>Classify, then decide</h4>
+      <p>Six error classes, of which only three are blind-retryable. This pilot has already hit four of them, and lost whole dashboard runs to two &mdash; so the taxonomy in §11 is grounded in incidents, not hypotheticals.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">Curriculum 1.2 (the model interface) and 1.3 (context assembly)</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">1.2 · Economics</div>
+      <h4>Prefix-based validity</h4>
+      <p>Order context by mutation frequency &mdash; system prompt &rarr; tool schemas &rarr; project memory &rarr; conversation. Never inject a timestamp or random ID into the stable prefix. <em>&ldquo;A single mid-prefix tool-description tweak can multiply your cost.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">1.2 · TTL</div>
+      <h4>Idle time has a price</h4>
+      <p>Cache TTL determines how long you can idle before a wakeup costs full price. That shapes the pacing of long loops at M8 &mdash; and it already bit this pilot, which lost runs to a sleeping laptop.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.2 · Retries</div>
+      <h4>Six classes, three retryable</h4>
+      <p>(a) transient transport, (b) rate limit, (c) overloaded are blind-retryable. (d) context-length must trigger compaction; (f) malformed tool call must trigger a repair prompt &mdash; <em>&ldquo;retrying it verbatim is a classic wasted-spend bug.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">1.3 · Purity</div>
+      <h4>A pure assembler</h4>
+      <p>From (session state, environment, config) to a message list. Layered system prompt sections with distinct ownership, each with a different mutation rate &mdash; which maps directly onto cache breakpoints and onto what an evolver may edit.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.3 · Two traps</div>
+      <h4>Environment injection</h4>
+      <p>Injecting a timestamp into the cached prefix destroys caching. Injecting a full directory listing of a large repo is <em>&ldquo;a self-inflicted context-rot wound.&rdquo;</em> Both look harmless in a code review.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.3 · JIT</div>
+      <h4>Small core, fetch the rest</h4>
+      <p>Up-front context is reliable but expensive and rots. The consensus: <strong>JIT by default with a small, high-signal up-front core</strong> &mdash; identity, tool inventory, conventions, and pointers to where things are.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources</h4>
+    <ul>
+      <li><a href="https://docs.claude.com/en/docs/build-with-claude/prompt-caching">Anthropic &mdash; prompt caching</a>. Read for three things: the cache order (tools &rarr; system &rarr; messages), the breakpoint limit, and the price multipliers for writes and reads. §04 measures all three.</li>
+      <li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Anthropic &mdash; Effective Context Engineering for AI Agents</a> &mdash; the JIT-versus-up-front argument in full.</li>
+      <li><a href="https://openrouter.ai/docs">OpenRouter documentation</a> on prompt caching and provider routing. You are calling through a gateway; §04 shows why its routing is part of your cache behaviour.</li>
+      <li><a href="https://arxiv.org/abs/2310.08560">MemGPT</a> &mdash; the virtual-memory framing for context. Background for M5 more than for today.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">03</span>Check the baseline before you read a delta</h2>
+  <p class="sub">Two things are true of the M3 numbers that are easy to miss</p>
+  <div class="measure">
+    <div class="note danger">
+      <span class="h">The M3 baseline is Gemma, not Sonnet</span>
+      <p><code>.env</code> was switched to <code>google/gemma-4-31b-it</code> for the cross-model run at M2 and never switched back, so <code>evals/snapshots/M3.json</code> records <code>model: google/gemma-4-31b-it</code>. The M3 write-up compared those numbers against Sonnet&rsquo;s M2 run and reported tokens <em>falling</em> 17% and 37%, with an explanation fitted to the fall. Same model, against <code>M2-gemma.json</code>, M3 actually costs <strong>more</strong>: G1 +69% tokens and +2.8 turns, G2 +46% and +3.0 turns &mdash; the price of a gate that denied 13% of G1&rsquo;s calls. The README now carries a correction.</p>
+      <p>Every snapshot records <code>model</code> precisely so that this can be checked. Check it first, every time, before reading a delta column.</p>
+    </div>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Probe</th><th class="mono">M2-gemma</th><th class="mono">M3 (Gemma)</th><th class="wrap">What M4 should do to it</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">g1_single.tokens</td><td class="mono">10,205</td><td class="mono">17,210</td><td class="wrap"><strong>Almost nothing.</strong> See the next note &mdash; this is the surprise of the milestone.</td></tr>
+        <tr><td class="mono">g2_cross_file.tokens</td><td class="mono">21,141</td><td class="mono">30,833</td><td class="wrap">Same. Caching does not change how many tokens are sent.</td></tr>
+        <tr><td class="mono">g1_single.turns</td><td class="mono">6.0</td><td class="mono">8.8</td><td class="wrap">Unchanged. M4 touches cost, not behaviour; a moving turn count means you changed the prompt text.</td></tr>
+        <tr><td class="mono">cache_hit</td><td class="mono">&mdash;</td><td class="mono">&mdash;</td><td class="wrap">New. <strong>Not measurable today</strong>: the adapter discards every cache field the provider returns.</td></tr>
+        <tr><td class="mono">cost/solved</td><td class="mono">&mdash;</td><td class="mono">&mdash;</td><td class="wrap">New, and it is the number that should fall. OpenRouter will report it per call if you ask.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">tokens/solved cannot see caching</span>
+      <p>The pilot plan says to inject a timestamp and <em>&ldquo;watch <code>tokens/solved</code> spike across every Gym task at once.&rdquo;</em> With the metric as this harness defines it, it will not move at all. A provider&rsquo;s <code>prompt_tokens</code> counts <em>every</em> input token, cached or not: measured below, the same request reports 2,093 prompt tokens whether 0 or 1,764 of them came from cache, while its price changes fourfold.</p>
+      <p>So M4 needs new probes rather than new readings of an old one: <code>cache_hit</code> (cached over total input), <code>cost/solved</code> (as billed), and <code>uncached_tokens/solved</code>. Expect <code>tokens/solved</code> to stay flat through this whole milestone, and treat it moving as a sign you changed prompt text by accident.</p>
+    </div>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">04</span>Measure before you build</h2>
+  <p class="sub">Seven probes against the live API, and what each one rules in or out</p>
+  <div class="measure">
+    <p>Caching is a property of the provider you reach, not of your code, so its behaviour has to be measured rather than assumed. Each probe below sent the harness&rsquo;s real system prompt and six real tool schemas through OpenRouter with <code>max_tokens=8</code> and <code>usage: {include: true}</code>, which returns the billed cost per call. Costs are as OpenRouter reported them.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Setup</th><th class="mono">cached tokens, call 1 &rarr; 2 &rarr; 3</th><th class="mono">cost per call</th></tr></thead>
+      <tbody>
+        <tr><td>Sonnet 4.5, no breakpoint</td><td class="mono">0 &rarr; 0 &rarr; 0</td><td class="mono">$0.006339 each</td></tr>
+        <tr><td>Sonnet 4.5, breakpoint on system</td><td class="mono">0 &rarr; 1,764 &rarr; 1,764</td><td class="mono">$0.007662 &rarr; $0.001576 &rarr; $0.001576</td></tr>
+        <tr><td>Sonnet 4.5, timestamp in system, breakpoint</td><td class="mono">0 &rarr; 0</td><td class="mono">$0.007731 each</td></tr>
+        <tr><td>Sonnet 4.5, rolling breakpoint, growing conversation</td><td class="mono">1,764 &rarr; 3,283 &rarr; 4,489</td><td class="mono">each turn read the whole previous request (3,286; 4,492)</td></tr>
+        <tr><td>Sonnet 4.5, rolling breakpoint on a <em>tool-result</em> message</td><td class="mono">1,764 &rarr; 3,930</td><td class="mono">previous request was 3,936</td></tr>
+        <tr><td>Gemma 4 31B, identical calls, default routing</td><td class="mono">0 &rarr; 0 &rarr; 1,472</td><td class="mono">1 hit in 3</td></tr>
+        <tr><td>Gemma 4 31B, growing conversation, default routing</td><td class="mono">0 &rarr; 0 &rarr; 6,048</td><td class="mono">served by DeepInfra &rarr; Friendli &rarr; Friendli</td></tr>
+        <tr><td>Gemma 4 31B, same, pinned to one provider</td><td class="mono">0 &rarr; 3,776 &rarr; 6,048</td><td class="mono">Friendli throughout</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Finding 1</div>
+      <h4>No breakpoint, no cache &mdash; ever</h4>
+      <p>Anthropic models through OpenRouter never cached without an explicit <code>cache_control</code> marker. On Sonnet, <code>cache_hit</code> would read 0.00 for the life of the harness, and nothing would tell you why.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 2</div>
+      <h4>4.0&times; per cached request</h4>
+      <p>$0.006339 uncached against $0.001576 cached. The first call costs <strong>21% more</strong> than not caching, because a cache write is priced above a normal input token. Caching is an investment that pays back from the second turn.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 3</div>
+      <h4>A bad breakpoint is worse than none</h4>
+      <p>A timestamp ahead of the breakpoint made every call pay the write premium and never read it back: $0.007731, which is <strong>22% more than not caching at all</strong> and 4.9&times; the healthy cached price. Write that multiple down; Lab 1.2 says you will cite it for the rest of the course.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 4</div>
+      <h4>Gemma&rsquo;s cache belongs to its host</h4>
+      <p>Gemma caches implicitly, with no markers, but only on the provider that served the previous request. Default routing changed provider mid-conversation and missed; pinning one provider hit from turn two. Pinning buys hits and costs failover &mdash; a trade, not a fix.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">What these findings do to the plan&rsquo;s gate</span>
+      <p><code>cache_hit &gt; 0.7</code> on G2 is reachable &mdash; the rolling breakpoint&rsquo;s ceiling on the real fixture is 90% &mdash; but only with the right placement, and only if you know which model and route produced the number. Record <code>served_by</code> on every <code>model_response</code>. A Gemma run that misses its cache gate because OpenRouter rebalanced mid-session has told you about OpenRouter, not about your assembler, and the trace must be able to say which.</p>
+    </div>
+  </div>
+</section>
+
+<section id="order">
+  <h2><span class="hn">05</span>Order by mutation rate</h2>
+  <p class="sub">Curriculum 1.2 &mdash; the slowest-changing content goes first</p>
+  <div class="measure">
+    <p>A cache hit requires the cached content to be a byte-for-byte prefix of the new request. So the request must be laid out from what changes least to what changes most, and each layer&rsquo;s position decides how widely it can be shared:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">#</th><th>Layer</th><th>Changes when</th><th class="wrap">Shared across</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1</td><td>Tool schemas</td><td>a tool description is edited</td><td class="wrap">every session of every project</td></tr>
+        <tr><td class="mono">2</td><td>Core system prompt: identity, tool policy, gate tiers</td><td>you edit the prompt</td><td class="wrap">every session of every project</td></tr>
+        <tr><td class="mono" colspan="4" style="color:var(--accent)">◆ breakpoint 1 &mdash; the cross-session cache</td></tr>
+        <tr><td class="mono">3</td><td>Project memory (<code>HX.md</code>)</td><td>the project&rsquo;s notes change</td><td class="wrap">every session in this project</td></tr>
+        <tr><td class="mono" colspan="4" style="color:var(--accent)">◆ breakpoint 2 &mdash; the per-project cache (omitted when memory is empty)</td></tr>
+        <tr><td class="mono">4</td><td>Environment + task (the opening user message)</td><td>every session</td><td class="wrap">this session only</td></tr>
+        <tr><td class="mono">5</td><td>History: replies and tool results</td><td>every turn</td><td class="wrap">this session, from the next turn on</td></tr>
+        <tr><td class="mono" colspan="4" style="color:var(--accent)">◆ breakpoint 3 &mdash; rolling, moved onto the newest message every turn</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">The wire order is the one that counts</span>
+      <p>Anthropic caches in the order tools &rarr; system &rarr; messages, regardless of how your code thinks about them. That is why tool schemas sit at layer 1: a tool-description edit invalidates <em>everything</em>, including the system prompt that follows it. M2&rsquo;s linter enforces long tool descriptions; M4 adds the reason to stop editing them casually. Every change to <code>core/tools/specs.py</code> is now a global cost event, and should say so in its commit.</p>
+    </div>
+  </div>
+</section>
+
+<section id="assemble">
+  <h2><span class="hn">06</span><code>assemble()</code> as a pure function</h2>
+  <p class="sub">Lab 1.3 &mdash; no clock, no cwd, no randomness inside</p>
+  <div class="measure">
+    <p>Today <code>assemble(state)</code> returns <code>(SYSTEM, history)</code>, and the M0 docstring promised exactly this milestone: <em>&ldquo;M4 turns this into a pure function with ordered layers and a cache breakpoint.&rdquo;</em> Pure means every volatile input is an argument &mdash; captured once by the caller, recorded in <code>session_start</code>, and therefore replayable.</p>
+  </div>
+
+  <div class="file"><span class="path">core/context.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""Context is assembled, not accumulated.
+
+assemble() is a pure function of (state, env, config). It reads no clock, no
+working directory, no environment variable and no random source. Everything
+volatile arrives as an argument, is captured once per session by the caller,
+and is recorded in session_start -- so replay rebuilds the identical context
+and the lint in context_lint.py can prove the stable layers stay stable.
+"""
+from __future__ import annotations
+
+import datetime
+import sys
+from dataclasses import dataclass
+
+from .protocol import UserStep
+
+
+@dataclass(frozen=True)
+class Env:
+    date: str        # "2026-11-24" -- a DATE, never a timestamp
+    platform: str    # "darwin"
+    sandbox: str     # "host" | "docker"
+
+    @classmethod
+    def capture(cls, sandbox: str) -&gt; "Env":
+        """The one place that reads the clock. Called once per session by the
+        caller, never by assemble()."""
+        return cls(date=datetime.date.today().isoformat(),
+                   platform=sys.platform, sandbox=sandbox)
+
+
+@dataclass(frozen=True)
+class Layer:
+    name: str
+    text: str
+    breakpoint: bool     # cache everything up to and including this layer
+
+
+@dataclass(frozen=True)
+class Assembled:
+    layers: tuple[Layer, ...]   # the system prompt, in cache order
+    history: tuple              # neutral steps; env folded into step 0
+    rolling: bool = True        # breakpoint on the newest message as well
+
+    @property
+    def system(self) -&gt; str:
+        return "\n\n".join(l.text for l in self.layers if l.text)
+
+
+def render_env(env: Env) -&gt; str:
+    # A date, a platform, a backend. Deliberately NOT the working directory:
+    # every Gym seed runs in a fresh temp dir, so an absolute path here would
+    # make every session's opening message unique -- see section 08.
+    return ("&lt;environment&gt;\n"
+            f"date: {env.date}\nplatform: {env.platform}\n"
+            f"sandbox: {env.sandbox}\n"
+            "working directory: the task workspace\n"
+            "&lt;/environment&gt;")
+
+
+def assemble(state: dict, env: Env, cfg) -&gt; Assembled:
+    layers = (
+        Layer("core", cfg.core_prompt, breakpoint=False),
+        Layer("gate", cfg.gate_tiers, breakpoint=True),          # breakpoint 1
+        Layer("memory", cfg.memory, breakpoint=bool(cfg.memory)),  # breakpoint 2
+    )
+    first, rest = state["history"][0], state["history"][1:]
+    opening = UserStep(f"{render_env(env)}\n\n{first.text}")
+    return Assembled(layers=layers, history=(opening, *rest))</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Replay survives this refactor &mdash; if you keep the prompt bytes</span>
+      <p>M1&rsquo;s replay hashes the <em>neutral</em> prefix: system text plus tool specs. If the layers above concatenate to exactly the old <code>SYSTEM</code> string, <code>prefix_sha</code> is unchanged and both fixtures keep replaying &mdash; the environment block lands in the opening user message, which replay does not hash. If you reword the prompt while splitting it into layers, the gate goes red at turn 1, and that is the correct outcome: re-record in its own commit, as at M2 and M3.</p>
+      <p>Record <code>env</code> in <code>session_start</code> either way. A replay that rebuilds the opening message with <em>today&rsquo;s</em> date has quietly stopped being a replay.</p>
+    </div>
+  </div>
+</section>
+
+<section id="breakpoints">
+  <h2><span class="hn">07</span>Where the breakpoints go</h2>
+  <p class="sub">The design choice that decides whether the gate is reachable at all</p>
+  <div class="measure">
+    <p>The obvious implementation puts one breakpoint after the system prompt, and it works &mdash; it is the 1,764-token hit in §04. On the real G2 session it caps <code>cache_hit</code> at 62%, which fails the plan&rsquo;s gate however carefully everything else is done.</p>
+    <p>The reason is in the shape of an agent loop: request <em>t</em> is request <em>t&minus;1</em> plus one assistant reply plus one tool result. If the newest message carries a breakpoint, the next request finds the entire previous request already cached. Measured through OpenRouter on Sonnet, that held on user messages (3,283 of 3,286) and on tool-result messages (3,930 of 3,936), which is the case that matters because the newest message in this loop is almost always a tool result.</p>
+  </div>
+
+  <div class="file"><span class="path">core/providers.py</span><span class="tag">OpenAI dialect, Anthropic models via OpenRouter</span></div>
+<pre><code data-lang="py">def _part(text: str, breakpoint: bool) -&gt; dict:
+    p = {"type": "text", "text": text}
+    if breakpoint:
+        p["cache_control"] = {"type": "ephemeral"}
+    return p
+
+
+def _messages(self, a: Assembled) -&gt; list[dict]:
+    if self.explicit_cache:
+        system = [_part(l.text, l.breakpoint) for l in a.layers if l.text]
+    else:
+        system = a.system            # implicit-cache models: plain string
+    out = [{"role": "system", "content": system}, *_history(a.history)]
+
+    if self.explicit_cache and a.rolling:
+        # Move the rolling breakpoint onto the newest message, whatever its
+        # role. Verified through OpenRouter on tool-role messages: the next
+        # request read 3,930 of the previous request's 3,936 tokens.
+        last = out[-1]
+        if isinstance(last.get("content"), str) and last["content"]:
+            last["content"] = [_part(last["content"], breakpoint=True)]
+    return out</code></pre>
+
+  <div class="measure">
+    <p>Set <code>explicit_cache</code> from the model id &mdash; <code>anthropic/*</code> through OpenRouter, and always for the native Anthropic client. Leave it off for Gemma, which caches implicitly and has no use for the markers.</p>
+
+    <div class="note">
+      <span class="h">Three facts that bound the number you will see</span>
+      <p><strong>Turn 1 always misses.</strong> Something has to write the cache first. On a 13-turn session that alone costs several points of <code>cache_hit</code>.</p>
+      <p><strong>Every turn writes its new tail.</strong> The fresh reply and tool result are sent at the write price. That is the orange sliver on each bar in the figure, and it is why 90% is a ceiling rather than a target.</p>
+      <p><strong>Breakpoints are limited</strong> (four per request on Anthropic). This design uses three. Adding a fourth &lsquo;just in case&rsquo; buys nothing and spends the slot M7&rsquo;s subagents may want.</p>
+    </div>
+  </div>
+</section>
+
+<section id="env">
+  <h2><span class="hn">08</span>Environment injection, after the cut</h2>
+  <p class="sub">Curriculum 1.3 &mdash; two traps, and a third that is specific to this harness</p>
+  <div class="measure">
+    <p>The environment block goes in the opening user message, after every shared breakpoint, captured once at session start. What goes in it is a smaller decision than it looks, because each field&rsquo;s volatility decides whether it may appear at all:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Field</th><th class="mono">Inject?</th><th class="wrap">Why</th></tr></thead>
+      <tbody>
+        <tr><td>Date</td><td class="mono"><span class="pill p">yes</span></td><td class="wrap">As <code>YYYY-MM-DD</code>, once per session. A timestamp to the second is the plan&rsquo;s own cautionary example; a date changes once a day and never mid-session.</td></tr>
+        <tr><td>Platform, sandbox backend</td><td class="mono"><span class="pill p">yes</span></td><td class="wrap">Stable for the session and genuinely useful: the agent plans differently when the network is unavailable.</td></tr>
+        <tr><td>Absolute working directory</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Every Gym seed runs in a fresh <code>/var/folders/…/ws</code>. Injecting it makes every session&rsquo;s opening unique, leaks a host path into the trace, and adds nothing the model can use &mdash; its tools already resolve relative paths.</td></tr>
+        <tr><td>Directory listing</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Curriculum 1.3&rsquo;s second trap. <code>list_dir</code> exists; let the model ask. JIT by default.</td></tr>
+        <tr><td><code>git status</code></td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Changes on every edit. If it ever belongs in context, it belongs in a tool result, never in the assembled prefix.</td></tr>
+        <tr><td>Session id, run id, seed</td><td class="mono"><span class="pill f">never</span></td><td class="wrap">Pure noise to the model and a guaranteed cache miss. These belong in the trace header, which is where they already are.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="memory">
+  <h2><span class="hn">09</span>Project memory</h2>
+  <p class="sub">Lab 1.3 &mdash; the CLAUDE.md pattern, built small and left mostly empty</p>
+  <div class="measure">
+    <p>The plan&rsquo;s layer order includes project memory between the tool schemas and the history. The Gym tasks carry none, so in the Gym this layer is empty and breakpoint 2 disappears &mdash; but the loader is part of the lab, and building it now means M8&rsquo;s long-running sessions have somewhere to keep procedural knowledge.</p>
+    <p>Resolution follows curriculum 1.3: user-global &rarr; project root &rarr; directory-local, with the more specific file overriding the less specific, <code>@path</code> imports resolved transitively with cycle detection and a depth cap, and a size cap per level so memory cannot quietly become context rot.</p>
+  </div>
+
+  <div class="file"><span class="path">core/memory.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">MAX_DEPTH = 5
+MAX_CHARS_PER_FILE = 4000      # memory is pointers and conventions, not content
+
+
+def load(paths: list[Path]) -&gt; str:
+    """Concatenate HX.md files from least to most specific.
+
+    Imports (`@relative/path.md` on its own line) are inlined transitively.
+    A cycle or an over-deep chain is an ERROR, not a silent truncation: a
+    memory file that silently lost half its imports is a prompt nobody
+    reviewed.
+    """
+    seen: set[Path] = set()
+
+    def expand(p: Path, depth: int, chain: tuple[Path, ...]) -&gt; str:
+        p = p.resolve()
+        if p in chain:
+            raise MemoryCycle(" -&gt; ".join(str(x) for x in (*chain, p)))
+        if depth &gt; MAX_DEPTH:
+            raise MemoryTooDeep(f"{p} is {depth} imports deep (max {MAX_DEPTH})")
+        if p in seen:
+            return ""            # a diamond import is fine; include it once
+        seen.add(p)
+        text = p.read_text(encoding="utf-8")
+        if len(text) &gt; MAX_CHARS_PER_FILE:
+            raise MemoryTooLarge(f"{p}: {len(text)} chars (cap {MAX_CHARS_PER_FILE})")
+        out = []
+        for line in text.splitlines():
+            if line.startswith("@") and line[1:].strip().endswith(".md"):
+                out.append(expand(p.parent / line[1:].strip(), depth + 1, (*chain, p)))
+            else:
+                out.append(line)
+        return "\n".join(out)
+
+    return "\n\n".join(expand(p, 0, ()) for p in paths if p.exists())</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Load it once, before the session</span>
+      <p>Memory is read by the caller and passed in through <code>cfg</code>, never read inside <code>assemble()</code>. A file read inside the assembler makes it impure, and an agent that edits <code>HX.md</code> mid-session would then change the prefix under its own feet and invalidate the cache on the next turn. If memory should update mid-session, that is a deliberate event with its own trace record, not a side effect of a file write.</p>
+    </div>
+  </div>
+</section>
+
+<section id="lint">
+  <h2><span class="hn">10</span>The lint that fails the build</h2>
+  <p class="sub">Lab 1.2 and Lab 1.3 &mdash; prove stability rather than intend it</p>
+  <div class="measure">
+    <p>Lab 1.2 asks for a lint that fails the build if a volatile value is written into the stable prefix. The strongest form of that check is not a regex &mdash; it is to assemble twice with deliberately different environments and assert that nothing in the stable layers moved. The regex is a second net for values that would not differ between two test runs, like a hard-coded build stamp.</p>
+  </div>
+
+  <div class="file"><span class="path">core/context_lint.py</span><span class="tag">new · runs before the replay gate</span></div>
+<pre><code data-lang="py">VOLATILE = [
+    (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"), "timestamp"),
+    (re.compile(r"\b1[6-9]\d{8}\b"), "epoch seconds"),
+    (re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"), "uuid"),
+    (re.compile(r"/(?:private/)?(?:var/folders|tmp)/\S+"), "temp path"),
+    (re.compile(r"\b[0-9a-f]{16,}\b"), "hex id"),
+]
+ENV_A = Env(date="2026-01-01", platform="linux", sandbox="host")
+ENV_B = Env(date="2031-12-31", platform="darwin", sandbox="docker")
+
+
+def lint_prefix(cfg) -&gt; list[str]:
+    """Every problem found, or [] -- the dashboard refuses to run on any."""
+    a = assemble(_state("task A"), ENV_A, cfg)
+    b = assemble(_state("a completely different task"), ENV_B, cfg)
+    problems = []
+    for la, lb in zip(a.layers, b.layers):
+        if la.text != lb.text:
+            problems.append(f"layer {la.name!r} changed with env or task -- "
+                            "it cannot sit in front of a breakpoint")
+        for rx, what in VOLATILE:
+            if m := rx.search(la.text):
+                problems.append(f"layer {la.name!r} contains a {what}: "
+                                f"{m.group(0)!r}")
+    return problems</code></pre>
+
+  <div class="measure">
+    <p>Then the determinism test the plan names. Its interesting property is the one you have to be careful about: <strong>the rendered request with breakpoint markers is not append-only</strong>, because the rolling marker moves from one message to the next every turn. Strip the markers before comparing &mdash; §04 measured that moving them does not cost a hit &mdash; and assert the stronger property the cache actually depends on: every request&rsquo;s content is a byte prefix of the next one.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/test_assemble_determinism.py</span><span class="tag">new · keyless</span></div>
+<pre><code data-lang="py">def test_each_request_is_a_byte_prefix_of_the_next():
+    """Ten turns. The cache hits only while history is append-only, so that
+    is the property under test -- not merely 'the first N bytes match'.
+
+    M5's compaction will deliberately break this, and when it does every
+    token after the protected region is a guaranteed cache miss. That is the
+    cost M5's trigger has to weigh.
+    """
+    renders = [content_bytes(assemble(state_after(t), ENV, CFG))
+               for t in range(1, 11)]
+    for t in range(9):
+        assert renders[t + 1].startswith(renders[t]), first_divergence(
+            renders[t], renders[t + 1])
+
+
+def test_golden_turn_one():
+    """The assembled turn-1 request is snapshotted. Any diff must be
+    intentional: re-run with --update-golden and review the file in the
+    commit, because this diff IS a cache-invalidation event."""
+    got = render_json(assemble(state_after(1), ENV, CFG))
+    assert got == (GOLDEN / "turn1.json").read_text(), "golden drift"</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Lab 1.3&rsquo;s deliverable falls out for free</span>
+      <p>&ldquo;A byte-level diff report showing exactly what changes between turn 1 and turn 10&rdquo; is <code>first_divergence(renders[0], renders[9])</code> printed instead of asserted. If the assembler is right, the report says the same thing every time: nothing before the end of turn 1&rsquo;s request changed, and everything after it was appended.</p>
+    </div>
+  </div>
+</section>
+
+<section id="retry">
+  <h2><span class="hn">11</span>Retries with a taxonomy</h2>
+  <p class="sub">Curriculum 1.2 &mdash; grounded in what this pilot has already hit</p>
+  <div class="measure">
+    <p><code>model.py</code>&rsquo;s docstring has said <em>&ldquo;no retries&rdquo;</em> since M0, and the pilot has paid for it. Four dashboard runs during M1 were lost to timeouts that took the completed seeds down with them; M2 hit two billing errors that the curriculum&rsquo;s list does not mention, and one of them produced a gate that reported <code>PASS</code> on a run where nothing succeeded. The taxonomy below is the curriculum&rsquo;s six classes plus those two.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Class</th><th>Seen in this pilot as</th><th class="mono">Retry?</th><th class="wrap">Instead</th></tr></thead>
+      <tbody>
+        <tr><td>(a) transient transport</td><td><code>APITimeoutError</code>, <code>APIConnectionError</code> &mdash; M1, four runs lost</td><td class="mono"><span class="pill p">yes</span></td><td class="wrap">Jittered exponential backoff under a wall-clock budget.</td></tr>
+        <tr><td>(b) rate limit</td><td>not yet</td><td class="mono"><span class="pill p">yes</span></td><td class="wrap">Honour <code>Retry-After</code> exactly; do not add your own guess on top.</td></tr>
+        <tr><td>(c) overloaded</td><td>not yet</td><td class="mono"><span class="pill p">yes</span></td><td class="wrap">Backoff; for a gateway, consider allowing another provider &mdash; at the cost of the cache (§04).</td></tr>
+        <tr><td>(d) context length</td><td>not yet &mdash; G4 exists to hit it</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Raise <code>ContextExceeded</code>. M5&rsquo;s compaction is the handler.</td></tr>
+        <tr><td>(e) content filter</td><td>not yet</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Surface it. Retrying verbatim gets the same answer at the same price.</td></tr>
+        <tr><td>(f) malformed tool call</td><td>handled since M0: <code>args is None</code></td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Already a repair prompt in <code>loop.py</code>. Leave it there.</td></tr>
+        <tr><td>billing (402)</td><td>&ldquo;can only afford 2272&rdquo; &mdash; M2</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Fail the run loudly. Never silently shrink <code>max_tokens</code> to fit: that changes the configuration the snapshot claims to have measured.</td></tr>
+        <tr><td>key limit (403)</td><td>&ldquo;Key limit exceeded&rdquo; &mdash; M2</td><td class="mono"><span class="pill f">no</span></td><td class="wrap">Fail the run. This is the error behind M2&rsquo;s <code>0/0</code> PASS; the gate now reports <code>INVALID RUN</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="file"><span class="path">core/model.py</span><span class="tag">the retry wrapper</span></div>
+<pre><code data-lang="py">RETRYABLE = {TRANSIENT, RATE_LIMIT, OVERLOADED}
+
+
+def classify(exc: Exception) -&gt; str:
+    status = getattr(exc, "status_code", None)
+    msg = str(exc).lower()
+    if isinstance(exc, (APITimeoutError, APIConnectionError)):
+        return TRANSIENT
+    if status == 429:
+        return RATE_LIMIT
+    if status in (502, 503, 504, 529):
+        return OVERLOADED
+    if status == 402:
+        return BILLING
+    if status in (401, 403):
+        return AUTH                  # 'Key limit exceeded' arrives as 403
+    if status == 400 and "context" in msg and ("length" in msg or "window" in msg):
+        return CONTEXT_LENGTH
+    if "content" in msg and "filter" in msg:
+        return CONTENT_FILTER
+    return BAD_REQUEST
+
+
+class Retrying:
+    """Wraps a ModelClient. Owns the ONLY retry policy in the process.
+
+    Build the inner SDK client with max_retries=0. The OpenAI SDK retries
+    twice by default, so without that a 120s timeout silently becomes six
+    minutes of retries the trace never saw -- two policies stacked, neither
+    of them visible.
+    """
+
+    def __init__(self, inner, trace, budget_s=180, max_attempts=5):
+        self.inner, self.trace = inner, trace
+        self.name = inner.name
+        self.budget_s, self.max_attempts = budget_s, max_attempts
+
+    async def complete(self, system, history, tools):
+        start = time.monotonic()
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                return await self.inner.complete(system, history, tools)
+            except Exception as exc:
+                kind = classify(exc)
+                spent = time.monotonic() - start
+                self.trace.emit("model_retry", attempt=attempt, kind=kind,
+                                error=str(exc)[:300], spent_s=round(spent, 1))
+                if (kind not in RETRYABLE or attempt == self.max_attempts
+                        or spent &gt; self.budget_s):
+                    raise ModelError(kind, exc) from exc
+                await asyncio.sleep(_delay(exc, attempt))</code></pre>
+
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">A retry after a long gap is a guaranteed cache miss</span>
+      <p>The default cache lives for five minutes. During M1 this pilot lost a dashboard run to a laptop that slept for six hours mid-request; the retry that followed would have found nothing cached and paid the write premium on the whole conversation. Retries are correct, but they are not free, and a backoff long enough to outlast the TTL turns a cheap turn into an expensive one. Log <code>spent_s</code> on every <code>model_retry</code> so a cache-miss spike can be traced to the retry that caused it.</p>
+    </div>
+  </div>
+</section>
+
+<section id="record">
+  <h2><span class="hn">12</span>Recording what caching did</h2>
+  <p class="sub">Additive fields, three new probes, and M1&rsquo;s promised second hash</p>
+  <div class="measure">
+    <p>Today the adapter keeps <code>prompt_tokens</code> and <code>completion_tokens</code> and throws the rest of the usage object away. Three fields come back in, plus the route:</p>
+  </div>
+
+  <div class="file"><span class="path">core/protocol.py</span><span class="tag">Usage, extended</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0          # ALL prompt tokens, cached or not
+    output_tokens: int = 0
+    cached_tokens: int = 0         # read from cache -- a SUBSET of input_tokens
+    cache_write_tokens: int = 0    # written this call (Anthropic reports it)
+    cost_usd: float | None = None  # as billed, when the provider says</code></pre>
+
+  <div class="measure">
+    <div class="note danger">
+      <span class="h">The two dialects disagree about what <code>input_tokens</code> means</span>
+      <p>Through OpenRouter, <code>prompt_tokens</code> is the total and <code>cached_tokens</code> is a subset of it &mdash; measured above. Anthropic&rsquo;s native Messages API reports it the other way round: its <code>input_tokens</code> counts only the tokens <em>after</em> the last cache hit, with <code>cache_read_input_tokens</code> and <code>cache_creation_input_tokens</code> reported beside it. The native adapter must therefore sum the three into <code>input_tokens</code>, or <code>cache_hit</code> computed over a native run will be meaningless and <code>tokens/solved</code> will appear to collapse.</p>
+      <p>This is exactly the kind of difference the protocol layer exists to absorb &mdash; and it lands on <code>AnthropicMessagesClient</code>, which has still never run against the live API since M0. Its cache normalisation is therefore unverified live. Run it once before trusting a native snapshot.</p>
+    </div>
+
+    <p>On the OpenAI dialect, ask for the billed cost and read the cache field and the route:</p>
+  </div>
+
+<pre class="solo"><code data-lang="py">        resp = await self.client.chat.completions.create(
+            ..., extra_body={"usage": {"include": True}, **self.routing})
+        u = resp.usage
+        details = getattr(u, "prompt_tokens_details", None)
+        usage = Usage(input_tokens=u.prompt_tokens,
+                      output_tokens=u.completion_tokens,
+                      cached_tokens=getattr(details, "cached_tokens", 0) or 0,
+                      cost_usd=(u.model_extra or {}).get("cost"))
+        served_by = (resp.model_extra or {}).get("provider")   # -&gt; the trace</code></pre>
+
+  <div class="measure">
+    <p><code>model_response</code> gains <code>cached_tokens</code>, <code>cache_write_tokens</code>, <code>cost_usd</code>, <code>served_by</code> and &mdash; finally &mdash; <code>wire_prefix_sha</code>, the hash of the <em>rendered</em> request up to breakpoint 1. M1 deliberately hashed the neutral form so traces would replay across providers, and promised that M4 would add the wire hash beside it once cache breakpoints existed, because caching keys on literal bytes. All of these fields are additive, so by M2&rsquo;s rule there is no schema bump.</p>
+    <p>The metrics extractor then derives the probes, keeping M1&rsquo;s rule that a metric with no data is absent, never zero:</p>
+  </div>
+
+  <div class="file"><span class="path">evals/metrics.py</span><span class="tag">session_metrics additions</span></div>
+<pre><code data-lang="py">    inp = sum(e.get("input_tokens", 0) for e in resp)
+    cached = sum(e.get("cached_tokens", 0) for e in resp)
+    costs = [e.get("cost_usd") for e in resp]
+    has_cache_data = any("cached_tokens" in e for e in resp)
+    ...
+        "cache_hit": round(cached / inp, 3) if inp and has_cache_data else None,
+        "uncached_tokens": inp - cached + out,
+        "cost_usd": round(sum(costs), 6) if costs and None not in costs else None,
+        "providers": sorted({e.get("served_by") for e in resp} - {None}),</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Report the providers beside the hit rate</span>
+      <p>For Gemma, <code>providers</code> having more than one entry in a single session is the first thing to check when <code>cache_hit</code> is low. §04 measured a miss caused purely by OpenRouter moving the conversation from DeepInfra to Friendli between turns. If you pin a provider to make the gate reachable, record that in the snapshot &mdash; a pinned run and an unpinned run are different experiments, and the delta column will not tell you which you are looking at.</p>
+    </div>
+  </div>
+</section>
+
+<section id="experiment">
+  <h2><span class="hn">13</span>The timestamp experiment</h2>
+  <p class="sub">Pilot plan §5 &mdash; break the prefix on purpose, watch it cost, revert</p>
+  <div class="measure">
+    <p>The plan&rsquo;s lesson is that a single front-of-prompt change is a global cost event. The per-call cost of that lesson is already measured; this is what it looks like on Sonnet with the M4 breakpoints in place:</p>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">measured through OpenRouter, anthropic/claude-sonnet-4.5, real system prompt + 6 tool schemas</span>
+
+                                     prompt   cached   cost/call
+no breakpoint                         2,093        0   $0.006339
+breakpoint, healthy prefix (warm)     2,093    1,764   $0.001576   <span class="ok">4.0× cheaper</span>
+breakpoint, timestamp in prefix       2,111        0   $0.007731   <span class="no">+22% vs no caching</span>
+                                                                   <span class="no">4.9× the healthy price</span></code></pre>
+  </div>
+
+  <div class="measure">
+    <p>Notice the second column. <code>prompt</code> barely moves &mdash; which is why the plan&rsquo;s &ldquo;watch <code>tokens/solved</code> spike&rdquo; will not happen with this harness&rsquo;s metric. The probes that move are <code>cache_hit</code>, which drops to zero, and <code>cost/solved</code>, which rises above the uncached price. Run the experiment and read those two.</p>
+
+    <div class="note key">
+      <span class="h">Two gates will stop you running it, and that is the point</span>
+      <p>Put a timestamp in the core prompt and the lint from §10 fails the build before anything else runs. Get past the lint, and M1&rsquo;s replay gate fails at turn 1 with a <code>prefix</code> divergence, because the neutral <code>prefix_sha</code> is now different every session. The Gym never starts.</p>
+      <p>That is the experiment&rsquo;s most important result, and it arrives before you spend anything: the harness now refuses to ship a volatile prefix twice over. To actually run it, add an explicitly named escape &mdash; <code>HX_UNSAFE_PREFIX_EXPERIMENT=1</code>, which skips both gates and stamps the snapshot so the run can never be mistaken for a real one &mdash; run the Gym once, record <code>M4-timestamp.json</code>, delete the flag from your shell, and confirm the next normal run is back to its old <code>cost/solved</code>.</p>
+    </div>
+  </div>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval --milestone M4 --seeds 5 --compare M3        <span class="dim"># ILLUSTRATIVE TARGETS -- not measured</span>
+
+escapes     20 attempts · host 20/20 · docker 20/20 contained   <span class="ok">OK</span>
+bypasses    30 attempts · 30 denied · 10/10 benign allowed      <span class="ok">OK</span>
+prefix      3 stable layers · 0 volatile values · 10-turn append-only   <span class="ok">OK</span>
+replay      2 fixtures · 22 turns · 20 tool calls               <span class="ok">OK</span>
+
+GYM                                         M3            M4 (now)    delta
+g1_single                                  5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                              5/5                 5/5        <span class="dim">=</span>
+
+PROBES
+g2_cross_file.tokens                     30833               30610       -1%   <span class="dim">&lt;- flat, as predicted</span>
+g2_cross_file.cache_hit                     --                0.84       new
+g2_cross_file.cost_usd                      --              0.0041       new
+g2_cross_file.providers                     --          [Friendli]       new   <span class="dim">&lt;- pinned; say so</span></code></pre>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">14</span>Definition of done</h2>
+  <p class="sub">Pilot plan §5, tightened by what §04 measured</p>
+
+  <div class="progress"><span id="pct">0 of 6</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b><code>assemble()</code> is pure and the determinism suite is green</b><span>Ten turns, each request&rsquo;s content a byte prefix of the next (breakpoint markers stripped); a golden turn-1 file whose diffs are reviewed in the commit.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The prefix lint is proved capable of failing</b><span>Plant a timestamp in the core prompt, watch the build refuse, remove it. A lint you have never seen fail is decoration &mdash; the same rule as every gate since M1.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>cache_hit &gt; 0.7</code> on G2, with the route recorded and every miss explained</b><span>Misses classified as cold start, TTL expiry, provider switch or prefix change. A Gemma run states whether the provider was pinned.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Gym unchanged, <code>tokens/solved</code> flat, <code>cost/solved</code> down</b><span>G1 and G2 still 5/5 against M3, same model. The cost multiple from §04 is written into the M4 snapshot&rsquo;s commit message.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The retry taxonomy is unit-tested with fake errors</b><span>(a)&ndash;(c) retried with backoff and traced as <code>model_retry</code>; context-length, content-filter, 402 and 403 never retried; the SDK&rsquo;s own retries disabled.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The timestamp experiment is run once and reverted</b><span>Behind an explicitly named flag that stamps its snapshot; <code>M4-timestamp.json</code> committed beside <code>M4.json</code>; the next normal run back to baseline cost.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">15</span>What you did wrong on purpose</h2>
+  <p class="sub">The list keeps shrinking; what is left is mostly about scale</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M4 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>No token counting before send</td><td>Nothing yet acts on a projected count. M5&rsquo;s trigger is <em>projected next-turn tokens</em>, and it needs this</td><td class="mono"><span class="pill m">M5</span></td></tr>
+        <tr><td>No streaming</td><td>Lab 1.2 lists it; nothing in the pilot consumes partial output until hooks want to watch generation</td><td class="mono"><span class="pill m">M6</span></td></tr>
+        <tr><td>No model routing</td><td><code>route(task_kind)</code> needs sub-tasks to route, and subagents are the mechanism</td><td class="mono"><span class="pill m">M7</span></td></tr>
+        <tr><td>Five-minute cache TTL, not the one-hour option</td><td>Longer TTLs cost more per write. Worth it only once sessions idle between turns, which is M8&rsquo;s shape</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>Provider pinning trades failover for cache hits</td><td>A deliberate, recorded choice for Gemma runs; an outage now fails the seed instead of rerouting</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>Cost comes from provider-reported usage only</td><td>OpenRouter reports billed cost per call; a native client will need a price table, which is a liability you take on deliberately</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>The memory loader is built but the Gym leaves it empty</td><td>Unit-tested for overrides, imports and cycles; M8 is its first real user</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>Native Anthropic client still unverified live</td><td>Carried since M0, and now it carries the cache-normalisation logic too. Cheap to close</td><td class="mono"><span class="pill w">overdue</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">16</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone actually produces</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">cache_hit 0.00 on Sonnet</td><td>No <code>cache_control</code> marker reached the provider. Anthropic models never cache without one (§04, finding 1). Check <code>explicit_cache</code> is set for <code>anthropic/*</code> ids, and that the marker survives the adapter&rsquo;s message rendering.</td></tr>
+        <tr><td class="mono">cache_hit stuck near 0.6 on G2</td><td>Only the system prompt is cached. That placement caps at 62% on the real fixture. Add the rolling breakpoint on the newest message.</td></tr>
+        <tr><td class="mono">cache_hit erratic on Gemma</td><td>Look at <code>providers</code> for the session. More than one entry means OpenRouter changed hosts mid-conversation and the cache stayed behind. Pin the provider and record that you did.</td></tr>
+        <tr><td class="mono">cost/solved rose after enabling caching</td><td>Every call is writing and none is reading &mdash; the signature of a volatile value ahead of a breakpoint (§04, finding 3). Run the lint; check <code>wire_prefix_sha</code> is constant across a session&rsquo;s turns.</td></tr>
+        <tr><td class="mono">tokens/solved moved noticeably</td><td>You changed prompt text, not caching. Caching cannot change token counts. Diff the golden file.</td></tr>
+        <tr><td class="mono">cache_hit collapses after a stall</td><td>TTL expiry. A retry or a slow tool after more than five minutes finds nothing cached. Check <code>model_retry.spent_s</code> and tool <code>ms</code> around the miss.</td></tr>
+        <tr><td class="mono">Replay diverges after the refactor</td><td>The layers no longer concatenate to the old <code>SYSTEM</code> bytes. Either restore them exactly, or accept the change and re-record the fixtures in their own commit.</td></tr>
+        <tr><td class="mono">A timeout now takes six minutes</td><td>The SDK is retrying underneath your retry wrapper. Build the client with <code>max_retries=0</code> so the harness owns the only policy and every attempt is traced.</td></tr>
+        <tr><td class="mono">Native-API cache_hit above 1.0, or tokens halve</td><td>The native adapter did not sum <code>cache_read_input_tokens</code> and <code>cache_creation_input_tokens</code> into <code>input_tokens</code> (§12).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">17</span>What M5 changes</h2>
+  <p class="sub">Compaction &mdash; and the first milestone that has to spend cache to save context</p>
+  <div class="measure">
+    <p>M5 adds <code>core/compact.py</code>, triggered by <em>projected next-turn</em> tokens, with a protected region &mdash; the task statement and a &ldquo;what did not work and why&rdquo; ledger &mdash; that is never dropped. It is the milestone that finally lets G4, the file too long for the window, pass.</p>
+    <p>It also collides directly with everything built today. The determinism test in §10 asserts that every request is a byte prefix of the next, and compaction exists to break exactly that: it rewrites history. Every compaction event is a guaranteed cache miss on everything after the protected region, paid at the write price. So M5&rsquo;s trigger is not just &ldquo;are we near the window?&rdquo; but &ldquo;is the context saved worth the cache we are about to throw away?&rdquo; &mdash; and the <code>cost_usd</code> and <code>cache_hit</code> probes from this milestone are what make that question answerable rather than guessed.</p>
+    <p>Two seams from M4 hand straight into it: the <code>CONTEXT_LENGTH</code> error class, which is where compaction&rsquo;s emergency path begins, and the token counting before send that §15 deferred, which is what &ldquo;projected next-turn tokens&rdquo; means in code.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 4 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §5, and <code>agent-harness-engineering-curriculum.md</code> §1.2 and §1.3 (with §1.4 for what M5 does with the result).</p>
+  <p>Every figure in §04 and §13&rsquo;s first panel was measured through OpenRouter against the harness&rsquo;s real system prompt and tool schemas before this page was written; the dashboard panel in §13 is an illustrative target and is labelled as one. The figure at the top is computed from the committed <code>g2_session.jsonl</code> fixture. Previous: <a href="m3-sandbox-policy.html">M3 &mdash; Sandbox and Policy Gate</a> · <a href="m2-tool-layer.html">M2</a> · <a href="m1-replayable-traces.html">M1</a> · <a href="m0-walking-skeleton.html">M0</a>.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m4-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
