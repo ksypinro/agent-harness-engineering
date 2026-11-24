@@ -1,0 +1,1826 @@
+<title>Milestone 5 — Compaction</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 5</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The window is a budget</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#baseline"><span class="n">03</span><span>Where M4 leaves you</span></a>
+    <a href="#measure"><span class="n">04</span><span>Measure before you build</span></a>
+    <a href="#budget"><span class="n">05</span><span>Budget, high water, low water</span></a>
+    <a href="#project"><span class="n">06</span><span>Projected next-turn tokens</span></a>
+    <a href="#strategies"><span class="n">07</span><span>Six strategies, three built</span></a>
+    <a href="#protected"><span class="n">08</span><span>The protected region</span></a>
+    <a href="#cut"><span class="n">09</span><span>Cutting at a clean boundary</span></a>
+    <a href="#summarizer"><span class="n">10</span><span>The summarizer</span></a>
+    <a href="#compact"><span class="n">11</span><span>compact.py and the loop</span></a>
+    <a href="#event"><span class="n">12</span><span>The CompactionEvent</span></a>
+    <a href="#replay"><span class="n">13</span><span>Replay across a compaction</span></a>
+    <a href="#g4"><span class="n">14</span><span>G4: a task that needs it</span></a>
+    <a href="#loss"><span class="n">15</span><span>Measuring what was lost</span></a>
+    <a href="#economics"><span class="n">16</span><span>Compaction economics</span></a>
+    <a href="#stress"><span class="n">17</span><span>The stress arm</span></a>
+    <a href="#run"><span class="n">18</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">19</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">20</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">21</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">22</span><span>What M6 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M5 · Compaction</span>
+  <h1>Forget on purpose</h1>
+  <p class="standfirst">Every session the harness has run so far fits easily inside the model&rsquo;s window, so the harness has never had to decide what to forget. This milestone gives it a budget smaller than the window, a rule for when to compact, a region it may never drop, and a way to measure what forgetting cost the agent. Every figure on this page was measured against the live API before the tutorial was written.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>3&ndash;4 days</dd></div>
+    <div><dt>Measured first</dt><dd>20 live calls, $0.008</dd></div>
+    <div><dt>Gym tasks passing</dt><dd>2 of 6 &rarr; 3 (G4)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 262" role="img" aria-label="Five requests around one compaction, as horizontal bars split into tokens read from cache, tokens sent fresh, and summary output. A warm turn before compaction reads 19,328 of 20,693 tokens from cache and costs $0.000246. The summary call reads 20,608 from cache, writes 1,500 output tokens and costs $0.000963. The first turn after compaction reads nothing from cache: 7,216 fresh tokens, $0.000264. The second turn after reads 7,168 from cache and costs $0.000174. A computed counterfactual of the same turn without compaction would cost $0.000310.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="24" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">One compaction, measured</text>
+<text x="24" y="36" font-size="9.5" fill="var(--ink-3)">deepseek-v4.1-flash via OpenRouter, pinned to Wafer · a 1,491-line file read 200 lines per call</text>
+
+<text x="188" y="69" font-size="10" text-anchor="end" fill="var(--ink-2)">warm turn, before</text>
+<rect x="196" y="58" width="347.4" height="14" fill="var(--accent)" opacity="0.85"/>
+<rect x="543.4" y="58" width="24.5" height="14" fill="var(--warn)" opacity="0.8"/>
+<text x="632" y="69" font-size="10" fill="var(--ink-2)">$0.000246</text>
+
+<text x="188" y="99" font-size="10" text-anchor="end" fill="var(--ink-2)">the summary call</text>
+<rect x="196" y="88" width="370.4" height="14" fill="var(--accent)" opacity="0.85"/>
+<rect x="566.4" y="88" width="3.6" height="14" fill="var(--warn)" opacity="0.8"/>
+<rect x="570.0" y="88" width="27.0" height="14" fill="var(--t-s)" opacity="0.9"/>
+<text x="632" y="99" font-size="10" fill="var(--ink-2)">$0.000963</text>
+
+<text x="188" y="129" font-size="10" text-anchor="end" fill="var(--ink-2)">first turn after</text>
+<rect x="196" y="118" width="129.7" height="14" fill="var(--warn)" opacity="0.8"/>
+<text x="334" y="129" font-size="9" fill="var(--fail)">0 of 7,216 cached: a full miss</text>
+<text x="632" y="129" font-size="10" fill="var(--ink-2)">$0.000264</text>
+
+<text x="188" y="159" font-size="10" text-anchor="end" fill="var(--ink-2)">second turn after</text>
+<rect x="196" y="148" width="128.8" height="14" fill="var(--accent)" opacity="0.85"/>
+<rect x="324.8" y="148" width="49.0" height="14" fill="var(--warn)" opacity="0.8"/>
+<text x="382" y="159" font-size="9" fill="var(--ink-3)">7,168 cached again</text>
+<text x="632" y="159" font-size="10" fill="var(--ink-2)">$0.000174</text>
+
+<line x1="24" y1="176" x2="700" y2="176" stroke="var(--rule)" stroke-dasharray="3 3"/>
+<text x="188" y="197" font-size="10" text-anchor="end" fill="var(--ink-3)">same turn, uncompacted*</text>
+<rect x="196" y="186" width="370.4" height="14" fill="var(--accent)" opacity="0.4"/>
+<rect x="566.4" y="186" width="49.6" height="14" fill="var(--warn)" opacity="0.4"/>
+<text x="632" y="197" font-size="10" fill="var(--ink-3)">$0.000310*</text>
+
+<rect x="196" y="220" width="11" height="9" fill="var(--accent)" opacity="0.85"/>
+<text x="212" y="228" font-size="9.5" fill="var(--ink-2)">read from cache ($0.010/M)</text>
+<rect x="372" y="220" width="11" height="9" fill="var(--warn)" opacity="0.8"/>
+<text x="388" y="228" font-size="9.5" fill="var(--ink-2)">sent fresh ($0.036/M)</text>
+<rect x="530" y="220" width="11" height="9" fill="var(--t-s)" opacity="0.9"/>
+<text x="546" y="228" font-size="9.5" fill="var(--ink-2)">output ($0.50/M)</text>
+<text x="196" y="250" font-size="9" fill="var(--ink-3)">bar length = tokens in the request · * computed from the measured price sheet, not sent</text>
+</g>
+</svg>
+<figcaption>Five requests from one probe sequence (§04). Before compaction, a warm turn reads 19,328 of its 20,693 tokens from cache. The summary call is sent as a continuation of the same conversation, so it too reads almost everything from cache, but it pays for 1,500 output tokens, which are <strong>78% of its cost</strong>. The first turn after compaction is a complete miss: <strong>0 of 7,216</strong> tokens cached. From the second turn on, the cache is warm again, and each turn costs a little over half what the uncompacted context would have cost. The bottom row is computed, not sent. Paying back the compaction takes about <strong>nine turns</strong> (§16).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>The window is a budget</h2>
+  <p class="sub">Pilot plan §6 · Curriculum 1.4, with 1.1 for the trigger</p>
+  <div class="measure">
+    <p class="lede">Every Gym session this harness has run peaked at roughly five thousand input tokens. That is half a percent of the 1,048,576-token window DeepSeek V4.1 Flash advertises. Nothing in M0&ndash;M4 ever had to decide what to forget, so nothing does: the loop appends, the context grows, and the session ends before it matters.</p>
+
+    <p>That stops being true as soon as the work gets long. A task that reads a long file, iterates on a failing test for forty turns, or (at M8) runs across several windows accumulates context faster than it finishes. Curriculum 1.4 is blunt about the result: <em>&ldquo;Compaction is where autonomy silently dies.&rdquo;</em> M5 makes the harness forget deliberately: on a schedule it chooses, keeping what it must, recording what it dropped. Forgetting then becomes something you can measure, not something that happens to you.</p>
+
+    <p>The first design decision is that <strong>the harness&rsquo;s window is not the model&rsquo;s</strong>. The model advertises a million tokens. The harness works to a <em>budget</em>, a configuration value far below that, recorded in every trace like <code>max_turns</code>. The curriculum gives the reason in one line, <em>&ldquo;the usable window is materially smaller than the advertised window,&rdquo;</em> and §05 adds three more. Everything else in this milestone follows from having a budget: when to compact, how far, what to keep, and how to tell whether the agent got worse.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Trigger · 1.1</div>
+      <h4>The loop decides, ahead of time</h4>
+      <p>Compaction triggers belong to the loop, not to context assembly, and they fire on <em>projected next-turn</em> tokens, never current ones: <em>&ldquo;a 40k-token tool result can blow the window in one step.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">Protected region · 1.4</div>
+      <h4>Some things are never dropped</h4>
+      <p>The task statement, and a running ledger of what did not work and why. Lose either and the agent forgets what it was asked to do, or confidently retries the approach that already failed.</p>
+    </div>
+    <div class="card">
+      <div class="k">Measurement · 1.4 &amp; 3.6</div>
+      <h4>Loss is a number, not a feeling</h4>
+      <p>Flag post-compaction turns in the trace, and measure <strong>post-compaction regression</strong>: tasks that were on track before a compaction and failed after it. The plan&rsquo;s gate is a completion loss under 10% against an uncompacted run.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">Curriculum 1.4 in full, plus the pieces of 1.1, 1.2, 3.1, 3.3 and Appendix B that M5 depends on</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">1.4 · Three levers</div>
+      <h4>Isolate, reduce, retrieve</h4>
+      <p>In that order. <strong>Isolation</strong>: keep it out of this context entirely (subagents, separate sessions, files). <strong>Reduction</strong>: compaction, summarisation, truncation, deduplication. <strong>Retrieval</strong>: store it somewhere addressable and fetch it on demand. M5 is the second lever; M7 builds the first.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.4 · Context rot</div>
+      <h4>Long contexts degrade unevenly</h4>
+      <p>Performance falls as context grows. Information in the middle of the context is recalled worst, and long contexts add distraction and instruction drift <em>well below</em> the nominal limit. That is why the budget is a fraction of the window.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.4 · Six strategies</div>
+      <h4>Each fails in its own way</h4>
+      <p>Recency window, LLM summary, structured extraction, tool-output eviction, externalize-and-pointer, hierarchical summaries. §07 tabulates how each one fails. M5 builds three behind one interface.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.4 · The failure that matters</div>
+      <h4>Dropping the failure evidence</h4>
+      <p>The summary keeps <em>&ldquo;tried A, didn&rsquo;t work,&rdquo;</em> loses <em>why</em>, and the agent immediately retries A. The fix is a protected region that is <em>&ldquo;never compacted, only appended to under a cap.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">1.4 · Instrument it</div>
+      <h4>Before/after, dropped, flagged</h4>
+      <p>Log the token count before and after, log what was dropped, and flag post-compaction turns so the eval suite can compute regression. One rule above all: <strong>never compact mid-tool-call</strong>; only at clean turn boundaries.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.2 · The error path</div>
+      <h4>Context-length is not retryable</h4>
+      <p>Of the six error classes, (d) context-length exceeded <em>&ldquo;must trigger compaction.&rdquo;</em> M4 built the class (<code>ContextExceeded</code>) and left its docstring pointing here: <em>&ldquo;M5&rsquo;s compaction is the handler.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">3.1 · A boundary</div>
+      <h4>Compaction is not handoff</h4>
+      <p>Compaction is lossy and automatic; handoff is deliberate and structured. Long-horizon work should prefer an explicit handoff at a boundary it chooses over emergency compaction at one it is forced into. That is M8; M5 is the emergency path, done well.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.3 · Ancestor</div>
+      <h4>The anti-pattern ledger</h4>
+      <p>A durable <em>&ldquo;tried X, failed because Y, don&rsquo;t retry without Z&rdquo;</em> file: <em>&ldquo;the specific artifact that stops the retry loops compaction causes.&rdquo;</em> M5&rsquo;s in-context ledger is its first, session-scoped version.</p>
+    </div>
+    <div class="card">
+      <div class="k">Appendix B · The metric</div>
+      <h4>Post-compaction regression rate</h4>
+      <p><em>&ldquo;Tasks failing after a compaction event that were on-track before.&rdquo;</em> The definition hides the hard part: what does &ldquo;on-track&rdquo; mean, operationally? §15 gives it a definition you can compute.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <h4>Primary sources</h4>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2307.03172">Lost in the Middle: How Language Models Use Long Contexts</a>: the positional-degradation result behind &ldquo;budget to a fraction&rdquo;. Read the U-shaped curves; they are the argument for keeping the task statement at the <em>front</em> and the recent turns at the <em>back</em>, which is exactly the layout §08 builds.</li>
+      <li><a href="https://arxiv.org/abs/2510.04618">ACE: Agentic Context Engineering</a>: contexts as structured, incrementally updated playbooks rather than rewritten summaries. It names the two failures any summariser has to avoid: <em>brevity bias</em> and <em>context collapse</em>. The ledger&rsquo;s append-only rule is the same instinct.</li>
+      <li><a href="https://arxiv.org/abs/2310.08560">MemGPT</a>: context as virtual memory with paging. Useful for the vocabulary (what is resident, what is evicted, what can be paged back in) and for §07&rsquo;s externalize-and-pointer strategy.</li>
+      <li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Anthropic &mdash; Effective Context Engineering for AI Agents</a>: compaction, structured note-taking and sub-agent isolation, presented as the three long-horizon techniques. Notice that it calls clearing old tool results the safest, lightest form of compaction. That is the fallback strategy in §07.</li>
+    </ul>
+
+    <div class="note key">
+      <span class="h">Scope: what the plan asks for, against what the lab asks for</span>
+      <p>Lab 1.4 asks for all six strategies behind one interface, an A/B rig that replays a 100-turn trace under each, and a completion table over a 10-task replay set. The pilot plan scopes M5 down to <em>&ldquo;recency + LLM-summary,&rdquo;</em> one new Gym task, and a post-compaction test. This walkthrough builds <strong>three</strong> strategies: recency, LLM summary, and tool-output eviction as the deterministic fallback when the summary fails. They sit behind the interface the lab specifies, so the other three can be added later without touching the loop. That is the same trade M4 made when it kept the system prompt as one layer instead of three.</p>
+    </div>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">03</span>Where M4 leaves you</h2>
+  <p class="sub">Five facts about the starting point, and what each one does to the plan</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Fact</th><th class="mono">Value</th><th class="wrap">Consequence for M5</th></tr></thead>
+      <tbody>
+        <tr><td>DeepSeek V4.1 Flash window</td><td class="mono">1,048,576</td><td class="wrap">A file &ldquo;too big for the window&rdquo; would be ~4 MB. G4 has to be defined against the harness&rsquo;s <strong>budget</strong>, not against the model&rsquo;s window.</td></tr>
+        <tr><td>G2 peak request, M4 run</td><td class="mono">&asymp; 5,000</td><td class="wrap">Derived from <code>M4.json</code>: 62,112 tokens over 18 turns, growing from ~1,850 on turn 1. Under any sensible budget, <strong>compaction never fires on G1 or G2</strong>.</td></tr>
+        <tr><td>Gym tasks in <code>hx/gym/</code></td><td class="mono">g1, g2</td><td class="wrap">The plan&rsquo;s DoD says &ldquo;no regression on G1&ndash;G3&rdquo;, but G3 does not exist yet. The plan&rsquo;s own Gym table lists G3 as M6&rsquo;s task (§17).</td></tr>
+        <tr><td>Sonnet 4.5 above 200k prompt tokens</td><td class="mono">2&times; price</td><td class="wrap">$3 &rarr; $6 per million input, $15 &rarr; $22.50 output. Another model&rsquo;s price sheet makes the case for a budget on its own.</td></tr>
+        <tr><td>M4 run configuration</td><td class="mono">Wafer, v4.1-flash-1017</td><td class="wrap"><code>M4.json</code> records <code>route_provider: Wafer</code> and the alias resolving to the dated model. Use the same route and model for every M5 arm, or the delta column compares routes, not harnesses.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note danger">
+      <span class="h">&ldquo;No regression on G1&ndash;G2&rdquo; is vacuous at the default budget</span>
+      <p>If G1 and G2 never come within a factor of twenty of the budget, the compaction code path never runs on them, and 5/5 proves only that the new code is <em>inert</em>. That is worth checking, but it is not what the plan means by <em>&ldquo;verify G1&ndash;G3 didn&rsquo;t regress now that the loop can silently rewrite history.&rdquo;</em> To mean that, you have to make history get rewritten. §17 re-runs G1 and G2 under a <strong>stress budget</strong> small enough to force a compaction in every seed, and treats a stress seed with zero compactions as invalid. That is the same lesson as M2&rsquo;s 0/0-reports-PASS bug: a gate that never exercises its subject passes for the wrong reason.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">The baseline for G4 is an ablation, not the M4 snapshot</span>
+      <p>The plan&rsquo;s dashboard reads <code>G4 0/5 &rarr; 4/5</code>. M4 code cannot produce the &ldquo;0/5&rdquo;: it has no budget, so it would read the whole file into a million-token window and quite possibly pass. The honest baseline is <strong>M5 code with compaction switched off</strong> under the same budget. That run fails because the context hits the ceiling, and it has to, or G4 is not testing compaction at all (§14). This is the same discipline as M4&rsquo;s same-code, same-model baseline: change one variable per arm.</p>
+    </div>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">04</span>Measure before you build</h2>
+  <p class="sub">Twenty live calls, $0.008 in total, and five findings that change the design</p>
+  <div class="measure">
+    <p>Compaction makes three empirical claims that are easy to assume and expensive to get wrong: how many tokens a piece of text costs, what a rewrite does to the cache, and whether the summariser comes back with something usable. Each was measured before the design was fixed. Every call sent the harness&rsquo;s real <code>loop.SYSTEM</code> and six real tool schemas to <code>deepseek/deepseek-v4.1-flash-1017</code> through OpenRouter. Routing was pinned to Wafer, as in the M4 snapshot, with <code>usage: {include: true}</code>. The test file was a generated 1,491-line Python module, 48 handlers, read through the real <code>ToolLayer.read_file</code> in 200-line windows of about 8,200 characters each.</p>
+  </div>
+
+  <h3>How many tokens is a character?</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Content</th><th class="mono">chars</th><th class="mono">tokens</th><th class="mono">chars/token</th><th class="wrap">If you assume 4.0</th></tr></thead>
+      <tbody>
+        <tr><td><code>read_file</code> output (line-number gutter)</td><td class="mono">16,400</td><td class="mono">4,794</td><td class="mono">3.42</td><td class="wrap"><strong class="no">undercounts by 17%</strong>, on the content that grows fastest</td></tr>
+        <tr><td>Raw Python source</td><td class="mono">13,020</td><td class="mono">3,513</td><td class="mono">3.71</td><td class="wrap">undercounts by 7%</td></tr>
+        <tr><td>English prose</td><td class="mono">3,390</td><td class="mono">672</td><td class="mono">5.04</td><td class="wrap">overcounts by 26%</td></tr>
+        <tr><td>Stable prefix: system prompt + 6 tool schemas</td><td class="mono">&mdash;</td><td class="mono">1,703</td><td class="mono">&mdash;</td><td class="wrap">the floor of every request</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>What a compaction does to the cache</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Request</th><th class="mono">prompt</th><th class="mono">cached</th><th class="mono">cost</th></tr></thead>
+      <tbody>
+        <tr><td><b>A1</b> new conversation, 7 file reads, cold</td><td class="mono">19,449</td><td class="mono">0</td><td class="mono">$0.000704</td></tr>
+        <tr><td><b>A2</b> A1 + one more read</td><td class="mono">20,693</td><td class="mono">19,328</td><td class="mono">$0.000246</td></tr>
+        <tr><td><b>S1</b> summary, sent as a continuation of A2</td><td class="mono">20,806</td><td class="mono">20,608</td><td class="mono">$0.000963</td></tr>
+        <tr><td><b>B1</b> after compaction: summary folded into the opening, last 2 turns kept</td><td class="mono">7,216</td><td class="mono"><span class="no">0</span></td><td class="mono">$0.000264</td></tr>
+        <tr><td><b>B2</b> B1 + one more read</td><td class="mono">9,893</td><td class="mono">7,168</td><td class="mono">$0.000174</td></tr>
+        <tr><td><b>X2</b> fresh conversation compacted with the opening <em>byte-identical</em>, summary as its own message</td><td class="mono">7,215</td><td class="mono"><span class="no">0</span></td><td class="mono">$0.000264</td></tr>
+        <tr><td><b>X3</b> the same, summary folded into the opening</td><td class="mono">7,215</td><td class="mono"><span class="no">0</span></td><td class="mono">$0.000264</td></tr>
+        <tr><td><b>X4</b> X2 + one more read</td><td class="mono">9,892</td><td class="mono">7,168</td><td class="mono">$0.000174</td></tr>
+        <tr><td><b>P2</b> same system + opening as a recent request, different third message</td><td class="mono">1,801</td><td class="mono">1,792</td><td class="mono">$0.000022</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Does the summariser come back with something usable?</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Summary request</th><th class="mono">max_tokens</th><th class="mono">finish</th><th class="mono">reasoning / content</th><th class="mono">cost</th></tr></thead>
+      <tbody>
+        <tr><td><b>S1</b> continuation: same conversation + a compaction instruction</td><td class="mono">1,500</td><td class="mono"><span class="no">length</span></td><td class="mono">&mdash; / cut off mid-&ldquo;Next step&rdquo;</td><td class="mono">$0.000963</td></tr>
+        <tr><td><b>S2</b> fresh prompt: transcript as text, summariser system prompt</td><td class="mono">1,500</td><td class="mono"><span class="no">length</span></td><td class="mono">1,500 / <strong>0 chars</strong></td><td class="mono">$0.001434</td></tr>
+        <tr><td><b>P4</b> the same fresh prompt, larger allowance</td><td class="mono">6,000</td><td class="mono"><span class="ok">stop</span></td><td class="mono">413 / 1,052 tokens</td><td class="mono">$0.000911</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Finding 1</div>
+      <h4>Four characters per token is wrong in the direction that hurts</h4>
+      <p>Line-numbered <code>read_file</code> output runs at 3.42 characters per token, so the folk rule undercounts it by 17%. That is exactly the content that pushes a session over budget. Prose runs the other way. Calibrate per model, estimate conservatively, and, as §06 shows, estimate only the part you have to.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 2</div>
+      <h4>A compaction is one full cache miss</h4>
+      <p>Every first request after a compaction read <strong>nothing</strong> from cache: B1, X2 and X3, the last two sent seconds after the conversation they compacted. That held whether the opening message was kept byte-identical or not. Every request that <em>extended</em> a recent one hit (A2, S1, B2, X4). P2 shows the provider can reuse a shared head, but it never did so after any compaction sent. Budget for a full miss. The cache re-warms on the next turn.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 3</div>
+      <h4>The summary pays for output, not input</h4>
+      <p>S1 read 20,608 of 20,806 tokens from cache; <strong>78%</strong> of its cost was its 1,500 output tokens. The fresh-prompt version paid full price for 19,003 input tokens instead, 3.2&times; the input cost of the continuation, and then returned nothing. Send the summary request as a continuation, and keep the summary short.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 4</div>
+      <h4>Summaries fail mechanically before they fail semantically</h4>
+      <p>Both summaries got their facts right. Every handler line number S1 listed checks out against the file, and P4 correctly reported that only lines 1&ndash;1400 had been read. What failed was the plumbing: S1 was <strong>truncated</strong> by <code>max_tokens</code>, and S2 spent all 1,500 tokens reasoning and returned an <strong>empty</strong> string, billed at $0.0014. Validate every summary before installing it.</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 5</div>
+      <h4>The pinned route has its own price sheet</h4>
+      <p>Solved from the probes, Wafer bills input at <strong>$0.036/M</strong>, cache reads at <strong>$0.010/M</strong> and output at <strong>$0.50/M</strong>. The model&rsquo;s listing shows $0.03, $0.001 and $0.20. On this route a cache read is 3.6&times; cheaper than fresh input, not 30&times;, and that moves the compaction break-even in §16 by a factor of four.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">How the price sheet was solved</span>
+      <p>Two requests that differ only in uncached input give the input price. <code>A1</code> minus the bare-prefix probe is 17,716 tokens for $0.000637776, which is <strong>$0.036/M</strong>. A 31-token prompt with 8 output tokens cost $0.000005116; subtract the input and the output price is <strong>$0.50/M</strong>. In <code>A2</code>, the 19,328 cached tokens account for what is left after its 1,365 fresh tokens and 8 output tokens are priced: <strong>$0.010/M</strong>. All three prices then predict S1, S2 and B2 to the sixth decimal place. Do this for whatever route you pin; the listing describes the cheapest provider, not yours.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">What the probe summary planned to do next</span>
+      <p>Given a uniform task (&ldquo;add <code>audit(event)</code> before every return&rdquo;), S1&rsquo;s <em>Next step</em> was to write a small script and run it with <code>bash</code>, which the policy gate allows. That is a good agent, and it means the probe task <strong>would not need compaction at all</strong>: a script reads the file, the context does not. Keep this in mind for G4 (§14). A lexical, uniform change is scriptable. A task that forces compaction has to require the model, not a program, to hold more than the budget.</p>
+    </div>
+  </div>
+</section>
+
+<section id="budget">
+  <h2><span class="hn">05</span>Budget, high water, low water</h2>
+  <p class="sub">Three numbers, and why compacting to just below the trigger is the classic mistake</p>
+  <div class="measure">
+    <p>Separate two quantities that M0&ndash;M4 never had to distinguish. The <strong>window</strong> <code>W</code> is the model&rsquo;s: a hard limit, enforced by the provider with a 400. The <strong>budget</strong> <code>B</code> is the harness&rsquo;s: a configuration value, recorded in <code>session_start</code>, overridable per task, and replayed under its recorded value just like <code>max_turns</code> and <code>env</code>. There are four reasons to keep <code>B</code> far below <code>W</code>:</p>
+    <ol>
+      <li><strong>Context rot.</strong> Recall degrades with length and position well below the limit. The budget is where you decide how much rot you will accept.</li>
+      <li><strong>Price tiers.</strong> Sonnet 4.5&rsquo;s per-token price doubles above 200k prompt tokens. A harness that drifts past a tier boundary changes its cost structure without anyone deciding to.</li>
+      <li><strong>Per-turn cost and latency.</strong> Every turn re-sends the context. Even cached, it is not free, and the miss rate is not zero: M4 attributed 5 of its 154 turns to provider-side misses, each paying full price for the whole context.</li>
+      <li><strong>Portability.</strong> The same harness must run on Gemma 4 31B&rsquo;s 262,144-token window. A harness that only works because one model has a huge window is model-specific in a way you did not choose.</li>
+    </ol>
+    <p>Two more numbers turn the budget into a policy. The <strong>high-water mark</strong> <code>H</code> is the trigger: compact when the <em>next</em> request would cross it. The <strong>low-water mark</strong> <code>L</code> is the target: compact until the next request fits under it. The gap between them is <strong>hysteresis</strong>. Without it you compact to just below the trigger, cross it again a turn later, and compact again. Each compaction costs a summary call and a full cache miss (§04, findings 2 and 3), so thrashing turns a capacity mechanism into a cost multiplier.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Setting</th><th class="mono">Default</th><th class="mono">G4</th><th class="wrap">Why</th></tr></thead>
+      <tbody>
+        <tr><td><code>HX_CONTEXT_BUDGET</code> (<code>B</code>)</td><td class="mono">131,072</td><td class="mono">24,576</td><td class="wrap">Default: 12.5% of DeepSeek&rsquo;s window, under Sonnet&rsquo;s 200k tier, under Gemma&rsquo;s 262k window. Never binds on G1/G2, by design. G4: sized so reading its file once costs about 1.25&times; <code>B</code> (§14).</td></tr>
+        <tr><td>High water <code>H</code></td><td class="mono">0.80 B</td><td class="mono">19,660</td><td class="wrap">Leaves room for one large tool result to arrive between the projection and the ceiling.</td></tr>
+        <tr><td>Low water <code>L</code></td><td class="mono">0.45 B</td><td class="mono">11,059</td><td class="wrap">At G4&rsquo;s growth of ~2,500 tokens per read, <code>H &minus; L</code> buys about three turns between compactions. §16 explains why that still loses money, and why that is acceptable.</td></tr>
+        <tr><td>Floor</td><td class="mono">computed</td><td class="mono">&asymp; 6,000</td><td class="wrap">Prefix (1,703) + opening (~150) + compacted block (&le; 1,500) + one complete recent turn (~2,500). If <code>L</code> &lt; floor, compaction cannot reach its target. Raise <code>B</code>; do not lower the floor.</td></tr>
+        <tr><td>Ceiling</td><td class="mono"><code>B</code></td><td class="mono">24,576</td><td class="wrap">If the next request would still exceed <code>B</code> after compacting, or compaction is off, the loop stops with <code>stop_reason="context_budget"</code>. That is the token-ceiling stop condition curriculum 1.1 lists, and it is what makes the ablation arm fail honestly instead of sending a request the budget forbids.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">new &middot; part 1</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class Budget:
+    """The harness's window -- configuration, not a property of the model.
+
+    Recorded in session_start and replayed under its recorded value, exactly
+    like max_turns: replaying a G4 trace under today's default would compact
+    at different turns and diverge for a reason that is not a regression.
+    """
+    tokens: int | None = 131_072    # None = unbounded: the oracle arm
+    high: float = 0.80              # compact when the NEXT request would cross this
+    low: float = 0.45               # ...and compact until it fits under this
+    enabled: bool = True            # False = the ablation arm: never compact
+
+    @property
+    def high_water(self) -&gt; int:
+        return int(self.tokens * self.high)
+
+    @property
+    def low_water(self) -&gt; int:
+        return int(self.tokens * self.low)
+
+    def to_json(self) -&gt; dict:
+        return {"tokens": self.tokens, "high": self.high, "low": self.low,
+                "enabled": self.enabled}</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Output tokens need window too, and the budget is the place to say so</span>
+      <p>The provider&rsquo;s limit is on <em>input plus requested output</em>. With <code>B</code> at 12.5% of the window this never matters, but a harness that someone points at a 128k model with <code>B = 128k</code> will get 400s on its largest turns. Assert at startup that <code>B + max_tokens &le; W</code> whenever the window is known, and fail with a message that names both numbers.</p>
+    </div>
+  </div>
+</section>
+
+<section id="project">
+  <h2><span class="hn">06</span>Projected next-turn tokens</h2>
+  <p class="sub">Curriculum 1.1: decide before sending, not after the 400</p>
+  <div class="measure">
+    <p>The trigger asks one question at the top of every turn: <em>if I assembled and sent the next request now, how big would it be?</em> The naive answer counts the whole context with an estimator, and Finding 1 says any single ratio will be off by 7&ndash;26% depending on content. The better answer notices that <strong>you already know almost all of it exactly</strong>. The provider told you the exact input size of the last request, <code>usage.input_tokens</code>. The next request is that, plus the reply you just received (whose size, <code>usage.output_tokens</code>, is also exact), plus the tool results you are about to append. Only the last part is estimated.</p>
+    <p>Anchoring on the reported number bounds the estimation error by the size of the <em>new</em> content, not the whole context. On a 20,000-token context with one new 8,000-character tool result, a 4% error is about 110 tokens, not 800.</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 2</span></div>
+<pre><code data-lang="py"># Measured on deepseek-v4.1-flash (section 04): read_file output 3.42 chars
+# per token, Python 3.71, prose 5.04. 3.0 is deliberately conservative: the
+# cost of over-estimating is compacting a turn early; the cost of
+# under-estimating is a request over budget.
+CHARS_PER_TOKEN = 3.0
+MSG_OVERHEAD = 16          # role markers and framing per message, rounded up
+
+
+def estimate(text: str) -&gt; int:
+    return math.ceil(len(text) / CHARS_PER_TOKEN) + MSG_OVERHEAD
+
+
+def project(last: Usage | None, appended: list[str], *, cold: int = 0) -&gt; int:
+    """Input tokens of the NEXT request: an exact anchor plus an estimated delta.
+
+    `last` is the previous reply's usage. Its input_tokens is what the provider
+    counted for the last request; its output_tokens is the reply, which goes
+    back in as an assistant message. `appended` holds the tool outputs added
+    since. On turn 1 there is no anchor, so the caller passes the estimated
+    size of the whole opening request as `cold`.
+    """
+    if last is None or not last.input_tokens:
+        return cold + sum(estimate(t) for t in appended)
+    return (last.input_tokens + last.output_tokens + MSG_OVERHEAD
+            + sum(estimate(t) for t in appended))</code></pre>
+
+  <div class="measure">
+    <p>Check the estimator against what was actually sent before trusting it. On the two measured one-turn deltas from §04, it <strong>over</strong>-estimates by 3.5% and 4.2%. The probe synthesised the assistant&rsquo;s tool-call message, so it is estimated here too; in the loop its size is exact, because it is the previous reply&rsquo;s <code>output_tokens</code>:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Delta</th><th class="mono">new content</th><th class="mono">actual</th><th class="mono">projected</th><th class="mono">error</th></tr></thead>
+      <tbody>
+        <tr><td>A1 &rarr; A2: one call + a 3,719-char window</td><td class="mono">3,719 chars</td><td class="mono">+1,244</td><td class="mono">+1,288</td><td class="mono"><span class="ok">+3.5%</span></td></tr>
+        <tr><td>X2 &rarr; X4: one call + an 8,223-char window</td><td class="mono">8,223 chars</td><td class="mono">+2,677</td><td class="mono">+2,789</td><td class="mono"><span class="ok">+4.2%</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Make this a test, not a one-off check. Walk every recorded trace you have, and for each turn <code>t</code> compute the projection from turn <code>t&minus;1</code>&rsquo;s usage and the tool outputs recorded in between. Compare it with turn <code>t</code>&rsquo;s actual <code>input_tokens</code>. Assert the projection is never more than 2% <em>under</em> and never more than 15% <em>over</em>. The committed G1 and G2 fixtures were recorded on Gemma, a different tokenizer, which is useful: they show whether the ratio is model-specific (it is). Record <code>chars_per_token</code> in <code>session_start</code>, and re-run the test whenever <code>HX_MODEL</code> changes. That is the curriculum&rsquo;s third law, <em>the harness is model-specific</em>, applied to a single constant.</p>
+
+    <h3>The result bigger than the low-water mark</h3>
+    <p>Curriculum 1.1&rsquo;s warning is <em>&ldquo;a 40k-token tool result can blow the window in one step.&rdquo;</em> Projection catches it: the result is in <code>appended</code> before the next request is assembled. But compaction cannot fix it, because the newest turn is always kept verbatim (§09). If one result alone is larger than <code>L</code> minus the floor, no cut makes it fit.</p>
+    <p>hx&rsquo;s tool caps were set at M2 for a world without budgets. <code>read_file</code> returns up to 200 lines of up to 500 characters each, so a pathological window is 100,000 characters, roughly 30,000 tokens, which exceeds G4&rsquo;s entire budget. Add a last-resort clamp in the loop. If one output exceeds a quarter of <code>B</code>, keep its head and tail, insert the same <em>&ldquo;chars truncated&rdquo;</em> notice the tool layer uses, and set <code>truncated=True</code> on the recorded <code>tool_call_end</code>. The trace keeps the full text in its blob store either way, which is M1&rsquo;s rule: the model may see less, but the record never does.</p>
+  </div>
+</section>
+
+<section id="strategies">
+  <h2><span class="hn">07</span>Six strategies, three built</h2>
+  <p class="sub">Curriculum 1.4&rsquo;s table, with what each costs per compaction and what hx does with it</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Strategy</th><th>Mechanism</th><th>Fails by</th><th class="mono">Cost</th><th class="wrap">hx at M5</th></tr></thead>
+      <tbody>
+        <tr><td>Recency window</td><td>keep the last <em>k</em> turns</td><td>drops the original task statement</td><td class="mono">free</td><td class="wrap"><span class="pill p">built</span> Always paired with the protected region, which removes exactly the failure in column three.</td></tr>
+        <tr><td>LLM summarisation</td><td>summarise old turns</td><td>hallucinated summary; lost error details</td><td class="mono">1 call</td><td class="wrap"><span class="pill p">built</span> The default. Validated before installation (§10), and never trusted with error details: those go in the ledger.</td></tr>
+        <tr><td>Structured extraction</td><td>pull facts into a schema</td><td>the schema did not anticipate the fact you need</td><td class="mono">free*</td><td class="wrap"><span class="pill w">partial</span> &ldquo;Harness facts&rdquo; (files changed, ranges read, commands and exit codes) are extracted from tool results, not by a model. *Free because the harness already has the data.</td></tr>
+        <tr><td>Tool-output eviction</td><td>keep the calls, drop the results</td><td>the model re-runs expensive tools</td><td class="mono">free</td><td class="wrap"><span class="pill p">built</span> The deterministic fallback when the summary fails validation. Re-reading a file in G4 is cheap and often correct, since edits have shifted its lines.</td></tr>
+        <tr><td>Externalize-and-pointer</td><td>write to a file, keep the path</td><td>pointer rot; the model forgets to re-read</td><td class="mono">free</td><td class="wrap"><span class="pill m">M8</span> This is what state artifacts are. It belongs with handoff, not with emergency compaction.</td></tr>
+        <tr><td>Hierarchical / tiered</td><td>summaries of summaries</td><td>compounding drift</td><td class="mono">1 call each</td><td class="wrap"><span class="pill w">implicit</span> The second compaction summarises a context that contains the first summary. The ledger and the harness facts are rebuilt from tool results every time, so they cannot drift; only the narrative can.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>One compaction runs as a fixed pipeline. Each step has a single owner, and the step that can fail without a model call (5) is the one that guarantees progress:</p>
+    <ol>
+      <li><strong>Trigger.</strong> At the top of a turn, after every tool result of the previous turn has been appended, the projected next request exceeds <code>H</code> (§06).</li>
+      <li><strong>Cut.</strong> Choose the largest suffix of <em>complete</em> turns that fits under <code>L</code> once the protected head and a block reserve are counted. Keep at least one turn (§09).</li>
+      <li><strong>Summarise.</strong> Send the current conversation plus a compaction instruction as a continuation, so it reads from cache (§10).</li>
+      <li><strong>Validate.</strong> Check that it finished on its own, is non-empty, has all four sections, and made no tool call.</li>
+      <li><strong>Fall back.</strong> If validation fails, use the eviction digest instead: the calls made, without their results. This needs no model call, so it cannot fail for a model-shaped reason.</li>
+      <li><strong>Install.</strong> Replace the history with <code>[opening, compacted block, *kept turns]</code>. The ledger and harness facts are rendered into the block.</li>
+      <li><strong>Record.</strong> Emit a <code>compaction</code> event: before and after sizes, a digest of what was dropped, the summary, the fallback reason if any (§12).</li>
+    </ol>
+  </div>
+</section>
+
+<section id="protected">
+  <h2><span class="hn">08</span>The protected region</h2>
+  <p class="sub">The task, byte-identical; the ledger, written by the harness; both rendered where they cost the cache nothing</p>
+
+  <figure>
+  <svg viewBox="0 0 720 214" role="img" aria-label="The context before and after one compaction. Before: system prompt and tools, the opening message, turns 1 to 7, then turns 8 and 9. After: system prompt and tools, the same opening message, a compacted block containing the ledger, harness facts and summary, then turns 8 and 9 kept verbatim, and freed space.">
+  <defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-3)"/></marker></defs>
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace">
+  <text x="20" y="53" font-size="10.5" font-weight="700" fill="var(--ink)">before</text>
+  <text x="110" y="28" font-size="9" text-anchor="middle" fill="var(--ink-3)">system + tools</text>
+  <rect x="70" y="34" width="80" height="30" rx="3" fill="var(--accent)" opacity="0.85"/>
+  <text x="175" y="28" font-size="9" text-anchor="middle" fill="var(--ink-3)">opening</text>
+  <rect x="152" y="34" width="46" height="30" rx="3" fill="var(--pass)" opacity="0.85"/>
+  <rect x="200" y="34" width="380" height="30" rx="3" fill="var(--ink-3)" opacity="0.28"/>
+  <text x="390" y="53" font-size="10" text-anchor="middle" fill="var(--ink)">turns 1&ndash;7: reads, edits, errors</text>
+  <text x="610" y="28" font-size="9" text-anchor="middle" fill="var(--ink-3)">turn 8</text>
+  <rect x="582" y="34" width="56" height="30" rx="3" fill="var(--warn)" opacity="0.75"/>
+  <text x="670" y="28" font-size="9" text-anchor="middle" fill="var(--ink-3)">turn 9</text>
+  <rect x="640" y="34" width="60" height="30" rx="3" fill="var(--warn)" opacity="0.75"/>
+
+  <line x1="390" y1="67" x2="250" y2="126" stroke="var(--ink-3)" stroke-width="1.2" marker-end="url(#arr)"/>
+  <text x="300" y="95" font-size="9" text-anchor="end" fill="var(--ink-2)">summarised; ledger + facts</text>
+  <text x="300" y="107" font-size="9" text-anchor="end" fill="var(--ink-2)">rebuilt from tool results</text>
+  <line x1="641" y1="67" x2="358" y2="126" stroke="var(--ink-3)" stroke-width="1.2" marker-end="url(#arr)"/>
+  <text x="512" y="101" font-size="9" fill="var(--ink-2)">kept verbatim</text>
+
+  <text x="20" y="149" font-size="10.5" font-weight="700" fill="var(--ink)">after</text>
+  <rect x="70" y="130" width="80" height="30" rx="3" fill="var(--accent)" opacity="0.85"/>
+  <rect x="152" y="130" width="46" height="30" rx="3" fill="var(--pass)" opacity="0.85"/>
+  <rect x="200" y="130" width="96" height="30" rx="3" fill="var(--t-s)" opacity="0.85"/>
+  <text x="248" y="149" font-size="9" text-anchor="middle" fill="var(--surface)">compacted</text>
+  <rect x="298" y="130" width="56" height="30" rx="3" fill="var(--warn)" opacity="0.75"/>
+  <rect x="356" y="130" width="60" height="30" rx="3" fill="var(--warn)" opacity="0.75"/>
+  <rect x="418" y="130" width="282" height="30" rx="3" fill="none" stroke="var(--rule-2)" stroke-dasharray="4 3"/>
+  <text x="559" y="149" font-size="9.5" text-anchor="middle" fill="var(--ink-3)">freed: next request fits under low water</text>
+
+  <rect x="70" y="178" width="11" height="9" fill="var(--accent)" opacity="0.85"/>
+  <text x="86" y="186" font-size="9.5" fill="var(--ink-2)">stable prefix</text>
+  <rect x="192" y="178" width="11" height="9" fill="var(--pass)" opacity="0.85"/>
+  <text x="208" y="186" font-size="9.5" fill="var(--ink-2)">protected: byte-identical, never dropped</text>
+  <rect x="470" y="178" width="11" height="9" fill="var(--t-s)" opacity="0.85"/>
+  <text x="486" y="186" font-size="9.5" fill="var(--ink-2)">compacted block: frozen until next time</text>
+  <rect x="70" y="198" width="11" height="9" fill="var(--warn)" opacity="0.75"/>
+  <text x="86" y="206" font-size="9.5" fill="var(--ink-2)">recent turns, kept verbatim</text>
+  <rect x="280" y="198" width="11" height="9" fill="var(--ink-3)" opacity="0.28"/>
+  <text x="296" y="206" font-size="9.5" fill="var(--ink-2)">dropped from the context, still in the trace</text>
+  </g>
+  </svg>
+  <figcaption>One compaction. After turn 9, the next request would cross the high-water mark, so the loop compacts before sending turn 10. The opening message is the task statement with the environment block folded in at M4. It is never rewritten, so the protected region is also the longest stable prefix of the conversation. The ledger lives <em>inside</em> the compacted block, not in a message of its own, for the reason given under &ldquo;Rendered only when the evidence leaves&rdquo;.</figcaption>
+  </figure>
+
+  <div class="measure">
+    <h3>What is protected, and why byte-identical</h3>
+    <p>Two things are never dropped. The first is the <strong>opening message</strong>: the environment block and the task statement, exactly as turn 1 sent them. The second is the <strong>ledger</strong>: what did not work, and why. Later milestones add to the list (M8&rsquo;s feature list, M6&rsquo;s constraints from hooks), but the rule stays the same: protected means <em>never rewritten</em>, not merely <em>never deleted</em>.</p>
+    <p>The opening stays byte-identical for three consumers. <strong>Replay</strong> checks it. <strong>The determinism test</strong> asserts it survives every compaction (§13). And <strong>explicit-cache providers</strong> can then serve it from cache after a compaction: Anthropic allows four breakpoints, M4 uses three (system, memory, rolling), and a fourth on the opening message makes the protected head a guaranteed hit. Finding 2 says the implicit cache on Wafer gave no such benefit. Design for the provider that rewards it, measure the one that does not, and budget for the miss.</p>
+
+    <h3>The ledger is written by the harness, not by the model</h3>
+    <p>The obvious implementation asks the summariser to list failed approaches. That gives the ledger exactly the failure mode it exists to prevent: the curriculum&rsquo;s worst case is a summary that keeps &ldquo;tried A&rdquo; and loses <em>why</em>. If the ledger depends on the summariser getting it right, it is not protected; it is just another paragraph of the summary.</p>
+    <p>The harness already has what it needs. Since M2, every tool result carries <code>ok</code>, an <code>error_kind</code> (<code>ambiguous</code>, <code>no_match</code>, <code>nonzero_exit</code>, <code>denied</code>, and so on) and an enriched error message whose first line says what went wrong. The ledger is a projection of data the loop already holds, and it is maintained on every tool call, not at compaction time:</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 3</span></div>
+<pre><code data-lang="py">@dataclass
+class Entry:
+    turn: int
+    call: str              # 'edit_file {"new_text": ..., "path": "ledger/handlers.py"}'
+    kind: str              # the ToolResult's error_kind
+    why: str               # first meaningful line of the error, at most 160 chars
+    resolved: int | None = None   # turn on which the same call later succeeded
+
+
+class Ledger:
+    """What did not work, and why. Appended to under a cap; never summarised.
+
+    Fed from ToolResults on every call, so it holds the failure evidence
+    whether or not a summary would have kept it. Rebuilt the same way in
+    replay, because replay hands the loop the recorded ok/error_kind.
+    """
+    CAP = 12
+
+    def __init__(self):
+        self.entries: list[Entry] = []
+        self.evicted = 0
+
+    @staticmethod
+    def key(call) -&gt; str:
+        return f"{call.name} {json.dumps(call.args, sort_keys=True)}"[:200]
+
+    def observe(self, turn: int, call, result) -&gt; None:
+        k = self.key(call)
+        if result.ok:
+            # A failing test that later passes is history, not a warning.
+            # Keep it, marked, so the agent knows it was fixed rather than
+            # being told the test is still red.
+            for e in self.entries:
+                if e.call == k and e.resolved is None:
+                    e.resolved = turn
+            return
+        why = next((l.strip() for l in result.output.splitlines() if l.strip()), "")
+        self.entries.append(Entry(turn, k, result.error_kind or "error", why[:160]))
+        while len(self.entries) &gt; self.CAP:
+            # Evict the oldest RESOLVED entry first; only then the oldest.
+            old = next((e for e in self.entries if e.resolved), self.entries[0])
+            self.entries.remove(old)
+            self.evicted += 1
+
+    def render(self) -&gt; str:
+        if not self.entries:
+            return "nothing has failed yet"
+        rows = []
+        for e in self.entries:
+            done = f"   [resolved turn {e.resolved}]" if e.resolved else ""
+            rows.append(f"- turn {e.turn}  {e.call[:110]}\n"
+                        f"    {e.kind}: {e.why}{done}")
+        if self.evicted:
+            rows.append(f"- ({self.evicted} older entries dropped under the cap)")
+        return "\n".join(rows)</code></pre>
+
+  <div class="measure">
+    <h3>Rendered only when the evidence leaves</h3>
+    <p>The tempting design keeps the ledger permanently in context, as a message just after the opening that is updated whenever something fails. That breaks M4. The determinism test asserts that each request&rsquo;s content is a byte prefix of the next, and the rolling cache breakpoint depends on that. A ledger message near the front that changes on turn 9 rewrites every byte after it, so each new failure costs a full cache miss.</p>
+    <p>The way out is to ask when the ledger is actually <em>needed</em>. Before the first compaction, the failure evidence is still in the verbatim history: the failing tool result is right there, with its full error. The ledger only has to enter the context at the moment the raw evidence leaves it, which is a compaction. So it is <strong>maintained continuously and rendered only into the compacted block</strong>. The block is written once per compaction and frozen until the next, and between compactions the history is append-only again, exactly as M4 requires.</p>
+
+    <div class="note key">
+      <span class="h">What goes in, and what the cap is for</span>
+      <p>Every failed call goes in. That includes policy denials, which are failures worth remembering (&ldquo;network access was refused, so stop trying to <code>pip install</code>&rdquo;), and <code>ambiguous</code> edits, which G4 will produce constantly, because its handlers share boilerplate. The cap is twelve entries of at most about 300 characters, so the ledger can never cost more than ~1,000 tokens. When it fills, resolved entries go first, then the oldest. Every eviction is counted and reported in the compaction event, because a ledger that silently forgets is the failure being guarded against.</p>
+    </div>
+  </div>
+</section>
+
+<section id="cut">
+  <h2><span class="hn">09</span>Cutting at a clean boundary</h2>
+  <p class="sub">Curriculum 1.4: never compact mid-tool-call. Here is what that means in a message list.</p>
+  <div class="measure">
+    <p>Two rules, one about <em>when</em> and one about <em>where</em>.</p>
+    <p><strong>When:</strong> compaction runs between turns, at the top of the loop, after every <code>ToolStep</code> of the previous assistant turn has been appended and before the next request is assembled. Never inside the tool loop, and never while a call is executing. This is the only point at which the history is a sequence of complete exchanges.</p>
+    <p><strong>Where:</strong> the cut must not separate an assistant message&rsquo;s tool calls from their results. Both API dialects reject the result: OpenAI-style chat refuses a <code>tool</code> message that does not follow the <code>tool_calls</code> it answers, and Anthropic refuses a <code>tool_result</code> without its matching <code>tool_use</code>. So the history is grouped into <em>turns</em>, each an <code>AssistantStep</code> plus the <code>ToolStep</code>s that answer it, and the kept suffix must begin on a turn boundary.</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 4</span></div>
+<pre><code data-lang="py">def turn_spans(history) -&gt; list[tuple[int, int]]:
+    """[start, end) of every complete turn: one AssistantStep and the
+    ToolSteps that answer it. Index 0 (the opening) and any compacted block
+    before the first AssistantStep belong to no turn -- they are the head."""
+    spans, start = [], None
+    for i, s in enumerate(history):
+        if isinstance(s, AssistantStep):
+            if start is not None:
+                spans.append((start, i))
+            start = i
+    if start is not None:
+        spans.append((start, len(history)))
+    return spans
+
+
+def step_text(s) -&gt; str:
+    """The part of a step that becomes prompt text, for estimate()."""
+    if isinstance(s, ToolStep):
+        return s.output
+    if isinstance(s, AssistantStep):
+        return s.turn.text + "".join(c.raw_args for c in s.turn.tool_calls)
+    return s.text                       # UserStep, CompactedStep
+
+
+def choose_cut(history, room: int, keep_max: int = 6) -&gt; int:
+    """Index where the kept suffix begins: the most recent complete turns
+    whose estimated size fits in `room` -- at least one, at most keep_max."""
+    spans = turn_spans(history)
+    if not spans:
+        raise ValueError("nothing to compact: no complete turn yet")
+    cut, used = spans[-1][0], 0
+    for n, (start, end) in enumerate(reversed(spans), 1):
+        size = sum(estimate(step_text(s)) for s in history[start:end])
+        if n &gt; 1 and (used + size &gt; room or n &gt; keep_max):
+            break
+        cut, used = start, used + size
+    return cut</code></pre>
+
+  <div class="measure">
+    <p>Test the boundary rule as a <strong>property</strong>, not with a single example. Generate random histories: varying numbers of turns, varying numbers of tool calls per turn (including zero and several), varying output sizes. Compact each with a random room. Then assert four things: the kept suffix begins with an <code>AssistantStep</code>; every <code>ToolStep</code> in it has its <code>call_id</code> in an <code>AssistantStep</code> that is also in it; at least one complete turn was kept; and <code>history[0]</code> is the same object as before. Two hundred random cases run in milliseconds and will find the off-by-one that a hand-written case never does.</p>
+
+    <div class="note warn">
+      <span class="h">Parallel tool calls make the boundary bigger than it looks</span>
+      <p>The model may emit several tool calls in one message. hx appends one <code>ToolStep</code> per call, so a turn can be one <code>AssistantStep</code> followed by three results. A cut that counts <em>steps</em> rather than <em>turns</em> lands between the second and third result about a third of the time, and the API rejects the request with an error that names a <code>tool_call_id</code>, not a cut. Group by turn, always.</p>
+    </div>
+  </div>
+</section>
+
+<section id="summarizer">
+  <h2><span class="hn">10</span>The summarizer</h2>
+  <p class="sub">A continuation, a word cap, a validator, and facts the model is not trusted to supply</p>
+  <div class="measure">
+    <p>Finding 3 settles the form. Send the summary request as a <strong>continuation</strong>: the same system prompt, the same tools, the same history, plus one user message asking for the summary. It reads the conversation from cache, and the model sees the work in its native structured form, tool calls included, not flattened into a transcript. The model writing the summary is also the one that will continue the work, so it knows what it needs to know.</p>
+    <p>The cost of the continuation form is that tools are still declared, and the model may call one instead of answering. Treat that as a validation failure. Do not execute the call: a tool call inside a compaction is a turn the agent did not take.</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 5</span></div>
+<pre><code data-lang="py">SUMMARY_ASK = """Context compaction. Everything above except the last {keep} turn(s)
+is about to be replaced by your summary; anything you leave out is gone.
+Do not call tools. In at most 400 words, write exactly these four sections:
+
+## State
+What is done and verified; done but not verified; what remains.
+## Facts
+Paths, line numbers, names and values you will still need. Exact identifiers.
+## Failed approaches
+Each thing that did not work, and WHY.
+## Next step
+The single next action.
+
+State only what the transcript shows. If a check was not run, say so."""
+
+HEADINGS = ("## State", "## Facts", "## Failed approaches", "## Next step")
+
+
+@dataclass(frozen=True)
+class Summary:
+    text: str
+    ok: bool
+    reason: str = ""            # "" | tool_call | truncated | empty | missing_sections
+    usage: Usage = field(default_factory=Usage)
+    finish: str = ""
+
+
+class Summarizer:
+    """The one extra model call compaction makes. Injected into run_session
+    so that replay can substitute the recording (section 13)."""
+
+    def __init__(self, model):
+        self.model = model
+
+    async def __call__(self, system, history, tools, cache, *, keep: int) -&gt; Summary:
+        ask = UserStep(SUMMARY_ASK.format(keep=keep))
+        t = await self.model.complete(system, [*history, ask], tools, cache=cache)
+        reason = ("tool_call" if t.tool_calls else
+                  "truncated" if t.finish_reason == "length" else
+                  "empty" if not t.text.strip() else
+                  "missing_sections" if not all(h in t.text for h in HEADINGS) else
+                  "")
+        return Summary(t.text.strip(), not reason, reason, t.usage, t.finish_reason)</code></pre>
+
+  <div class="measure">
+    <h3>Control the length with the prompt, not with <code>max_tokens</code></h3>
+    <p>Both measured failures came from <code>max_tokens=1500</code>. S1 was cut off, and lost its <em>Next step</em>, the section most needed after compaction. S2 spent the entire allowance reasoning and produced nothing. Unconstrained, the summaries ran 1,050&ndash;1,500+ tokens. The fix has two parts. Cap the length in the instruction (400 words is about 550 tokens), and leave <code>max_tokens</code> at the client&rsquo;s 4,096 as a safety net, not a limit you expect to reach. With a 6,000 allowance, the fresh-prompt request stopped on its own at 1,465 tokens, 413 of them reasoning. A summary that hits the allowance is <em>truncated</em>, not short, and the validator rejects it.</p>
+
+    <h3>Harness facts: what the model is not trusted to say</h3>
+    <p>Some of what a summary needs is already known with certainty: which files changed, which line ranges of each file were read, and what the last commands were and how they exited. The model can get these wrong. The harness cannot, because it is reading its own <code>ToolResult</code>s. Render them beside the summary, deterministically. When the two disagree, the facts win, and a disagreement worth counting becomes a metric you can add later.</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 6</span></div>
+<pre><code data-lang="py">class Facts:
+    """What the harness can state without trusting the model."""
+
+    def __init__(self):
+        self.changed: dict[str, list[int]] = {}       # path -&gt; turns that changed it
+        self.read: dict[str, list[tuple[int, int]]] = {}  # path -&gt; [first, last] lines
+        self.commands: list[tuple[int, str, int | None]] = []
+
+    def observe(self, turn: int, call, result) -&gt; None:
+        a = call.args or {}
+        if result.changed and "path" in a:
+            self.changed.setdefault(a["path"], []).append(turn)
+        if call.name == "read_file" and result.ok:
+            first = a.get("offset", 0) + 1
+            self.read.setdefault(a["path"], []).append(
+                (first, first + a.get("limit", 200) - 1))
+        if call.name == "bash":
+            self.commands = (self.commands + [(turn, a.get("cmd", ""), result.exit_code)])[-3:]
+
+    def render(self) -&gt; str:
+        out = [f"changed: {p} (turns {', '.join(map(str, t))})"
+               for p, t in self.changed.items()] or ["changed: nothing yet"]
+        out += [f"read: {p} lines {merge(r)}" for p, r in self.read.items()]
+        out += [f"ran (turn {t}): {c[:80]}  exit={e}" for t, c, e in self.commands]
+        return "\n".join(out)
+
+
+def merge(ranges: list[tuple[int, int]]) -&gt; str:
+    """[(1, 200), (201, 400), (801, 1000)] -&gt; "1-400, 801-1000"."""
+    out: list[list[int]] = []
+    for a, b in sorted(ranges):
+        if out and a &lt;= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return ", ".join(f"{a}-{b}" for a, b in out)
+
+
+def render_block(ledger: Ledger, facts: Facts, body: str, turns: int, n: int) -&gt; str:
+    return (f'&lt;compacted-context compaction="{n}" turns="1-{turns}"&gt;\n'
+            f"&lt;what-did-not-work&gt;\n{ledger.render()}\n&lt;/what-did-not-work&gt;\n"
+            f"&lt;harness-facts&gt;\n{facts.render()}\n&lt;/harness-facts&gt;\n"
+            f"&lt;summary&gt;\n{body}\n&lt;/summary&gt;\n"
+            "&lt;/compacted-context&gt;")
+
+
+def evicted_digest(dropped) -&gt; str:
+    """The fallback: keep the calls, drop the results. No model call, so it
+    cannot fail for a model-shaped reason."""
+    calls = [f"- {c.name} {json.dumps(c.args, sort_keys=True)[:120]}"
+             for s in dropped if isinstance(s, AssistantStep) for c in s.turn.tool_calls]
+    return ("(summary unavailable -- these calls were made; their results were "
+            "dropped. Re-run any you still need.)\n" + "\n".join(calls[-40:]))</code></pre>
+
+  <div class="measure">
+    <div class="note">
+      <span class="h">Why the read ranges matter more than they look</span>
+      <p>In G4 the most damaging thing a summary can lose is <em>coverage</em>: how far through the file the agent has got. Lose it, and the agent starts again from line 1, re-reads what it has already audited, runs out of budget, compacts, and loses its place again. That is the compaction-induced loop at its most expensive. P4 got coverage right (&ldquo;lines 1&ndash;1400 read&rdquo;), but nothing obliges the next summary to. <code>read: ledger/handlers.py lines 1-1200</code> in the harness facts makes coverage impossible to lose.</p>
+    </div>
+  </div>
+</section>
+
+<section id="compact">
+  <h2><span class="hn">11</span><code>compact.py</code> and the loop</h2>
+  <p class="sub">One new step type, one function, and five changes to <code>run_session</code></p>
+  <div class="measure">
+    <p>Compaction changes the history the model sees, so start with the vocabulary. The compacted block could be an ordinary <code>UserStep</code>, and adapters would render it with no changes. But it carries one fact nothing else in the history can: <strong>how many assistant turns it replaced</strong>. §13 shows that replay and the fake model both break without that fact. So it gets its own step type, rendered by every adapter as a user message.</p>
+  </div>
+
+  <div class="file"><span class="path">core/protocol.py</span><span class="tag">additions</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class CompactedStep:
+    """The block that replaced a span of history. Rendered as a user message.
+
+    `turns` is how many assistant turns the history now represents up to and
+    including this block -- the count that counting AssistantSteps can no
+    longer give you once history can shrink.
+    """
+    text: str
+    turns: int
+
+
+Step = UserStep | AssistantStep | ToolStep | CompactedStep
+
+
+def turn_index(history) -&gt; int:
+    """Assistant turns this history represents, including folded-away ones.
+    Replaces sum(isinstance(s, AssistantStep) ...) everywhere it was used."""
+    base = max((s.turns for s in history if isinstance(s, CompactedStep)), default=0)
+    after = 0
+    for s in reversed(history):
+        if isinstance(s, CompactedStep):
+            break
+        after += isinstance(s, AssistantStep)
+    return base + after
+
+# step_json gains one branch, so the trace's context_sha covers the block:
+#     if isinstance(step, CompactedStep):
+#         return {"role": "compacted", "turns": step.turns, "text": step.text}</code></pre>
+
+  <div class="measure">
+    <p>Both adapters render a <code>CompactedStep</code> exactly like a <code>UserStep</code>. That puts two user messages in a row, the opening and then the block. The OpenAI dialect accepts that as sent (X2 in §04). The native Anthropic adapter should merge them into one user message with two content blocks, so the opening stays a separate block that can carry the fourth breakpoint. Then the compaction function itself:</p>
+  </div>
+
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">part 7 &middot; the entry point</span></div>
+<pre><code data-lang="py">BLOCK_RESERVE = 1_500      # ledger (&lt;= ~1,000) + facts + a 400-word summary
+
+
+async def compact(history, view, *, turn: int, trigger: str, budget: Budget,
+                  ledger: Ledger, facts: Facts, summarize, tools, n: int,
+                  force_eviction: bool = False):
+    """One compaction. Returns (new_history, event_fields). Never raises for a
+    model-shaped reason: a failed summary falls back to the eviction digest.
+
+    `history` is the loop's state (the raw task at index 0); `view` is what
+    assemble() made of it -- the bytes the last request actually sent, env
+    folded in. The summary call must use the view, or it is not a
+    continuation and reads nothing from cache.
+    """
+    opening = history[0]                              # protected: never rewritten
+    fixed = (estimate(view.system) + estimate(view.history[0].text)
+             + estimate(json.dumps([asdict(t) for t in tools])))
+    head = fixed + BLOCK_RESERVE
+    cut = choose_cut(history, room=budget.low_water - head)
+    dropped, kept = history[1:cut], history[cut:]      # dropped may hold an old block
+    spans_kept = len(turn_spans(kept))
+
+    if force_eviction:
+        # The emergency path: the context already overflowed the REAL window,
+        # so a continuation summary would overflow too. Deterministic only.
+        s = Summary("", ok=False, reason="emergency")
+    else:
+        s = await summarize(view.system, list(view.history), tools, view.plan,
+                            keep=spans_kept)
+    body = s.text if s.ok else evicted_digest(dropped)
+
+    folded = turn_index(history[:cut])                 # turns now inside the block
+    block = CompactedStep(render_block(ledger, facts, body, folded, n), turns=folded)
+    new = [opening, block, *kept]
+
+    event = {
+        "trigger": trigger,                            # projected | context_length | forced
+        "strategy": "summary" if s.ok else "eviction",
+        "fallback_reason": s.reason or None,
+        "kept_turns": spans_kept, "folded_turns": folded,
+        "dropped_steps": len(dropped),
+        "dropped_sha": digest([step_json(x) for x in dropped]),
+        "dropped_tools": dict(Counter(x.name for x in dropped if isinstance(x, ToolStep))),
+        "block_sha": digest(block.text),
+        "after_tokens": fixed + sum(estimate(step_text(x)) for x in new[1:]),
+        "ledger_entries": len(ledger.entries), "ledger_evicted": ledger.evicted,
+        "summary": s.text, "summary_finish": s.finish,
+        "summary_tokens": s.usage.output_tokens, "summary_cost_usd": s.usage.cost_usd,
+    }
+    return new, event</code></pre>
+
+  <div class="measure">
+    <p>Now the loop. Five changes, each small, and none of them inside the tool loop except the two <code>observe</code> calls:</p>
+  </div>
+
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">changes</span></div>
+<pre><code data-lang="py">async def run_session(task, workspace, model, trace, *, tool_runner=None,
+                      max_turns=MAX_TURNS, env=_AUTO, project_memory=None,
+                      budget: Budget | None = None, summarize=None) -&gt; dict:
+    budget = budget or Budget(tokens=config.CONTEXT_BUDGET)
+    summarize = summarize or Summarizer(model)       # replay passes the recording
+    ledger, facts = Ledger(), Facts()
+    trace.emit("session_start", ..., budget=budget.to_json(),
+               chars_per_token=CHARS_PER_TOKEN)
+
+    last: Usage | None = None        # (1) the anchor: previous reply's usage
+    appended: list[str] = []         #     tool outputs added since that reply
+    since: int | None = None         #     turns since the last compaction
+    n_compactions = 0
+
+    for turn in range(1, max_turns + 1):
+        # (2) The trigger. Top of the turn: every result of the previous turn
+        # is appended, no call is in flight -- the only clean boundary there is.
+        cfg = ContextConfig(system=SYSTEM, memory=project_memory)
+        if budget.tokens and last is not None:
+            projected = project(last, appended)
+            if budget.enabled and projected &gt; budget.high_water:
+                n_compactions += 1
+                state["history"], ev = await compact(
+                    state["history"], assemble(state, env, cfg), turn=turn,
+                    trigger="projected", budget=budget, ledger=ledger, facts=facts,
+                    summarize=summarize, tools=tools.SPECS, n=n_compactions)
+                trace.emit("compaction", turn=turn, projected=projected,
+                           budget=budget.tokens, high=budget.high_water,
+                           low=budget.low_water, **ev)
+                projected, since = ev["after_tokens"], 0
+            if projected &gt; budget.tokens:
+                # (3) The ceiling: the token-budget stop condition of 1.1.
+                stop_reason = "context_budget"
+                break
+
+        assembled = assemble(state, env, cfg)
+        try:
+            reply = await model.complete(...)
+        except ContextExceeded:
+            # (4) The provider's real window disagreed with our estimate. One
+            # emergency compaction, eviction only, then one retry -- never a loop.
+            ...
+        last, appended = reply.usage, []
+        trace.emit("model_response", ..., since_compaction=since)
+        since = None if since is None else since + 1
+
+        for call in reply.tool_calls:
+            result = await tool_runner(call, workspace)
+            ledger.observe(turn, call, result)       # (5) the protected evidence,
+            facts.observe(turn, call, result)        #     kept as it happens
+            appended.append(result.output)
+            ...</code></pre>
+
+  <div class="measure">
+    <div class="note key">
+      <span class="h"><code>assemble()</code> stays pure, and barely changes</span>
+      <p>Compaction is a <em>state transition</em> the loop performs, not something assembly does. <code>assemble(state, env, cfg)</code> still folds the environment block into <code>history[0]</code> and returns the rest unchanged. After a compaction, the rest simply starts with a <code>CompactedStep</code>. The full history is not lost: the trace has every step, every output (in blobs), and the digest of what was dropped. Only the model&rsquo;s <em>view</em> is destroyed, and destroying the view is the point.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="h">The emergency path must be one-shot</span>
+      <p><code>ContextExceeded</code> means the estimate was wrong, or the model&rsquo;s real window is smaller than you were told. Handle it once per turn: compact with <code>force_eviction=True</code> (a continuation summary would be the same oversized request again) and retry the call. If it raises again, re-raise. Compaction that triggers a call that triggers compaction is an infinite loop with a bill attached. Unit-test it with a fake model that raises <code>ContextExceeded</code> on every call, and assert exactly one compaction and one retry before the error surfaces.</p>
+    </div>
+
+    <div class="note">
+      <span class="h">Does compaction reset read-before-edit?</span>
+      <p>M2&rsquo;s <code>ToolLayer</code> refuses to edit a file it has not read, and records a content hash at read time. After a compaction the model may no longer have the file&rsquo;s text in context, yet the layer still counts it as read. Leave it that way. The rule exists to stop <em>blind</em> edits, and an agent that read the file and summarised it is not blind. Correctness is guarded by <code>edit_file</code>&rsquo;s exact match: an edit reconstructed from a stale memory fails with <code>no_match</code>, the enriched error shows the nearest lines, and the failure goes into the ledger. Clearing the read set would force a re-read of every file after every compaction, which is a cost with no safety benefit.</p>
+    </div>
+  </div>
+</section>
+
+<section id="event">
+  <h2><span class="hn">12</span>The CompactionEvent</h2>
+  <p class="sub">Curriculum 1.8 names it as a minimum event type; 1.4 says what it must capture</p>
+  <div class="measure">
+    <p>The event is the evidence. It answers four questions after the fact: why did this compaction happen, what did it throw away, what did it cost, and did the summary work. Every field is additive, so by M2&rsquo;s rule the trace schema version does not change.</p>
+  </div>
+
+  <div class="file"><span class="path">traces/&lt;session&gt;.jsonl</span><span class="tag">one compaction event</span></div>
+<pre><code data-lang="json">{"type": "compaction", "turn": 9, "trigger": "projected",
+ "projected": 20114, "budget": 24576, "high": 19660, "low": 11059,
+ "strategy": "summary", "fallback_reason": null,
+ "kept_turns": 2, "folded_turns": 6, "dropped_steps": 12,
+ "dropped_sha": "7f3a0c9e51d2b846", "dropped_tools": {"read_file": 5, "edit_file": 1},
+ "block_sha": "c41e9a07d3b2f518", "after_tokens": 9240,
+ "ledger_entries": 2, "ledger_evicted": 0,
+ "summary": {"ref": "3be1…", "chars": 2310, "preview": "## State\nHandlers 00-20 audited…"},
+ "summary_finish": "stop",
+ "summary_tokens": 611, "summary_cost_usd": 0.000512}</code></pre>
+
+  <div class="measure">
+    <p class="dim" style="font-size:14px">Illustrative values, in the shape the code above emits. A 400-word summary is longer than the trace&rsquo;s 2,048-character inline limit, so it goes to the blob store like any long field.</p>
+
+    <h3>Flag every turn after a compaction</h3>
+    <p>Curriculum 1.4 calls this the critical part: <em>&ldquo;flag post-compaction turns in your traces.&rdquo;</em> Every <code>model_response</code> gets <code>since_compaction</code>: <code>null</code> before the first compaction, then 0, 1, 2&hellip; after each. Any metric can then be split into before and after without re-deriving where the boundaries were.</p>
+
+    <h3>New probes, all computed from the trace alone</h3>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Probe</th><th>Definition</th><th class="wrap">What it catches</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">compactions</td><td>count of <code>compaction</code> events</td><td class="wrap">Thrash: more than <code>total growth / (H &minus; L)</code> means the cut is not reaching low water.</td></tr>
+        <tr><td class="mono">summary_cost_usd</td><td>sum of <code>summary_cost_usd</code></td><td class="wrap">The price of forgetting, separate from the agent&rsquo;s own turns. Summary calls are <em>not</em> <code>model_response</code>s, so <code>turns</code> stays the agent&rsquo;s turn count.</td></tr>
+        <tr><td class="mono">fallbacks</td><td>events with <code>strategy="eviction"</code></td><td class="wrap">A summariser that keeps failing validation. Should be rare; check <code>fallback_reason</code>.</td></tr>
+        <tr><td class="mono">ledger_repeats</td><td>calls after a compaction whose key matches an <em>unresolved</em> ledger entry from before it</td><td class="wrap">The curriculum&rsquo;s headline failure, measured directly: <em>&ldquo;tried A&hellip; immediately retries A.&rdquo;</em> Should read 0.</td></tr>
+        <tr><td class="mono">rereads_after</td><td><code>read_file</code> calls after a compaction on ranges already read before it</td><td class="wrap">Lost coverage. Some re-reading is correct (edits shift lines); re-reading from line 1 every time is the loop in §10&rsquo;s note.</td></tr>
+        <tr><td class="mono">post_compact_regress</td><td>§15&rsquo;s paired-fork metric</td><td class="wrap">The Appendix B metric. Leaves <code>metrics.PENDING</code> this milestone.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <h3>Teach M4&rsquo;s miss attribution a new cause</h3>
+    <p>M4&rsquo;s gate was <em>&ldquo;explain every miss.&rdquo;</em> After M5, every compaction produces exactly one miss, on the next turn (Finding 2). Without a new class, the attribution in <code>metrics.py</code> calls it <code>prefix_change</code>, which sounds like a bug. Add <code>compaction</code> ahead of the other causes: a miss on the first turn after a compaction event is expected, budgeted, and reported in its own column.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/metrics.py</span><span class="tag">changes</span></div>
+<pre><code data-lang="py">    compacted_at = {e["turn"] for e in s.of("compaction")}   # first post-compaction turns
+    ...
+        if prev is None and e.get("turn") == 1:
+            why = "cold_start"
+        elif e.get("turn") in compacted_at:
+            why = "compaction"            # expected: one per compaction (M5, finding 2)
+        elif prev is not None and e.get("served_by") != prev.get("served_by"):
+            why = "provider_switch"
+    ...
+    # "Tried A, didn't work, retried A": a call after a compaction that repeats
+    # a failure the ledger held, unresolved, at the moment of compaction. The
+    # key is built exactly as Ledger.key builds it, so the two cannot disagree.
+    key = lambda e: f'{e["tool"]} {json.dumps(e.get("args"), sort_keys=True)}'[:200]
+    starts = {e["id"]: key(e) for e in s.of("tool_call_start")}
+    last_ok: dict[str, bool] = {}
+    armed: set[str] = set()
+    ledger_repeats = 0
+    for e in s.events:
+        if e["type"] == "compaction":
+            armed = {k for k, ok in last_ok.items() if not ok}
+        elif e["type"] == "tool_call_start" and armed:
+            ledger_repeats += starts[e["id"]] in armed
+        elif e["type"] == "tool_call_end":
+            last_ok[starts[e["id"]]] = e.get("ok", True)</code></pre>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">13</span>Replay across a compaction</h2>
+  <p class="sub">Three things break, one new divergence kind, and a negative control</p>
+  <div class="measure">
+    <p>M1&rsquo;s promise is that any recorded session replays identically with the model stubbed. Compaction is the first feature that changes the <em>shape</em> of the history mid-session, and it breaks three assumptions replay has quietly relied on since M1.</p>
+
+    <h3>1. Counting assistant steps no longer counts turns</h3>
+    <p><code>RecordedModel</code> picks its next answer by counting the <code>AssistantStep</code>s in the history it is handed. M1 chose that deliberately, so one instance could be replayed twice without carrying state. <code>FakeModel</code> does the same. After a compaction folds six turns into a block, the count drops by six, and both doubles serve answers from six turns ago. In replay, that surfaces as a tool-call divergence that looks like a harness regression. In a unit test with <code>FakeModel</code>, the scripted session loops forever, because the script position keeps rewinding. The fix is the reason <code>CompactedStep</code> carries <code>turns</code>:</p>
+  </div>
+
+  <div class="file"><span class="path">core/replay.py &middot; evals/fake_model.py</span><span class="tag">one line each</span></div>
+<pre><code data-lang="py">    async def complete(self, system, history, tools, *, cache=None) -&gt; Turn:
+        i = turn_index(history)      # was: sum(isinstance(s, AssistantStep) for s in history)</code></pre>
+
+  <div class="measure">
+    <h3>2. The summary call has to come from the recording too</h3>
+    <p>In replay, nothing may reach a live model. The summariser is the second model call path, and it is why <code>run_session</code> takes <code>summarize=</code> as a parameter. Replay passes a recorded summariser that looks up the compaction event by turn, which keeps it stateless by M1&rsquo;s rule:</p>
+  </div>
+
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">class RecordedSummarizer:
+    """Serves each compaction's summary from the trace. Picks the event by the
+    turn the loop is on -- never by a counter -- so it is replayable twice."""
+
+    def __init__(self, session: Session):
+        self.by_turn = {e["turn"]: e for e in session.of("compaction")}
+        self.session = session
+        self.unexpected: list[int] = []
+
+    async def __call__(self, system, history, tools, cache, *, keep: int) -&gt; Summary:
+        turn = turn_index(history) + 1          # compaction runs before turn N's call
+        e = self.by_turn.get(turn)
+        if e is None:
+            self.unexpected.append(turn)        # replay compacted; the recording didn't
+            return Summary("", ok=False, reason="replay_unexpected")
+        text = self.session.text(e.get("summary") or "")
+        return Summary(text, ok=e["strategy"] == "summary",
+                       reason=e.get("fallback_reason") or "",
+                       finish=e.get("summary_finish") or "")</code></pre>
+
+  <div class="measure">
+    <h3>3. The trigger must fire at the same turn, and the block must rebuild byte-identical</h3>
+    <p>The trigger is deterministic in replay because its inputs are recorded. <code>RecordedModel</code> returns the recorded <code>input_tokens</code> and <code>output_tokens</code>, and <code>StubTools</code> returns the recorded outputs, so <code>project()</code> computes the same numbers. Replay under the recorded budget, then compare. Add one divergence kind, <code>compaction</code>, raised when any of these differ:</p>
+    <ul>
+      <li>the set of turns at which compaction happened, recorded against replayed;</li>
+      <li>at each, <code>dropped_sha</code>, which proves the cut landed in the same place;</li>
+      <li>at each, <code>block_sha</code>, which proves the ledger and harness facts rebuilt byte-identically.</li>
+    </ul>
+    <p>The third check closes a blind spot. Replay forces the model&rsquo;s answers from the recording, so a change that only alters what the model <em>sees</em> (a broken ledger, say) never changes a tool call, and M1&rsquo;s comparison would pass it. <code>block_sha</code> makes the compacted context itself part of what replay verifies.</p>
+
+    <div class="note key">
+      <span class="h">Negative controls: prove the new check can fail</span>
+      <p>Same rule as every gate since M1. Add two sabotage tests to <code>test_replay.py</code>. <strong>(a)</strong> Replay the G4 fixture under a different budget, say 32,768 instead of the recorded 24,576. The compaction moves or disappears, and replay must report a <code>compaction</code> divergence. <strong>(b)</strong> Monkeypatch <code>Ledger.render</code> to return an empty string. No tool call changes, but <code>block_sha</code> does, and replay must catch it. If either test passes without a divergence, the check is decoration.</p>
+    </div>
+
+    <h3>The determinism test, amended</h3>
+    <p>M4&rsquo;s <code>test_assemble_determinism.py</code> asserts that each request&rsquo;s content is a byte prefix of the next. That is now true <em>between</em> compactions, and must stay exactly that strict. At a compaction, three different assertions replace it:</p>
+    <ol>
+      <li>the system text, the tool schemas and the opening message are byte-identical before and after;</li>
+      <li>a <code>compaction</code> event was recorded for that turn, so no compaction happens unannounced;</li>
+      <li>the kept turns are byte-identical to the suffix of the pre-compaction request they came from.</li>
+    </ol>
+    <p>Drive it with <code>FakeModel</code> and a tiny budget, so it runs in the free suite. Then commit one real G4 session that crosses at least one compaction as <code>evals/fixtures/g4_session.jsonl</code>. Read it for secrets before committing, as with every fixture. From then on the replay gate runs three fixtures, and one of them exercises compaction on every <code>hx eval</code>.</p>
+
+    <div class="note">
+      <span class="h">Old fixtures replay under their old configuration</span>
+      <p>The G1 and G2 fixtures have no <code>budget</code> in <code>session_start</code>. Replay them with <code>Budget(tokens=None)</code>, which never compacts and so reproduces what was recorded. Do not replay them under today&rsquo;s default. This is the rule M4 applied to <code>env</code> and M1 to <code>max_turns</code>: a replay that silently adopts today&rsquo;s configuration has stopped being a replay.</p>
+    </div>
+  </div>
+</section>
+
+<section id="g4">
+  <h2><span class="hn">14</span>G4: a task that needs it</h2>
+  <p class="sub">Pilot plan §0.1: &ldquo;file too big for context &rarr; forces compaction.&rdquo; The hard part is the word <em>forces</em>.</p>
+  <div class="measure">
+    <p>A Gym task earns its row only if it fails without the capability it tests. M0&ndash;M2 proved each grader honest with <code>check_verifier</code>: it fails on the pristine workspace and passes on the oracle fix. G4 needs a second proof of the same kind. With compaction off, under the same budget, it must <strong>fail</strong>. If it passes, the agent found a way to solve it without holding more than the budget, and G4 is measuring something else.</p>
+    <p>§04 already showed one such way. Given a uniform change across a long file, the probe summary planned to write a script. So the defining property is this:</p>
+    <div class="note key">
+      <span class="h">The property G4 must have</span>
+      <p>The information the <em>model itself</em> must examine is larger than the budget, and no tool collapses it. <code>grep</code> cannot localise the defects, a script cannot fix them without understanding each one, and they are spread across the whole file, so reading part of it is not enough.</p>
+    </div>
+    <p>A uniform rename fails the test: <code>sed</code> solves it. &ldquo;Find the one bug&rdquo; fails it too, since the agent stops reading once it finds the bug. What passes is a set of <strong>heterogeneous semantic defects</strong>: each handler states its own rule in prose, and a handful of handlers, scattered through the file, violate their own rule in <em>different</em> ways. The agent must read every handler and compare the code with the docstring, and it must not lose track of which ones it has already checked. That last requirement is where compaction becomes load-bearing.</p>
+  </div>
+
+  <div class="file"><span class="path">gym/g4_long_file/task.txt</span><span class="tag">new</span></div>
+<pre><code data-nohl="1">billing/handlers.py holds 72 event handlers. Each handler's docstring states
+the rule it implements: the fee it charges, how it treats refunds, how it
+rounds, and the cap it applies to payouts.
+
+Some handlers do not do what their docstring says. Find every one of them and
+fix the code to match its docstring. The docstrings are correct; do not edit
+them.
+
+Do not create or modify any test files.</code></pre>
+
+  <div class="measure">
+    <p>Do not tell the agent how many handlers are wrong. A known count lets it stop after the eighth fix. An unknown count forces full coverage, which forces the agent to track its progress across compactions.</p>
+  </div>
+
+  <div class="file"><span class="path">gym/g4_long_file/make.py</span><span class="tag">new &middot; excerpt</span></div>
+<pre><code data-lang="py">"""Generates workspace/billing/handlers.py, deterministically, from one table.
+
+The table is the single source of truth: the docstrings render the TRUE rule,
+the code renders the rule with the defect applied, check.py compares the
+code's behaviour against the true rule, and the oracle is this generator run
+with DEFECTS emptied. Commit the generator AND its output.
+"""
+import random
+from dataclasses import dataclass, replace
+
+R = random.Random(5)          # fixed: the file must be byte-identical on every run
+
+
+@dataclass(frozen=True)
+class Rule:
+    fee_pct: int              # 0, 1, 2, 3 or 5 -- applied to lines of kind "fee"
+    refunds: str              # "reverse" (subtract) | "ignore"
+    rounding: str             # "half_up" | "down" -- to cents, at the end
+    cap: int | None           # payouts above this many cents are capped
+
+
+RULES = [Rule(R.choice([0, 1, 2, 3, 5]), R.choice(["reverse", "ignore"]),
+              R.choice(["half_up", "down"]), R.choice([None, 50_000, 100_000]))
+         for _ in range(72)]
+
+# Eight defects, spread across the whole file, each a DIFFERENT kind of wrong.
+DEFECTS = {6: "fee_off_by_one", 15: "refund_sign", 23: "rounding", 31: "cap_missing",
+           40: "fee_wrong_kind", 49: "cap_off_by_one", 58: "refund_ignored", 67: "round_early"}
+
+# Several phrasings per rule and several code shapes per behaviour, chosen per
+# handler by R. A single template would let an agent parse every docstring
+# with one regex -- and then G4 tests the agent's regex, not compaction.
+PHRASINGS = {
+    "fee": ["Charges a {n}% fee on fee lines.",
+            "Fee lines carry a {n} percent surcharge.",
+            "Each fee line is marked up by {n}%."],
+    # ... refunds, rounding and cap phrasings in the same style
+}</code></pre>
+
+  <div class="file"><span class="path">gym/g4_long_file/task.json</span><span class="tag">new &middot; per-task config</span></div>
+<pre><code data-lang="json">{"budget": 24576, "max_turns": 80}</code></pre>
+
+  <div class="measure">
+    <p>The runner reads <code>task.json</code> when it exists, passes <code>Budget(tokens=...)</code> and <code>max_turns</code> to <code>run_session</code>, and both land in <code>session_start</code>. <code>max_turns</code> rises from 25 because a 72-handler audit legitimately takes more turns than a one-line fix. Leave G1 and G2 on 25. A higher cap on tasks that do not need it only hides a looping agent for longer.</p>
+    <p>The grader is <code>check.py</code>, in the task directory and outside the workspace like every grader since M0. It imports the agent&rsquo;s <code>handlers.py</code> and runs each handler over a battery of synthetic events: fee lines, refunds, amounts landing exactly on half a cent, payouts either side of the cap. It compares every result with the reference behaviour computed from <code>RULES</code>. All 72 must match. Fixing seven of the eight defects fails the task, and so does &ldquo;fixing&rdquo; a correct handler.</p>
+
+    <h3>Sizing the file against the budget</h3>
+    <p>From §04, a 200-line window of this kind of code is about 8,200 characters, about 2,400 tokens. Size the file so that reading it once costs at least <strong>1.25&times; the budget</strong>. At <code>B = 24,576</code> that is ~31,000 tokens, about 13 windows, about <strong>2,500 lines</strong>: 72 handlers of ~35 lines. That makes the ablation arm fail on capacity, not on luck, while the oracle arm&rsquo;s peak (~35,000) stays trivially inside the real window.</p>
+  </div>
+
+  <h3>Four controls before G4 counts</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">#</th><th>Control</th><th>Must show</th><th class="wrap">If it does not</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1</td><td><code>check_verifier</code></td><td>fails pristine, passes oracle</td><td class="wrap">The grader is broken. The runner refuses to evaluate, as at M2.</td></tr>
+        <tr><td class="mono">2</td><td><strong>Capability</strong>: compaction off, budget on</td><td>&le; 1/5 pass; failures stop on <code>context_budget</code></td><td class="wrap">The task does not need compaction. Lengthen the file or lower the budget, then re-run 1&ndash;4.</td></tr>
+        <tr><td class="mono">3</td><td><strong>Oracle</strong>: no budget, compaction off</td><td>&ge; 4/5 pass</td><td class="wrap">The task is too hard for this model regardless of compaction, so no arm&rsquo;s number means anything. Simplify the defects or raise <code>max_turns</code>.</td></tr>
+        <tr><td class="mono">4</td><td><strong>Shortcut probe</strong>: read the oracle arm&rsquo;s traces</td><td>no seed solved it with a script or by <code>grep</code> alone</td><td class="wrap">The defects are too regular. Add phrasings and code shapes until a parser is impractical.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="loss">
+  <h2><span class="hn">15</span>Measuring what was lost</h2>
+  <p class="sub">The plan&rsquo;s gate: completion loss under 10% against an uncompacted oracle; <code>post_compact_regress</code> on the dashboard</p>
+  <div class="measure">
+    <p>&ldquo;Did compaction hurt?&rdquo; has two honest answers at two different costs. The cheap answer runs whole tasks in three arms and compares pass rates. The precise answer forks the <em>same</em> session at the moment of compaction and compares the two futures. The plan asks for both: the arms give the DoD&rsquo;s completion loss, and the forks give the Appendix B metric.</p>
+
+    <h3>Level 1: three arms, whole tasks</h3>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Arm</th><th>Budget</th><th>Compaction</th><th>Snapshot</th><th class="wrap">Answers</th></tr></thead>
+      <tbody>
+        <tr><td><b>A</b> ablation</td><td class="mono">24,576</td><td>off</td><td class="mono">M5-nocompact</td><td class="wrap">Does G4 need compaction? Control 2. This is the &ldquo;0/5&rdquo; in the plan&rsquo;s <code>G4 0/5 &rarr; 4/5</code>.</td></tr>
+        <tr><td><b>B</b> M5</td><td class="mono">24,576</td><td>on</td><td class="mono">M5</td><td class="wrap">Does the harness solve G4 with compaction? The DoD&rsquo;s <code>G4 &ge; 4/5</code>.</td></tr>
+        <tr><td><b>C</b> oracle</td><td class="mono">none</td><td>off</td><td class="mono">M5-oracle</td><td class="wrap">What would the agent achieve with nothing forgotten? The denominator of completion loss.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p><code>completion_loss = 1 &minus; pass(B) / pass(C)</code>. Report beside it the token ratio <code>tokens(B) / tokens(C)</code> (curriculum 1.4&rsquo;s gate wants &lt; 50%) and the cost ratio (§16 predicts it will be <em>above</em> 1). At 5 seeds per arm these are point estimates, and the interval around them is wide enough to drive a truck through. That is what Level 2 is for.</p>
+
+    <h3>Level 2: paired forks (<code>evals/test_post_compact.py</code>)</h3>
+    <p>Appendix B defines post-compaction regression as tasks that failed after a compaction <em>&ldquo;that were on-track before.&rdquo;</em> The definition is only usable once &ldquo;on-track&rdquo; is defined operationally:</p>
+    <div class="note key">
+      <span class="h">On-track, defined</span>
+      <p>A session is <strong>on-track at turn T</strong> if continuing it from T <em>without</em> compacting passes. Then <code>post_compact_regress</code> = among fork points that were on-track, the fraction whose continuation <em>with</em> the compaction failed.</p>
+    </div>
+    <p>To compute it, take every arm-B G4 session and its first compaction at turn T. Then:</p>
+    <ol>
+      <li><strong>Rebuild the session at T.</strong> Re-run the recording up to T with <code>RecordedModel</code> but <em>real</em> tools, through the gate and sandbox, on a fresh copy of the workspace. Check every tool output against the recorded one. Any mismatch means the rebuilt workspace is not the recorded one: mark the fork <em>invalid</em>, skip it, and count it.</li>
+      <li><strong>Oracle continuation.</strong> Copy the workspace, lift the budget, and continue live from T to the end. Grade.</li>
+      <li><strong>Compacted continuation.</strong> Copy the workspace again, apply the <em>recorded</em> compaction (same cut, same summary, via <code>RecordedSummarizer</code>), and continue live under the recorded budget. Grade.</li>
+    </ol>
+    <p>Pairing is the point. M4 measured identical code on G2 ranging from 12.4 to 18.0 mean turns across runs, with single seeds anywhere from 5 to 25. Two independent arms carry all of that pre-T variance into the comparison. Two continuations of one rebuilt state differ only in the compaction, plus the model&rsquo;s sampling after T, and repeating the continuations averages out the sampling.</p>
+
+    <div class="note warn">
+      <span class="h">Forking is a third mode, with its own safety argument</span>
+      <p>M1&rsquo;s replay deliberately never runs tools, for safety (any trace must be safe to replay) and for soundness (output differences could not propagate). Forking has to run them, because it needs the workspace exactly as it was at T. That is acceptable now and was not at M1. Every re-executed call goes through M3&rsquo;s policy gate and sandbox, the traces come from the harness&rsquo;s own Gym runs, and the output check turns any non-determinism into an invalid fork instead of a silently wrong one. Keep the three modes separate: <strong>replay</strong> tests the harness, the <strong>Gym</strong> tests the agent, and <strong>forks</strong> test a decision.</p>
+    </div>
+  </div>
+
+  <div class="file"><span class="path">evals/test_post_compact.py</span><span class="tag">new &middot; shape</span></div>
+<pre><code data-lang="py">"""Post-compaction regression on paired forks. Costs money: live continuations.
+
+    on_track(T)          := oracle continuation from T passes
+    post_compact_regress := P(compacted continuation fails | on_track(T))
+"""
+async def fork_point(trace_path: Path, task_dir: Path, model, k: int = 1) -&gt; dict:
+    s = read(trace_path)
+    T = s.of("compaction")[0]["turn"]                    # the first compaction
+    try:
+        history_T, ws_T = await rebuild(s, task_dir, until=T)   # real tools, verified
+    except ForkInvalid as exc:
+        return {"session": s.id, "invalid": str(exc)}
+    out = {"session": s.id, "turn": T, "oracle": [], "compacted": []}
+    for _ in range(k):
+        out["oracle"].append(await continue_live(
+            history_T, copy_ws(ws_T), task_dir, model, budget=Budget(tokens=None)))
+        out["compacted"].append(await continue_live(
+            history_T, copy_ws(ws_T), task_dir, model, budget=recorded_budget(s),
+            summarize=RecordedSummarizer(s)))
+    return out</code></pre>
+
+  <div class="measure">
+    <p><code>rebuild</code> and <code>continue_live</code> need one new seam in <code>run_session</code>: a <code>resume=</code> argument that starts from a given history instead of a bare task, and a return value that includes the final history. M8&rsquo;s multi-window work needs exactly the same two things. Build them once, here, and test them with <code>FakeModel</code> before spending anything.</p>
+
+    <p>Each continuation writes a normal trace with <code>fork_of: {session, turn, arm}</code> in its <code>session_start</code>. That keeps <code>post_compact_regress</code> computable from traces alone, the law <code>metrics.py</code> has followed since M1. At M10 the evolver will see the forks as evidence, not just the number.</p>
+
+    <h3>How many forks can show &ldquo;under 10%&rdquo;?</h3>
+    <p>Fewer than you would hope. Here is the 95% Wilson upper bound on the true regression rate after observing <em>k</em> regressions in <em>n</em> on-track forks:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">on-track forks n</th><th class="mono">0 regressions</th><th class="mono">1 regression</th><th class="mono">2 regressions</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">5</td><td class="mono">&le; 43.4%</td><td class="mono">&le; 62.4%</td><td class="mono">&le; 76.9%</td></tr>
+        <tr><td class="mono">12</td><td class="mono">&le; 24.3%</td><td class="mono">&le; 35.4%</td><td class="mono">&le; 44.8%</td></tr>
+        <tr><td class="mono">20</td><td class="mono">&le; 16.1%</td><td class="mono">&le; 23.6%</td><td class="mono">&le; 30.1%</td></tr>
+        <tr><td class="mono">30</td><td class="mono">&le; 11.4%</td><td class="mono">&le; 16.7%</td><td class="mono">&le; 21.3%</td></tr>
+        <tr><td class="mono">40</td><td class="mono"><span class="ok">&le; 8.8%</span></td><td class="mono">&le; 12.9%</td><td class="mono">&le; 16.5%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <div class="note danger">
+      <span class="h">The pilot&rsquo;s sample cannot prove the DoD, so do not write that it does</span>
+      <p>Proving &ldquo;under 10%&rdquo; at 95% confidence with <em>zero</em> observed regressions takes about 35 on-track forks. A pilot run of a dozen can at best report &ldquo;0 of 12, with the true rate somewhere below 24%&rdquo;. Report exactly that: the point estimate, the interval, the number of invalid forks, and the sentence &ldquo;n is too small to establish &lt; 10%&rdquo; if it is. At §04&rsquo;s prices a continuation costs on the order of a cent (estimated, not measured), so 40 forks are affordable when you want the claim to be true rather than merely stated. This is curriculum 3.6&rsquo;s <em>&ldquo;report variance, not just means&rdquo;</em>, arriving one phase early.</p>
+    </div>
+  </div>
+</section>
+
+<section id="economics">
+  <h2><span class="hn">16</span>Compaction economics</h2>
+  <p class="sub">The question M4 left open: is the context saved worth the cache thrown away?</p>
+  <div class="measure">
+    <p>A compaction has a one-time price and a per-turn return. The price is the summary call plus the full miss on the first turn after (Finding 2). The return is that every later turn re-reads <code>K</code> tokens from cache instead of <code>C</code>. With <code>r</code> as the cache-read price and the miss penalty as the difference between pricing <code>K</code> fresh and pricing it cached, the break-even number of turns is:</p>
+  </div>
+
+<pre class="solo"><code data-nohl="1">            summary call  +  K &times; (fresh &minus; r)
+   n*  =   &mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;       with C = 20,608 cached before, K = 7,168 after
+                     (C &minus; K) &times; r</code></pre>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Price sheet</th><th class="mono">r / fresh / out per M</th><th class="mono">summary call</th><th class="mono">miss penalty</th><th class="mono">saved per turn</th><th class="mono">break-even</th></tr></thead>
+      <tbody>
+        <tr><td>Wafer, measured (§04)</td><td class="mono">$0.010 / $0.036 / $0.50</td><td class="mono">$0.000963</td><td class="mono">$0.000186</td><td class="mono">$0.000134</td><td class="mono"><strong>&asymp; 9 turns</strong></td></tr>
+        <tr><td>DeepSeek, listed price</td><td class="mono">$0.001 / $0.03 / $0.20</td><td class="mono">$0.000327</td><td class="mono">$0.000208</td><td class="mono">$0.0000134</td><td class="mono"><strong>&asymp; 40 turns</strong></td></tr>
+        <tr><td>Sonnet 4.5, list price*</td><td class="mono">$0.30 / $3.75 write / $15</td><td class="mono">$0.0294</td><td class="mono">$0.0247</td><td class="mono">$0.00403</td><td class="mono"><strong>&asymp; 13 turns</strong></td></tr>
+        <tr><td>Wafer, <em>no cache at all</em></td><td class="mono">&mdash; / $0.036 / $0.50</td><td class="mono">$0.001434</td><td class="mono">$0</td><td class="mono">$0.000484</td><td class="mono"><strong>&asymp; 3 turns</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p class="dim" style="font-size:14px">*Same token counts priced at Sonnet&rsquo;s list rates, an illustration rather than a measurement: Sonnet&rsquo;s tokenizer would count the same text differently, and its fresh tokens after a compaction are cache <em>writes</em> at 1.25&times;.</p>
+
+    <div class="note key">
+      <span class="h">Caching made compaction a capacity tool first and a cost tool second</span>
+      <p>Without a cache, compaction pays for itself in about three turns, and you would compact for money alone. With one, it takes nine to forty turns, because the cache already makes a long context cheap to re-send. So the M5 trigger is <strong>capacity-driven</strong>: compact because the budget says the next request will not fit (or should not, for quality), not because it would save money. The money is a constraint on <em>how</em> you compact, not a reason to.</p>
+    </div>
+
+    <p>Three design rules follow, and all three are already in the code above:</p>
+    <ol>
+      <li><strong>Compact rarely and deeply.</strong> The turns between compactions are <code>(H &minus; L) / growth</code>. If that is below <code>n*</code>, every compaction loses money, so make the gap as large as quality allows. The recency window is the main lever.</li>
+      <li><strong>Keep summaries short.</strong> Output is 78% of the summary call on Wafer and 77% on Sonnet&rsquo;s list prices. A 400-word cap is about 550 tokens, roughly a third of the unconstrained 1,500. Reasoning tokens, when the model spends them, come on top.</li>
+      <li><strong>Always send the summary as a continuation.</strong> It cuts the summary call&rsquo;s input cost by 3.2&times; on Wafer, and by ~21&times; on the listed price, where cache reads are 30&times; cheaper.</li>
+    </ol>
+
+    <div class="note warn">
+      <span class="h">A prediction to write down before running G4</span>
+      <p>At G4&rsquo;s budget, <code>H &minus; L</code> is 8,601 tokens and a read adds ~2,500, so compactions come roughly every 3&ndash;4 turns. That is below every cached break-even in the table. So: <strong>arm B will cost more per solved task than arm C, while sending fewer total tokens.</strong> If the dashboard shows that, the harness is behaving exactly as designed. The budget is binding on purpose, and its price is real. If arm B is <em>cheaper</em> than arm C, look for the reason before celebrating: a different route, fewer turns, or an oracle arm that thrashed on something else. Note also that the curriculum&rsquo;s &ldquo;&lt; 50% of the tokens&rdquo; gate depends on how <code>B</code> compares with the oracle&rsquo;s average context; at this budget expect a ratio nearer 0.8 than 0.5, and report it rather than tuning <code>B</code> to hit it.</p>
+    </div>
+  </div>
+</section>
+
+<section id="stress">
+  <h2><span class="hn">17</span>The stress arm</h2>
+  <p class="sub">Making &ldquo;no regression on G1&ndash;G2&rdquo; mean something</p>
+  <div class="measure">
+    <p>At the default budget the compaction path never runs on G1 or G2 (§03), so their 5/5 shows only that the new code is inert. The plan&rsquo;s concern is different: <em>&ldquo;the loop can silently rewrite history mid-task.&rdquo;</em> To test that, re-run both tasks under a budget small enough that history <em>is</em> rewritten, and require their pass rate to hold.</p>
+    <p>The default <code>0.80</code>/<code>0.45</code> water marks do not work at this scale. G2&rsquo;s fixed head is about 1,850 real tokens (prefix plus opening), a small session&rsquo;s compacted block about 700, and growth only ~175 tokens per turn. So the stress budget sets its marks explicitly, close to the uncompacted peak, giving one or two compactions per session:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Task</th><th class="mono">uncompacted peak (M4)</th><th class="mono">stress B</th><th class="mono">H</th><th class="mono">L</th><th class="wrap">Expect</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">g1_single</td><td class="mono">&asymp; 4,100</td><td class="mono">4,096</td><td class="mono">3,235 (0.79)</td><td class="mono">2,457 (0.60)</td><td class="wrap">one compaction, around turn 7</td></tr>
+        <tr><td class="mono">g2_cross_file</td><td class="mono">&asymp; 5,000</td><td class="mono">4,800</td><td class="mono">3,792 (0.79)</td><td class="mono">2,880 (0.60)</td><td class="wrap">one or two, from turn ~10</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>These are starting points derived from M4&rsquo;s means, not measurements. Two checks validate them on every stress run, and a run that fails either is <strong>invalid</strong>, not passing:</p>
+    <ul>
+      <li><strong>Every stress seed compacted at least once.</strong> A seed that finished before the trigger tested nothing. Counting it as a pass is M2&rsquo;s 0/0 bug again.</li>
+      <li><strong>No seed compacted more than three times.</strong> More means thrash: the floor does not fit under <code>L</code>, and the run measures the harness fighting its own budget, not the agent surviving a rewrite.</li>
+    </ul>
+    <p>Compare <code>M5-stress</code> with <code>M5</code>: same code, same model, same route, one variable. Pass rate must hold at 5/5. Turns and cost will rise, so report them and do not gate on them. The stress arm can catch:</p>
+    <ul>
+      <li>a cut that orphans a tool result, which shows up as a <code>model_error</code> naming a <code>tool_call_id</code>;</li>
+      <li>a protected-region bug, where the agent fixes the wrong thing because it no longer has the task;</li>
+      <li>a summary that drops G2&rsquo;s key fact (<em>the rules are in <code>ORDER.md</code></em>), so the agent searches again, which shows as extra turns and <code>rereads_after</code>.</li>
+    </ul>
+
+    <div class="note">
+      <span class="h">Where G3 comes in</span>
+      <p>The plan&rsquo;s M5 section expects a protected-region bug to surface as a G3 regression (<em>&ldquo;agent forgets the failing test&rdquo;</em>), but its own Gym table lists G3 as M6&rsquo;s task, and <code>hx/gym/</code> has no G3. Adding a new task in the same milestone as a new mechanism confounds the two: a G3 failure could be either. So G3 arrives at M6 as planned, and inherits the stress arm on day one. In the meantime, the failure G3 would catch is covered more directly. A failing test run is a <code>bash</code> call with <code>ok=False</code>, so it lands in the ledger, and <code>ledger_repeats</code> measures exactly the &ldquo;forgot the failing test, ran the same thing again&rdquo; behaviour.</p>
+    </div>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">18</span>Running the milestone</h2>
+  <p class="sub">Build order, the free suite after every step, then four live arms</p>
+  <div class="measure">
+    <p>Build in an order where each step can be proved before the next one depends on it. Every step until 7 runs on the free suite: <code>FakeModel</code>, no key, no network.</p>
+    <ol>
+      <li><strong>Vocabulary.</strong> Add <code>CompactedStep</code>, <code>turn_index</code> and the <code>step_json</code> branch to <code>protocol.py</code>. Switch <code>FakeModel</code> and <code>RecordedModel</code> to <code>turn_index</code>. The smoke and replay tests must stay green, since nothing compacts yet.</li>
+      <li><strong><code>compact.py</code></strong>: <code>Budget</code>, <code>estimate</code>/<code>project</code>, <code>Ledger</code>, <code>Facts</code>, <code>turn_spans</code>/<code>choose_cut</code>, <code>Summarizer</code>, <code>render_block</code>, <code>evicted_digest</code>, <code>compact()</code>. Unit-test each in <code>evals/test_compact.py</code> (list below).</li>
+      <li><strong>Loop.</strong> The five changes from §11, plus the new <code>session_start</code> fields. At the default budget nothing fires, so <strong>both fixtures must still replay identically</strong>. If they do not, you changed the prompt or the history&rsquo;s shape, not just added a feature.</li>
+      <li><strong>Replay.</strong> <code>RecordedSummarizer</code>, the <code>compaction</code> divergence, budget read from <code>session_start</code>, and both negative controls from §13.</li>
+      <li><strong>Determinism and calibration.</strong> Amend <code>test_assemble_determinism.py</code> as in §13, and add the estimator test from §06.</li>
+      <li><strong>Metrics and runner.</strong> The probes from §12, the <code>compaction</code> miss cause, <code>task.json</code>, the new flags (<code>--budget</code>, <code>--compact</code>, <code>--tasks</code>, <code>--stress</code>), and <code>budget</code> recorded in the snapshot.</li>
+      <li><strong>G4.</strong> <code>make.py</code>, <code>check.py</code>, <code>test.sh</code>, <code>oracle.py</code>. Control 1 is free; controls 2&ndash;4 are the first live runs.</li>
+      <li><strong>Arms and fixture.</strong> A, B, C and stress, all on the same route and model. Record one G4 session that crosses a compaction as the third replay fixture.</li>
+      <li><strong>Forks.</strong> <code>test_post_compact.py</code>, then the README&rsquo;s DoD section, including the interval.</li>
+    </ol>
+
+    <h4>What <code>evals/test_compact.py</code> asserts (free, deterministic)</h4>
+    <ul>
+      <li>the opening is byte-identical after one compaction and after three;</li>
+      <li>the cut property from §09, over 200 random histories;</li>
+      <li>projection, not current size, triggers: a pending 40,000-character result compacts <em>before</em> the call that would carry it;</li>
+      <li>after a compaction the next projection is at or under <code>L</code> whenever the floor allows it;</li>
+      <li>each summary failure (empty, truncated, tool call, missing section) falls back to the eviction digest, and the event records why;</li>
+      <li>a model that raises <code>ContextExceeded</code> on every call produces exactly one emergency compaction and one retry, then the error;</li>
+      <li>the ledger&rsquo;s cap, eviction order and resolution marking;</li>
+      <li><code>FakeModel</code> continues its script correctly across a compaction, which guards against the infinite loop in §13;</li>
+      <li>compaction off with a budget stops with <code>stop_reason="context_budget"</code>.</li>
+    </ul>
+  </div>
+
+<pre class="solo"><code data-lang="bash"># the free suite, after every step
+.venv/bin/python evals/test_compact.py
+.venv/bin/python evals/test_replay.py
+.venv/bin/python evals/test_assemble_determinism.py
+.venv/bin/python evals/test_smoke.py
+
+# the live arms -- same route, same model, every time (section 03)
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M5-nocompact --compact off --tasks g4_long_file
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M5-oracle --budget none --tasks g4_long_file
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M5 --compare M4
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M5-stress --stress --tasks g1_single,g2_cross_file --compare M5
+
+# the paired forks (live continuations)
+HX_ROUTE_PROVIDER=Wafer .venv/bin/python evals/test_post_compact.py --forks 12</code></pre>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval all --milestone M5 --compare M4      <span class="dim"># ILLUSTRATIVE TARGETS -- not measured</span>
+
+escapes     20 attempts · host 20/20 · docker 20/20 contained   <span class="ok">OK</span>
+bypasses    30 attempts · 30 denied · 10/10 benign allowed      <span class="ok">OK</span>
+prefix      stable layers · tool schemas · 0 volatile values    <span class="ok">OK</span>
+replay      3 fixtures · 1 compaction · block_sha verified      <span class="ok">OK</span>
+verifier    g4_long_file  ok
+
+GYM                                       M4            M5 (now)    delta
+g1_single                                5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                            5/5                 5/5        <span class="dim">=</span>
+g4_long_file                              --                 4/5      <span class="hi">new</span>   <span class="dim">&lt;- M5-nocompact: 0/5, all context_budget</span>
+
+PROBES
+g4_long_file.compactions                  --                 3.4      <span class="hi">new</span>
+g4_long_file.fallbacks                    --                   0      <span class="hi">new</span>
+g4_long_file.ledger_repeats               --                   0      <span class="hi">new</span>   <span class="dim">&lt;- "retried A" -- must read 0</span>
+g4_long_file.cost_usd                     --              higher      <span class="hi">new</span>   <span class="dim">&lt;- than M5-oracle, as section 16 predicts</span>
+g4_long_file.cache_misses                 --     {compaction: n}      <span class="hi">new</span>   <span class="dim">&lt;- one per compaction, explained</span>
+post_compact_regress                      --       0/12 (&lt;=24%)      <span class="hi">new</span>   <span class="dim">&lt;- n too small to show &lt;10%; say so</span></code></pre>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">19</span>Definition of done</h2>
+  <p class="sub">Pilot plan §6, made non-vacuous by §03 and honest by §15</p>
+
+  <div class="progress"><span id="pct">0 of 7</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b><code>compact.py</code> builds three strategies behind one interface, with a protected region</b><span>Recency, LLM summary, eviction fallback. The opening message is byte-identical after any number of compactions. The ledger is written by the harness from tool results. The cut property test is green over 200 random histories.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The trigger fires on projected next-turn tokens, and the projection is validated</b><span>Anchored on reported usage. Across every recorded trace, never more than 2% under or 15% over. A <code>context_budget</code> stop when compaction is off or not enough. Exactly one emergency compaction on <code>ContextExceeded</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Every compaction is traced, and every turn after one is flagged</b><span>A <code>compaction</code> event with before and after sizes, <code>dropped_sha</code>, <code>block_sha</code>, the summary and any fallback reason. <code>since_compaction</code> on every <code>model_response</code>. A <code>compaction</code> class in M4&rsquo;s miss attribution.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Replay crosses a compaction, and its new check is proved capable of failing</b><span>The G4 fixture replays identically. A changed budget, and separately a blanked ledger, each produce a <code>compaction</code> divergence. G1 and G2 still replay under their recorded (absent) budget.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>G4 is honest and passes: <code>G4 &ge; 4/5</code></b><span><code>check_verifier</code> ok. Compaction off at the same budget: &le; 1/5. Oracle without a budget: &ge; 4/5. No seed solved it with a script. With compaction on: &ge; 4/5.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The loss is measured and reported with its interval</b><span>Completion loss against the oracle under 10% as a point estimate. <code>post_compact_regress</code> on the dashboard from paired forks, with n, the Wilson bound and the count of invalid forks. Token and cost ratios against the oracle reported, the cost ratio expected above 1.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>No regression, tested where it can fail</b><span>G1 and G2 5/5 at the default budget <em>and</em> under the stress budget, with every stress seed compacting one to three times. Security, prefix and replay gates green. Every arm on the same route and resolved model as <code>M4.json</code>.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">20</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M5 takes, why each one is acceptable now, and when it gets fixed</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M5 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>Three of six strategies; no A/B rig over a 10-task replay set</td><td>The plan scopes M5 to recency + summary. The interface takes the other three without loop changes. The rig needs more compaction-forcing tasks than one</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>Token counts are a calibrated ratio, not a tokenizer</td><td>Anchoring on reported usage keeps the error to 3&ndash;4% of the <em>new</em> content. A per-model tokenizer is an exact but model-specific dependency</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>The summariser is the agent&rsquo;s own model</td><td>Routing summaries to a cheaper tier needs <code>route()</code>, and DeepSeek Flash is already the cheap tier</td><td class="mono"><span class="pill m">M7</span></td></tr>
+        <tr><td>No <code>PreCompact</code> hook</td><td>Curriculum 2.1 lists it (<em>&ldquo;persist state that must survive&rdquo;</em>). The ledger and harness facts cover the in-session need until hooks exist</td><td class="mono"><span class="pill m">M6</span></td></tr>
+        <tr><td>The ledger dies with the session</td><td>It is in-context only. The durable anti-pattern file of curriculum 3.3 is a state artifact, and state artifacts are handoff</td><td class="mono"><span class="pill m">M8</span></td></tr>
+        <tr><td>Compaction timing is a fixed heuristic</td><td>Lab 4.6 names compaction timing as the best first <em>learned</em> controller. The compaction events recorded from now on are its training data</td><td class="mono"><span class="pill m">post-pilot</span></td></tr>
+        <tr><td>Forks rebuild state only through deterministic tools</td><td>A non-deterministic <code>bash</code> output invalidates the fork instead of corrupting it. The Gym&rsquo;s tools are deterministic</td><td class="mono"><span class="pill p">n/a</span></td></tr>
+        <tr><td>The fork sample cannot prove &lt; 10%</td><td>Reported with its Wilson bound and the sentence that says so. About 40 forks make the claim provable, at roughly a cent each</td><td class="mono"><span class="pill w">by choice</span></td></tr>
+        <tr><td>Native Anthropic client still unverified live</td><td>Carried since M0. It now also needs the fourth breakpoint on the opening message and the merge of consecutive user blocks</td><td class="mono"><span class="pill w">overdue</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">21</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone actually produces</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">400 naming a tool_call_id after a compaction</td><td>The cut separated an assistant message from one of its tool results, usually because it counted steps instead of turns, or missed parallel calls. Group by <code>turn_spans</code>; run the property test.</td></tr>
+        <tr><td class="mono">FakeModel test never ends</td><td><code>FakeModel</code> still counts <code>AssistantStep</code>s. After a compaction the count drops, the script rewinds, and the session replays the same turns forever. Use <code>turn_index</code>.</td></tr>
+        <tr><td class="mono">Replay: tool_call divergence right after turn T</td><td>The same bug in <code>RecordedModel</code>. It served the answer from several turns earlier.</td></tr>
+        <tr><td class="mono">compaction every turn</td><td>The floor does not fit under <code>L</code>: the block plus the newest turn alone is bigger than the target. Raise the budget or widen <code>H &minus; L</code>; never shrink the protected region to make room.</td></tr>
+        <tr><td class="mono">agent re-reads the file from line 1</td><td>The summary lost coverage. Check that <code>harness-facts</code> lists read ranges, and that the block is actually rendered after the opening. <code>rereads_after</code> measures it.</td></tr>
+        <tr><td class="mono">ledger_repeats &gt; 0</td><td>The agent retried a known failure after a compaction. Either the ledger entry was evicted (check <code>ledger_evicted</code>), or <code>why</code> is too vague to act on. That second case is a tool error-message problem: fix it in the tool layer, as at M2.</td></tr>
+        <tr><td class="mono">fallback_reason: truncated / empty</td><td>The summary call ran out of output. Reasoning tokens count against <code>max_tokens</code> (§04, S2). Keep the 4,096 allowance; cap length in the prompt.</td></tr>
+        <tr><td class="mono">fallback_reason: tool_call</td><td>The continuation form left tools declared and the model used one. Rare; the eviction digest covers it. If frequent, strengthen the instruction, or omit tools for this one call and accept the cache miss.</td></tr>
+        <tr><td class="mono">cache_hit fell on G1/G2 at the default budget</td><td>Something now changes bytes mid-history: a ledger rendered every turn instead of only at compaction, or a compaction firing when it should not. Check the determinism test and <code>compactions</code>.</td></tr>
+        <tr><td class="mono">G4 passes with compaction off</td><td>The task does not force compaction: the agent found a shortcut, or the file is too small for the budget. Fix the task, not the harness (§14).</td></tr>
+        <tr><td class="mono">G4 fails in every arm, oracle included</td><td>The task is too hard for this model, or <code>max_turns</code> is too low. No arm&rsquo;s number means anything until the oracle passes &ge; 4/5.</td></tr>
+        <tr><td class="mono">G4 costs more with compaction than the oracle</td><td>Expected (§16). The budget is binding on purpose, and compactions every three or four turns never reach break-even. Report it.</td></tr>
+        <tr><td class="mono">many invalid forks</td><td>Re-executed outputs differ from the recording. Usually a tool that embeds time or a path. Make the output deterministic, or exclude that tool from fork rebuilds.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">22</span>What M6 changes</h2>
+  <p class="sub">Hooks, the Stop gate, and G3, which inherits the stress arm on day one</p>
+  <div class="measure">
+    <p>M6 adds <code>ext/hooks.py</code>: <code>PreToolUse</code>, <code>PostToolUse</code> and the <code>Stop</code> hook that runs the task&rsquo;s acceptance test and refuses to let the agent stop while it is red. That is the mechanism behind G3, the test-driven task the plan&rsquo;s M5 section expected to catch a broken protected region. G3 arrives with the stress budget already in place. Its first runs should include a compacted arm, because a rejection loop is exactly the kind of long, repetitive session that crosses a compaction.</p>
+    <p>Two M5 pieces become M6 inputs. The ledger is the natural consumer of <code>Stop</code> rejections: each &ldquo;tests are still red&rdquo; is a failure with a reason, and keeping it across compactions is what stops the agent from declaring victory on the same broken fix twice. And curriculum 2.1&rsquo;s <code>PreCompact</code> hook is the user-facing version of what <code>compact()</code> already does internally: persist what must survive, before the forgetting starts.</p>
+    <p>Further out, two threads lead from here. M8 replaces emergency compaction with <em>deliberate handoff</em> (curriculum 3.1: <em>&ldquo;compaction is not handoff&rdquo;</em>). The <code>resume=</code> seam built for the forks is half of it, and the ledger becomes a durable file. And every <code>compaction</code> event recorded from now on is a (state, action, outcome) row for Lab 4.6&rsquo;s learned compaction controller. Record them well; something will learn from them.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 5 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §0.1 and §6, and <code>agent-harness-engineering-curriculum.md</code> §1.4 (with §1.1, §1.2, §1.8, §3.1, §3.3, §3.6 and Appendix B).</p>
+  <p>Every figure in §04, the price sheet, the estimator check in §06 and the measured rows of §16 come from 20 live calls through OpenRouter to <code>deepseek/deepseek-v4.1-flash-1017</code> pinned to Wafer, using the harness&rsquo;s real system prompt, tool schemas and <code>read_file</code> output, $0.008 in total. The figure at the top plots those calls; its bottom row is computed and labelled as such. Model windows and list prices are from OpenRouter&rsquo;s public model listing on the date of writing. The compaction event in §12 and the dashboard in §18 are illustrative and labelled as such. Previous: <a href="m4-context-caching.html">M4 &mdash; Context Assembly and Caching</a> · <a href="m3-sandbox-policy.html">M3</a> · <a href="m2-tool-layer.html">M2</a> · <a href="m1-replayable-traces.html">M1</a> · <a href="m0-walking-skeleton.html">M0</a>.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m5-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
