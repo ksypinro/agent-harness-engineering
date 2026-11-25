@@ -646,6 +646,26 @@ def project(last: Usage | None, appended: list[str], *, reply: int = 0,
     return last.input_tokens + reply + sum(estimate(t) for t in appended)</code></pre>
 
   <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected later: one ratio could not hold, so text is costed per character class</span>
+      <p>The 2.85 above held on the 180 turns it was fitted to. Then M5&rsquo;s paired forks recorded agents writing and re-reading their own analysis tables (dicts, quotes, digits) at about 2.5 characters per token, and the estimator test failed: 3.7% <em>under</em> on 6 of 3,718 turns. Recalibrating could not fix it. At 2.6 the under side cleared, but 60 turns ran more than 15% over, because prose and symbol-dense text do not tokenise alike. So <code>estimate()</code> now costs each character by its class: letters at 3.8 characters per token, digits at 1.0, punctuation at 1.6, whitespace at 8. Fitted against the test&rsquo;s own bounds on all 3,718 recorded DeepSeek turns, the worst case is &minus;1.1% with none over 15%; the single 2.85 ratio managed &minus;3.7% and 2. The anchor, <code>reply_size</code> and <code>project</code> are unchanged. The change moved where compactions cut, so the G4 fixture was re-recorded on purpose (hx <code>ceb7968</code>, <code>fc54713</code>).</p>
+<pre class="solo"><code data-lang="py">CPT_ALPHA, CPT_DIGIT, CPT_PUNCT, CPT_SPACE = 3.8, 1.0, 1.6, 8.0
+_NOT_ALPHA = re.compile(r"[^A-Za-z]+")
+_NOT_DIGIT = re.compile(r"[^0-9]+")
+_NOT_SPACE = re.compile(r"[^ \t\n\r]+")
+
+
+def estimate(text: str) -&gt; int:
+    a = len(_NOT_ALPHA.sub("", text))          # regex subs: the C loop counts
+    d = len(_NOT_DIGIT.sub("", text))
+    w = len(_NOT_SPACE.sub("", text))
+    p = len(text) - a - d - w                  # punctuation, and non-ASCII
+    return math.ceil(a / CPT_ALPHA + d / CPT_DIGIT + p / CPT_PUNCT
+                     + w / CPT_SPACE) + MSG_OVERHEAD</code></pre>
+    </div>
+  </div>
+
+  <div class="measure">
     <p>Check the estimator against what was actually sent before trusting it. On the two measured one-turn deltas from §04, it <strong>over</strong>-estimates by 3.5% and 4.2%. The probe synthesised the assistant&rsquo;s tool-call message, so it is estimated here, exactly as the loop estimates it with <code>reply_size</code>:</p>
   </div>
 
@@ -1900,7 +1920,7 @@ n is too small to establish &lt; 10%: the bound is above it.</code></pre>
       <thead><tr><th>Claim</th><th>Predicted</th><th>Measured</th><th class="wrap">Caught by</th></tr></thead>
       <tbody>
         <tr><td>Projection error (§06)</td><td>&minus;2% to +15%, anchored on <code>output_tokens</code></td><td><span class="no">+16.5%</span> on the first runs; <span class="ok">&minus;1.7% to +16%</span> on 2,384 turns after the fix</td><td class="wrap">the estimator test over every recorded trace</td></tr>
-        <tr><td><code>CHARS_PER_TOKEN</code></td><td>3.0, conservative</td><td>2.85: a bash table of numbers runs at 2.5</td><td class="wrap">the same test, once reasoning stopped padding the anchor</td></tr>
+        <tr><td><code>CHARS_PER_TOKEN</code></td><td>3.0, conservative</td><td>2.85: a bash table of numbers runs at 2.5; later replaced by per-class costs (§06 note)</td><td class="wrap">the same test, once reasoning stopped padding the anchor, and again on the fork traces</td></tr>
         <tr><td>Agent output allowance (§10)</td><td>4,096, &ldquo;a limit you do not expect to reach&rdquo;</td><td><span class="no">reached on 11 turns</span> (3 seeds) at ~34k context; 16,384 as built</td><td class="wrap">control 3, the oracle arm</td></tr>
         <tr><td>A reply with no tool calls is <code>end_turn</code> (M0)</td><td>implicit since M0</td><td><span class="no">4 of 5 oracle seeds</span> &ldquo;finished&rdquo; with zero edits on empty, truncated replies</td><td class="wrap">control 3 &mdash; a 1/5 that made no sense</td></tr>
         <tr><td>Stress budgets (§17)</td><td>one compaction per G1 seed</td><td><span class="no">[3, 11, 0, 0, 0]</span>; forced turns give [1, 1, 1, 1, 1]</td><td class="wrap">the stress arm&rsquo;s 1&ndash;3 validity check</td></tr>
