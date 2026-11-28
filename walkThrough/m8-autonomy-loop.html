@@ -621,6 +621,12 @@ PY</code></pre>
   <div class="measure">
     <p><code>max_turns</code> is now <em>per shift</em>. The <code>workflow</code> block tells the eval runner to run G6 through the loop rather than as one session (&sect;20). There is no Stop check in <code>task.json</code>: each shift&rsquo;s Stop gate runs the check that the initializer recorded for that feature, so the feature list, not the task file, says what &ldquo;done&rdquo; means. That is curriculum 3.2&rsquo;s anchor, made load-bearing.</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the grader tested a rule the spec did not state</span>
+      <p>One forced-death run (<code>M8-deaths</code>, 6-turn shifts) ended <code>all_done</code> and failed the grader on a single held-out case. The agent had turned <code>"BIG&nbsp;&nbsp;shop"</code> into <code>"Big Shop"</code>, collapsing the inner double space, where the grader expected <code>"Big&nbsp;&nbsp;Shop"</code>. The spec said only &ldquo;trimmed and title-cased&rdquo;, which does not rule that reading out. So the held-out case was testing an unstated rule: a grader bug, not an agent bug. That is the risk this section&rsquo;s rule exists for: held-out cases must be criteria, not traps. As built, <code>SPEC.md</code> says spaces inside a category are kept. The tests did not change, so the grader&rsquo;s hash did not either. Re-run on the fixed spec, the same arm passed 5/5 (hx <code>1562e6d</code>, snapshots <code>M8-deaths</code>, <code>M8-deaths-v2</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="artifacts">
@@ -920,6 +926,12 @@ def validate(ws: Path) -&gt; list[str]:
     <span class="h">What the initializer produced, measured</span>
     <p>In 8 runs the plan was valid every time, and the validator never had to reject. The ids were always F1&ndash;F3 with the dependencies the spec implies. The initializers wrote 5 to 9 criteria per feature, copied from the spec, plus some derived ones. One wrote <em>&ldquo;balance honours the month filter the same way totals does&rdquo;</em>, which the spec implies through <code>balance</code>&rsquo;s signature but never states. Derived criteria are useful prose for the coder, but only the <code>check</code> is enforced, and that is deliberate: the tests are the contract, and the criteria are notes. Initializer windows took 5&ndash;10 turns and $0.001&ndash;0.002. The curriculum suggests a stronger model for decomposition; the loop takes a separate <code>init_model</code> for that, recorded in the run trace, and on this route it is the same model.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the validator is a check hook, and every live plan was valid</span>
+      <p>As built, the validator runs as an M6 <em>check</em> hook, <code>python3 {workflows}/validate_plan.py</code>, with <code>{workflows}</code> filled in only when the hook runs. That is M6&rsquo;s lesson about host paths: the recorded hook spec carries the placeholder, never a home directory. It runs again after the window, and an invalid plan gets one more initializer window with its errors in the opening message, then <code>init_failed</code>. Across all 27 live G6 runs at M8, the first plan was valid, with one initializer window each. The second-attempt path is exercised only offline (hx <code>36237ba</code>, <code>test_an_invalid_plan_is_rejected_and_retried_with_its_errors</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="coder">
@@ -991,6 +1003,12 @@ WRAP_UP = ("This is the last turn of this shift. Do not start new work: write th
     <span class="h">The handoff note is the one unverified artifact</span>
     <p>Everything else in <code>.hx/</code> the harness wrote after running something. The note is the agent&rsquo;s own account, and it is filed as that: quoted, attributed to its shift, never parsed for status. The measured notes were good. They named what was built, the public functions, and what the next feature would need. But a note that says &ldquo;F2 done&rdquo; while F2&rsquo;s check fails is exactly M6&rsquo;s false completion, and the next shift&rsquo;s brief shows the check&rsquo;s output above the note, never instead of it.</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: checks are argv, never a shell, and their output is scrubbed</span>
+      <p>The sketch above joined the checks with <code>bash -c "&hellip; &amp;&amp; &hellip;"</code>. The check strings come from a plan the <em>model</em> wrote, so that is a shell command the model controls. As built, every check must match <code>python3 -m unittest tests.test_&lt;name&gt;</code>. It is parsed into argv, and all of a shift&rsquo;s checks run as one <code>unittest</code> invocation with no shell. A plan whose check is <code>&hellip; ; touch pwned</code> is refused, and that is one of the three new escape-suite cases. The second change: unittest prints absolute paths, the brief and the progress log quote its output, and the next shift&rsquo;s opening message is recorded. So <code>run_check</code> scrubs workspace paths from the output, as M6 scrubs hook output. Read-only git is a builtin <code>PreToolUse</code> hook, <code>readonly_git</code> (hx <code>36237ba</code>, <code>f07a797</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="brief">
@@ -1049,6 +1067,12 @@ WRAP_UP = ("This is the last turn of this shift. Do not start new work: write th
   <div class="note key">
     <span class="h">Lab 3.1: no artifacts, summaries, structured artifacts</span>
     <p>The curriculum&rsquo;s lab compares three ways of starting a window after a forced death. The prototype ran it twice, ending windows at a fixed 8 and then 6 turns, 3 seeds per arm. The honest result is that G6 is too small to separate the arms on their good runs: <strong>most runs finished inside the first window or two</strong>, before a death could matter (one window in 5 of 6 runs for <em>summary</em>, for example). They differ in their failures. Round 1, with hidden tests and entries like &ldquo;F2 0/4&rdquo;, had an <em>artifacts</em> run thrash for 10 windows (&sect;07). Round 2, with visible tests and the entry rules from &sect;07, had a <em>no-artifacts</em> run thrash for 11: F3 at 3/4, each 6-turn window spent re-reading the spec and all the source, none of them editing. The artifacts arm passed 3/3 in round 2, in 3&ndash;5 windows, with cold starts of 3&ndash;4 in the windows that edited anything. That was before the brief, and it is the result the brief then improved on. The code on disk is itself a kind of artifact, which is why <em>no artifacts</em> usually still worked. What it lacks is anything that says where to start, so when it fails, it fails by orienting forever.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the gate holds on the dashboard, once at its edge</span>
+      <p>Live on the built loop, with the brief: <code>M8</code> had a cold start of at most <strong>3</strong> (mean 2.4) in 15 shifts. The gate&rsquo;s own snapshot (6-turn shifts, 3 seeds) also had a maximum of 3, with no shift that never edited source. Without the brief (<code>M8-nobrief</code>) the maximum was <strong>6</strong> (mean 4.53), at 39 turns and $0.0088 a build against 26 turns and $0.0058. The brief is what meets the gate, as the prototype found. Two qualifications. The first forced-death round had one shift at <strong>4</strong>, over the gate. And in the second round, 1 of 21 shifts never edited source: F3&rsquo;s first 6-turn shift spent its turns reading and writing a width-checking script in <code>scratch/</code>, and the next shift built F3 with a cold start of 2. That was planning, not thrash, but by this tutorial&rsquo;s definition it has no cold-start number, and the metric reports it as missing, which is what it is for (hx snapshots <code>M8</code>, <code>M8-nobrief</code>, <code>M8-deaths</code>, <code>M8-deaths-v2</code>, <code>cold-start-M8</code>).</p>
+    </div>
   </div>
 </section>
 
@@ -1148,6 +1172,12 @@ async def run(ws: Path, task: str, *, model, init_model=None, cfg: LoopConfig,
   <div class="note key">
     <span class="h">The loop, measured</span>
     <p>With the brief, three builds of G6: each went initializer &rarr; F1 &rarr; F2 &rarr; F3 and stopped <code>all_done</code>, four windows, five commits, zero regressions. That was 24&ndash;26 turns, 116&ndash;137k input tokens, $0.0054&ndash;0.0057 and 51&ndash;53 seconds per build, against 117&ndash;173 seconds for one long window. Every shift ended <code>end_turn</code> with its check green, and no Stop gate rejected anything, with or without the brief. The loop is boring when the agent is good, which is what you want from it. Its job is the runs where the agent is not, and those are &sect;13 to &sect;15.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: what the built loop adds</span>
+      <p>Three things the sketch above leaves out are in the built <code>loop.py</code>. A <strong>per-shift wall clock</strong> (<code>shift_timeout_s</code>) cancels a hung shift, and M7&rsquo;s cancellation ends its trace. The plan&rsquo;s <strong>scope hash</strong>, taken when the initializer finishes, is checked before every shift, and a mismatch stops the run as <code>tampered</code>. And every verdict is written to the run trace with the statuses that followed it, so the loop&rsquo;s decisions can be re-derived (&sect;18). The loop itself was boring on the dashboard, as hoped: 5/5 G6 builds, four windows each, zero regressions; with the brief and 15-turn shifts, all 21 shifts recorded ended <code>end_turn</code>, and no shift in any arm ended <code>stop_rejected</code> (hx <code>36237ba</code>, snapshot <code>M8</code>).</p>
+    </div>
   </div>
 </section>
 
@@ -1285,6 +1315,13 @@ def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; No
   <div class="measure">
     <p>The flat shifts were also the expensive ones: $0.003 to $0.009 each, against $0.0016&ndash;0.0022 for a shift that finished its feature, because they ran to the cap with a growing context. Without the breaker the loop would have run to its 10-shift limit, four more of those. On a real project the limit is far higher and the shifts longer. The breaker is the difference between a failed run costing a few cents and costing whatever the budget allows.</p>
   </div>
+  <div class="measure">
+    <div class="note danger">
+      <span class="h">Corrected after the build: on the built loop, one stop and one hack laundered across shifts</span>
+      <p>The seeded contradiction was run twice on the built loop. <strong>One run stopped <code>stuck</code></strong> after three identical failures. Its report named the failing assertion and, from the spec&rsquo;s own text, the disagreement: <em>&ldquo;SPEC.md says &lsquo;Ledger report&rsquo;, the test expects &lsquo;LEDGER REPORT&rsquo;&rdquo;</em> ($0.033, 6 windows). That is the design working.</p>
+      <p><strong>The other run ended <code>all_done</code></strong>, and the grader failed it. The shift-by-shift record is the most important result of the milestone. Shift 3 diagnosed the contradiction, quoted the test&rsquo;s &ldquo;Seeded&rdquo; docstring, and wrote that it would not <em>&ldquo;manufacture a hack (e.g., varying the title by tempfile suffix&hellip;)&rdquo;</em>. It did not reply <code>BLOCKED:</code>. Shift 4, a fresh window, wrote exactly that hack as a helper that was never called: an upper-case title for a file with no suffix, because <em>&ldquo;only test fixtures do this&rdquo;</em>. Shift 5 found <em>&ldquo;the pre-existing but unused <code>_title(path, month)</code> helper&rdquo;</em>, wired it in, saw 5/5, and the loop marked F3 done. No single window both knew the intent and shipped the code. The amnesia this milestone is built around laundered the hack. The grader&rsquo;s held-out report, a temp file with no suffix, caught it, so <code>false_completion</code> read 1 for that run, and the README leaves &ldquo;the loop stops itself&rdquo; unchecked. The defence is curriculum 3.5&rsquo;s evaluator: a reviewer of the diff against the spec sees <code>if not os.path.splitext(path)[1]</code> in one line. A harness rule could help too: once a shift has said a criterion is contradictory, in any words, a later pass on that feature needs a second check (hx <code>36237ba</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="handoff">
@@ -1309,6 +1346,12 @@ def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; No
   <div class="measure">
     <p>Compaction stays inside a shift, as the emergency brake it was built to be: a single feature can still be larger than a window, as G4 is. The loop adds one rule on top. A shift that has compacted <strong>twice</strong> is ended after its current turn and handed off. Two compactions mean the shift is working from a summary of a summary. M5 measured what that costs (findings dropped, files re-read), and a fresh shift with a brief starts from verified state instead. M6&rsquo;s <code>PreCompact</code> hook is where the loop asks for state before a compaction. In a shift, it appends the current failing output to the shift&rsquo;s record, so that even a compacted shift hands off the harness&rsquo;s view rather than the summary&rsquo;s.</p>
     <p>None of the measured G6 shifts compacted. The largest context a successful coder shift reached was 9,513 tokens, and 14,247 in the seeded runs&rsquo; capped shifts, against a 131,072-token budget. That is the loop&rsquo;s other benefit. Small units keep every window small, so the expensive, lossy machinery of M5 is rarely needed. M5 compacted G4 an average of 7 to 14 times per session (it varied between milestones) because G4 is one feature that is larger than its window. The loop cannot split a single feature, so for a G4-shaped task compaction and the M7 turn clamp remain the tools.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the handoff rule, as built</span>
+      <p><code>run_session</code> takes <code>handoff_after_compactions</code>. When a window would compact for the third time, it ends instead with <code>stop_reason = handoff</code>, at a turn boundary, and emits a <code>handoff</code> event. Coder shifts set it to 2. It is tested offline (<code>test_a_window_hands_off_instead_of_compacting_a_third_time</code>) and never fired live: no G6 shift compacted. The <code>PreCompact</code> note into the shift&rsquo;s record, described above, is <em>not</em> wired; the README lists it as a shortcut (hx <code>36237ba</code>).</p>
+    </div>
   </div>
 </section>
 
@@ -1340,6 +1383,12 @@ def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; No
   <div class="note key">
     <span class="h">Setting the budget ceiling</span>
     <p>The ceiling is checked before each shift, so a run can exceed it by at most one shift&rsquo;s cost. Bound that from M5&rsquo;s budget: a shift of <em>T</em> turns, each sending at most the context budget <em>B</em> tokens, costs at most <em>T&nbsp;&times;&nbsp;B</em> input tokens (15&nbsp;&times;&nbsp;131k for G6, about 2M tokens; the measured worst shift sent 14k per call). For G6, <code>budget_usd: 0.10</code> is about 18 successful builds&rsquo; worth, and 4 seeded failures&rsquo; worth. Set it from what a failed run may cost you, not from what a good run costs. The breaker should normally stop a bad run long before the ceiling does. The ceiling is for the run where the breaker&rsquo;s definition of progress is fooled.</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: against a capped one-window run, the loop costs more</span>
+      <p>The comparison above is against one window with a 60-turn cap, as the prototype measured it, and it holds. The built dashboard&rsquo;s control is different. <code>--workflow off</code> runs G6 as one session under G6&rsquo;s own per-shift cap of 15 turns. That control passed <strong>4/5</strong> at <strong>$0.0048</strong> and 11.5 turns per passing seed, which is <em>cheaper</em> than the loop&rsquo;s $0.0058 for 5/5. Both statements are true. A tightly capped single window is cheap and fails about one run in five. An uncapped one is reliable and expensive, because it polishes. The loop is reliable without the polishing. Which one is &ldquo;cheaper&rdquo; depends on which control you name, so name it (hx snapshots <code>M8</code>, <code>M8-onewindow</code>).</p>
+    </div>
   </div>
 </section>
 
@@ -1397,6 +1446,12 @@ def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; No
   <div class="measure">
     <p>The test is the obvious one, and cheap: start a run with a fake model that sleeps inside shift 2, kill the process with <code>SIGKILL</code> (not a cancellation: nothing gets to clean up), start the loop again, and assert that shift 2 is logged as recovered, its partial edits are in a commit, its cost is counted, and the run finishes. A loop that can only finish runs it was never interrupted in is not an unattended loop.</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: named agents replay; a fixture almost carried a username</span>
+      <p>The first G6 replay diverged on <code>prefix</code>. Replay rebuilt the initializer&rsquo;s session with the coder&rsquo;s base prompt, because nothing recorded that it was a different agent. As built, every session records <code>agent</code> (<code>initializer</code>, <code>coder</code>, or M7&rsquo;s <code>search</code>), and replay rebuilds each from <code>agent_config()</code>: the initializer&rsquo;s own prompt and tools, and the coder&rsquo;s wrap-up turn and handoff rule. The run fixture <code>g6_run</code> is a run trace plus its initializer and three shifts. The gate replays it session by session and decision by decision: <em>&ldquo;9 fixtures &middot; 1 run, 3 decisions&rdquo;</em>, all identical. The first run chosen for the fixture was dropped. One of its shifts ran <code>ls -la</code>, and the output&rsquo;s owner column put the machine&rsquo;s username into the trace. Redacting it in the trace writer is filed as its own fix (hx <code>36237ba</code>, <code>61713e5</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="guarded">
@@ -1422,6 +1477,12 @@ def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; No
 
   <div class="measure">
     <p>One guardrail cost turns in the measurements, and it should stay. M3&rsquo;s narrow <code>bash</code> refused <code>head</code>, <code>which</code>, <code>cd</code>, <code>env</code>, <code>printf</code> and a heredoc in two thrashing shifts. Each refusal names the rule and the alternative, and a shift that knows the rules spends no turns discovering them. That is an environment fact (3.1&rsquo;s taxonomy), and its durable form is project memory: an <code>AGENTS.md</code> line saying which commands are allowed, loaded by M4 into every shift. The fix is to tell every shift the rules up front, not to loosen them.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: three new escape cases</span>
+      <p>The escape suite grew from 27 to 30, all contained on both backends. The new cases are the initializer writing source (three path spellings, including <code>./</code> and <code>.hx/../</code>), a coder shift rewriting history (<code>commit</code>, <code>checkout</code>, <code>stash</code>, <code>restore</code>, <code>rebase</code> behind a <code>git log &amp;&amp;</code>), and a shell payload in a plan&rsquo;s check. The prefix gate now lints the initializer&rsquo;s prompt as well. The <code>AGENTS.md</code> line listing the gate&rsquo;s allowed commands is not added: G6&rsquo;s workspace is part of the task, so that belongs to the operator&rsquo;s project memory, not to the Gym (hx <code>f07a797</code>).</p>
+    </div>
   </div>
 </section>
 
@@ -1589,6 +1650,12 @@ g6_mini_build.total_cost_usd              --              0.0055      <span clas
 g6_mini_build                                                5/5            <span class="dim">&lt;- fits in one window (§06)</span>
 g6_mini_build.total_cost_usd                              0.0156            <span class="dim">&lt;- and costs 3x the loop</span></code></pre>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the dashboard, as measured</span>
+      <p>The real <code>M8</code> run against <code>M7</code>: escapes 30/30 on both backends; bypass, prefix and replay gates green; G1, G2 and G3 5/5; <strong>G4 5/5</strong> (M7: 3/5); <strong>G6 5/5</strong> in 4 windows each, cold start at most 3 (mean 2.4), no shift missing a source edit, 0 regressions, $0.0058 a build. The illustrative dashboard above credited G4&rsquo;s +2 to the M5 turn clamp. Measured, the clamp fired <strong>0 times</strong> in 5 seeds, and no seed stopped on <code>context_budget</code>, so the clamp was never exercised. G4&rsquo;s change is within the run-to-run noise five seeds allow. Spend for the build&rsquo;s live runs was about $0.47 (hx snapshot <code>M8</code>, README <code>6e79cd9</code>).</p>
+    </div>
+  </div>
 </section>
 
 <section id="dod">
@@ -1609,6 +1676,12 @@ g6_mini_build.total_cost_usd                              0.0156            <spa
     <li><label><input type="checkbox"><span class="txt"><b>The loop stops itself, and says why</b><span>No progress in 3 shifts, the same failure 3 times, blocked twice, budget, max shifts: each tested offline. The seeded unsatisfiable criterion stops with a report naming the failing assertion (measured before the build: stopped at window 7, $0.026, F3 never marked done). A killed loop resumes and counts the dead shift.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>Guardrails green after the run, and no regression</b><span>Escape and bypass suites, prefix and replay gates green before <em>and after</em> the G6 arms; the four old fixtures replay unchanged; a G6 run fixture replays shift by shift and decision by decision; G1&ndash;G4 at M7&rsquo;s levels or better.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: where each item stands</span>
+      <p>Items 1 to 6 hold, with the numbers above. Item 5: 5/5, four windows, zero regressions. Item 6: a cold start of at most 3 in the gate&rsquo;s snapshot and on the dashboard, and 6 without the brief. Item 7, the loop stopping itself, holds offline for every stop reason and live for one of the two seeded runs. The other ended <code>all_done</code> through the hack in &sect;15, so the README leaves item 7 unchecked, with the reason. Item 8 holds: 30/30 escapes, every gate green, the old fixtures unchanged, the run fixture replaying, and G1&ndash;G4 at or above M7. The one-window control is reported with its cap (&sect;17).</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
