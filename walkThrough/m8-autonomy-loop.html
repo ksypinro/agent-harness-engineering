@@ -1,0 +1,1766 @@
+<title>Milestone 8 — Autonomy Across Context Windows</title>
+
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+</style>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 8</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Shift workers with amnesia</span></a>
+    <a href="#read"><span class="n">02</span><span>The day-and-a-half read</span></a>
+    <a href="#baseline"><span class="n">03</span><span>Where M7 leaves you</span></a>
+    <a href="#measure"><span class="n">04</span><span>Measure before you build</span></a>
+    <a href="#theory"><span class="n">05</span><span>The multi-window problem</span></a>
+    <a href="#g6"><span class="n">06</span><span>G6: a build that fits in one window</span></a>
+    <a href="#artifacts"><span class="n">07</span><span>What must survive</span></a>
+    <a href="#state"><span class="n">08</span><span>workflows/state.py</span></a>
+    <a href="#init"><span class="n">09</span><span>The initializer</span></a>
+    <a href="#coder"><span class="n">10</span><span>The coder shift</span></a>
+    <a href="#brief"><span class="n">11</span><span>The brief: cold start in two turns</span></a>
+    <a href="#loop"><span class="n">12</span><span>The outer loop</span></a>
+    <a href="#verify"><span class="n">13</span><span>Verifying between shifts</span></a>
+    <a href="#breaker"><span class="n">14</span><span>The breaker and escalation</span></a>
+    <a href="#seeded"><span class="n">15</span><span>Seeded failures</span></a>
+    <a href="#handoff"><span class="n">16</span><span>Handoff versus compaction</span></a>
+    <a href="#cost"><span class="n">17</span><span>Cost, pacing, the cache</span></a>
+    <a href="#replay"><span class="n">18</span><span>Traces, replay, crash-resume</span></a>
+    <a href="#guarded"><span class="n">19</span><span>Unattended means guarded</span></a>
+    <a href="#gym"><span class="n">20</span><span>G6 in the Gym</span></a>
+    <a href="#coldtest"><span class="n">21</span><span>test_cold_start.py</span></a>
+    <a href="#run"><span class="n">22</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">23</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">24</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">25</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">26</span><span>What M9 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M8 · Autonomy across context windows</span>
+  <h1>Plan once, then work in shifts that remember nothing</h1>
+  <p class="standfirst">Every session hx has run so far lived in one context window. This milestone builds the loop that lets a task outlive its window. An <strong>initializer</strong> turns a specification into a durable feature list, once. Then a <strong>coder</strong> works through it one feature per fresh window, while the harness keeps the state, verifies every claim, commits every feature, and stops a loop that has stopped making progress. Every number below was measured on the live API before the tutorial was written. The most useful of them is how many turns a fresh window wastes before it does anything, and how to bring that down to one or two.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1&frac12; days</dd></div>
+    <div><dt>Build</dt><dd>5&ndash;6 days</dd></div>
+    <div><dt>Measured first</dt><dd>97 windows, $0.35</dd></div>
+    <div><dt>Gym tasks</dt><dd>4 &rarr; 5 (G6)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 284" role="img" aria-label="G6, a three-feature build, run three ways, three runs each, all nine passing. One window: 41 turns on average, 416 thousand input tokens, 1.56 cents. The loop -- an initializer window, then one fresh window per feature -- 36 turns, 191 thousand tokens, 0.74 cents; each feature's window spends 4 to 6 turns orienting before its first source edit. The loop with a harness-written brief in each window's opening message: 25 turns, 127 thousand tokens, 0.55 cents; each window orients for 1 to 2 turns.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="24" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">One build, three ways · where the turns go</text>
+<text x="24" y="36" font-size="9.5" fill="var(--ink-3)">G6 (3 features) · deepseek-v4.1-flash on Wafer · every run passed the grader</text>
+<text x="24" y="73" font-size="10" fill="var(--ink-2)">one window</text>
+<rect x="150.0" y="60" width="470.0" height="18" rx="2" fill="var(--rule-2)" opacity="1"/>
+<text x="150" y="92" font-size="9" fill="var(--ink-3)">41 turns · 416k input tokens · $0.0156 · 3/3 pass</text>
+<text x="24" y="137" font-size="10" fill="var(--ink-2)">loop</text>
+<rect x="150.0" y="124" width="98.2" height="18" rx="2" fill="var(--ink-3)" opacity="0.55"/>
+<text x="152" y="120" font-size="8.5" fill="var(--ink-3)">init</text>
+<text x="251.7" y="120" font-size="8.5" fill="var(--ink-3)">F1</text>
+<rect x="249.7" y="124" width="52.2" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="303.4" y="124" width="36.8" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="343.7" y="120" font-size="8.5" fill="var(--ink-3)">F2</text>
+<rect x="341.7" y="124" width="56.0" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="399.2" y="124" width="48.3" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="451.0" y="120" font-size="8.5" fill="var(--ink-3)">F3</text>
+<rect x="449.0" y="124" width="48.3" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="498.8" y="124" width="67.5" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="150" y="156" font-size="9" fill="var(--ink-3)">36 turns · 191k tokens · $0.0074 · 3/3 · cold start 4–6 turns per shift</text>
+<text x="24" y="201" font-size="10" fill="var(--ink-2)">loop + brief</text>
+<rect x="150.0" y="188" width="75.2" height="18" rx="2" fill="var(--ink-3)" opacity="0.55"/>
+<text x="152" y="184" font-size="8.5" fill="var(--ink-3)">init</text>
+<text x="228.7" y="184" font-size="8.5" fill="var(--ink-3)">F1</text>
+<rect x="226.7" y="188" width="21.5" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="249.7" y="188" width="40.7" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="293.9" y="184" font-size="8.5" fill="var(--ink-3)">F2</text>
+<rect x="291.9" y="188" width="13.8" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="307.2" y="188" width="56.0" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="366.7" y="184" font-size="8.5" fill="var(--ink-3)">F3</text>
+<rect x="364.7" y="188" width="21.5" height="18" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="387.7" y="188" width="48.3" height="18" rx="2" fill="var(--accent)" opacity="0.85"/>
+<text x="150" y="220" font-size="9" fill="var(--ink-3)">25 turns · 127k tokens · $0.0055 · 3/3 · cold start 1–2 turns per shift</text>
+<rect x="150" y="238" width="10" height="10" rx="2" fill="var(--ink-3)" opacity="0.55"/><text x="165" y="247" font-size="9" fill="var(--ink-3)">initializer</text><rect x="240" y="238" width="10" height="10" rx="2" fill="var(--warn)" opacity="0.85"/><text x="255" y="247" font-size="9" fill="var(--ink-3)">orienting: turns before the first source edit</text><rect x="500" y="238" width="10" height="10" rx="2" fill="var(--accent)" opacity="0.85"/><text x="515" y="247" font-size="9" fill="var(--ink-3)">building</text><text x="24" y="270" font-size="9" fill="var(--ink-3)">bar length = mean turns, 3 runs per row; each F segment is a fresh context window</text>
+</g>
+</svg><figcaption>G6 is a small library with three features, built three ways. In <strong>one window</strong> the agent finishes, keeps polishing, and stops at turn 33 to 49. The <strong>loop</strong> plans once (the initializer), then gives each feature a fresh context window that ends when that feature&rsquo;s tests pass. It costs half as much, because no window&rsquo;s context grows large, but every fresh window spends 4 to 6 turns working out where the build stands: the <em>cold-start cost</em> of curriculum 3.1. Hand each window a short <strong>brief</strong> written by the harness, with the last progress entry, the file list and the feature&rsquo;s failing test output, and cold start falls to 1 or 2 turns. That meets the curriculum&rsquo;s gate of 3, with the whole build at a third of the one-window cost. All of this was measured before the tutorial was written (&sect;04).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>Shift workers with amnesia</h2>
+  <p class="sub">Pilot plan §9 · Curriculum 3.1&ndash;3.4 (long-horizon state, the initializer/coder split, state artifacts, autonomy loops)</p>
+  <div class="measure">
+    <p class="lede">A context window is a working memory with an end. Until now hx has treated the end as the end of the task: the session finishes, or runs out of turns, or M5 compacts the history to buy more room. None of that helps a task that is genuinely longer than one window. Such a task needs work that survives its window, and a way for the next window to pick it up.</p>
+
+    <p>Curriculum 3.1 gives the picture to keep in your head for the whole milestone: each window is <em>&ldquo;an amnesiac shift worker: competent, well-trained, and with zero memory of the previous shift.&rdquo;</em> Whatever the next shift needs has to be <em>&ldquo;written down somewhere durable and discoverable by a cold reader.&rdquo;</em> That sentence sets the design. Three parts follow from it:</p>
+    <ul>
+      <li><strong>State that lives on disk</strong>, not in a context: a feature list, a progress log, git history. The harness writes most of it, because the harness can verify what it writes and the agent cannot be trusted to (3.3).</li>
+      <li><strong>Two kinds of window</strong> with different prompts and different tools: an initializer that plans once, and a coder that builds one item per shift (3.2).</li>
+      <li><strong>A dumb outer loop</strong> that keeps starting shifts with the same prompt until the list is done, the budget is spent, or three shifts in a row change nothing (3.4).</li>
+    </ul>
+    <p>None of this is new machinery in the agent. It is a <em>workflow</em>, Plane 3 in the curriculum&rsquo;s terms: <em>&ldquo;conventions for using planes 1 and 2 over horizons longer than one context window.&rdquo;</em> Every shift is an ordinary <code>run_session</code> with M3&rsquo;s gate, M5&rsquo;s compaction, M6&rsquo;s Stop gate and M7&rsquo;s skills, all unchanged. M8 adds the code around the sessions.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Initializer · 3.2</div>
+      <h4>Decompose once</h4>
+      <p>Reads the spec and writes <code>.hx/features.json</code>: ids, criteria, a check command, dependencies, status. It cannot write code. A validator gates its Stop. The list is an anchor: <em>&ldquo;Re-decomposing every window is how agents drift.&rdquo;</em></p>
+    </div>
+    <div class="card">
+      <div class="k">Coder · 3.2</div>
+      <h4>One feature per shift</h4>
+      <p>A fresh window, an invariant prompt, a harness-written brief, and a Stop gate that runs <em>this</em> feature&rsquo;s tests. It cannot change the feature list or the tests. It ends with a handoff note.</p>
+    </div>
+    <div class="card">
+      <div class="k">Loop · 3.4</div>
+      <h4>Keep going, safely</h4>
+      <p>Verify every finished feature after every shift, commit per feature, stop on no progress or budget, resume after a crash. Curriculum 3.4: <em>&ldquo;Remove any one and the loop degrades.&rdquo;</em></p>
+    </div>
+  </div>
+
+  <div class="note key">
+    <span class="h">What the measurements say before you start</span>
+    <p>On today&rsquo;s model the plan&rsquo;s new task, G6, does <strong>not</strong> need more than one window: one long session builds all three features (3/3). This is M6&rsquo;s lesson again. A mechanism has to be proved on the case it exists for, so this milestone forces windows to end, and measures what each new one costs. The loop still pays for itself even where it is not needed: <strong>half the cost</strong> of one long window, and a third with the brief from &sect;11, because no window&rsquo;s context ever grows large and each one stops when its feature passes.</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The day-and-a-half read</h2>
+  <p class="sub">Curriculum 3.1&ndash;3.4, with 3.5 as a preview, plus the parts of 1.2, 1.3, 1.4 and 2.1 they lean on</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">3.1 · State taxonomy</div>
+      <h4>What must survive a context death</h4>
+      <p>Goal and spec, progress, decisions, failed approaches, environment facts, code. Each has a durable form and a failure if it is lost: scope drift, redone work, relitigated decisions, infinite retry. &sect;07.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.1 · The metric</div>
+      <h4>Cold-start cost</h4>
+      <p><em>&ldquo;How many turns does shift N+1 burn before producing useful work? Measure it. Good state artifacts drive it under three turns.&rdquo;</em> The lab: three forced deaths, with no artifacts, summaries only, and structured artifacts. &sect;04, &sect;11, &sect;21.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.1 · The distinction</div>
+      <h4>Compaction is not handoff</h4>
+      <p><em>&ldquo;Compaction is lossy and automatic; handoff is deliberate and structured.&rdquo;</em> Prefer a chosen boundary to an emergency one. &sect;16.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.2 · Two prompts</div>
+      <h4>Initializer and coder</h4>
+      <p>Different prompts and different tool sets: <em>&ldquo;the initializer cannot write source; the coder cannot rewrite the feature list&rsquo;s scope, only its statuses.&rdquo;</em> Later windows must <em>&ldquo;read the artifacts, verify current state against them, then act.&rdquo;</em> &sect;09, &sect;10.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.3 · Artifacts</div>
+      <h4>Append-only, git as memory</h4>
+      <p>Append-only progress beats rewritten. One commit per completed unit, its id in the message, trace ids in <code>git notes</code>. An anti-pattern ledger. A detector that re-runs the criteria of every &ldquo;done&rdquo; feature. &sect;07, &sect;08, &sect;13.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.4 · The loop</div>
+      <h4>Ralph, with a breaker</h4>
+      <p>An invariant prompt, termination conditions, backoff, crash recovery, and a circuit breaker: <em>&ldquo;if three consecutive iterations produce no state change, stop and escalate.&rdquo;</em> Pacing interacts with the cache TTL. &sect;12, &sect;14, &sect;17.</p>
+    </div>
+    <div class="card">
+      <div class="k">1.3 · Assembly</div>
+      <h4>A small up-front core</h4>
+      <p><em>&ldquo;JIT by default with a small, high-signal up-front core.&rdquo;</em> The brief in &sect;11 is exactly that core for a new shift, and it is what moved cold start from 4&ndash;6 turns to 1&ndash;2.</p>
+    </div>
+    <div class="card">
+      <div class="k">3.5 · Preview</div>
+      <h4>Planner, generator, evaluator</h4>
+      <p>Roles with different incentives, and an evaluator that sees only the diff, the criteria and the test results. M8 builds the first two and the gates; the evaluator is its natural next step. &sect;24, &sect;26.</p>
+    </div>
+  </div>
+
+  <div class="measure">
+    <p>Read the plan&rsquo;s M8 entry against that list. It names three files (<code>workflows/init.py</code>, <code>coder.py</code>, <code>loop.py</code>), the loop&rsquo;s parts (<em>&ldquo;invariant-prompt outer loop, append-only progress file, git-commit-per-feature, no-progress circuit breaker, budget ceiling&rdquo;</em>), a new task (<code>gym/g6_mini_build</code>, <em>&ldquo;3 features, must survive &ge;3 windows&rdquo;</em>), and a test (<code>evals/test_cold_start.py</code>). Its appendix adds a fourth file, <code>workflows/state.py</code>, which is curriculum Lab 3.3&rsquo;s. This tutorial builds all four. The 4-hour unattended run in Lab 3.4 is out of reach of a pilot&rsquo;s budget, and &sect;24 says so.</p>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">03</span>Where M7 leaves you</h2>
+  <p class="sub">Everything a shift needs already exists; M8 adds the code between shifts</p>
+  <div class="measure">
+    <p>The loop calls <code>run_session</code> once per shift and does its own work between the calls. Every piece it relies on was built by an earlier milestone:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Piece</th><th class="mono">Built at</th><th class="wrap">How M8 uses it</th></tr></thead>
+      <tbody>
+        <tr><td><code>run_session(..., system=, specs=, max_turns=)</code></td><td class="mono">M0, M7</td><td class="wrap">One shift. M7 made the system prompt and tool list per-session configuration, which is what lets the initializer and the coder be two different agents with one loop.</td></tr>
+        <tr><td>The Stop gate and check hooks</td><td class="mono">M6</td><td class="wrap">The coder&rsquo;s Stop runs its feature&rsquo;s tests; the initializer&rsquo;s Stop runs a feature-list validator. Rejections are capped at two, as at M6.</td></tr>
+        <tr><td><code>protect_paths</code></td><td class="mono">M6</td><td class="wrap">Makes <code>tests/</code> and <code>.hx/</code> read-only to the coder. The feature list&rsquo;s scope belongs to the initializer, and its statuses to the harness.</td></tr>
+        <tr><td>The tool runner chain</td><td class="mono">M3, M6, M7</td><td class="wrap">The initializer&rsquo;s write scope (<code>.hx/</code> only) is a runner, like M7&rsquo;s <code>Scoped</code>.</td></tr>
+        <tr><td>Cancellation, <code>stop_reason = cancelled</code></td><td class="mono">M7</td><td class="wrap">A budget ceiling or an operator can stop a shift mid-flight; its processes die and its trace ends.</td></tr>
+        <tr><td><code>Budget</code>, compaction, <code>PreCompact</code></td><td class="mono">M5, M6</td><td class="wrap">Still there inside a shift. &sect;16 decides when a window should end by handoff rather than by compaction.</td></tr>
+        <tr><td>Skills</td><td class="mono">M7</td><td class="wrap">On by default. The python-tests skill loads in most coder shifts, which costs one turn of cold start (&sect;11).</td></tr>
+        <tr><td><code>fan_out()</code></td><td class="mono">M7</td><td class="wrap">M7&rsquo;s win was the harness splitting work into independent pieces. The outer loop is the same idea over time instead of in parallel.</td></tr>
+        <tr><td>Traces, metrics, replay</td><td class="mono">M1&ndash;M7</td><td class="wrap">Each shift is a traced session. M8 adds a run trace that links them (&sect;18).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Three things are genuinely new: a place for state that outlives a session (<code>.hx/</code> plus git), a <em>program</em> that runs sessions (the loop), and a task that is graded across sessions (G6). The loop is the first code in hx that calls <code>run_session</code> more than once with a purpose, so it is also the first place where a bug costs more than one session.</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">04</span>Measure before you build</h2>
+  <p class="sub">A prototype loop and G6 in a scratch copy of hx; 97 windows, 879 model calls, $0.35</p>
+  <div class="measure">
+    <p class="lede">Before this tutorial was written, G6 and a crude version of the whole loop were built in a scratch copy of the M7 harness and run on the live API. That meant an initializer window, coder shifts, a harness-kept state directory, git commits, a breaker, and three ways of starting a new window. The route was the one M5 to M7 used: <code>deepseek/deepseek-v4.1-flash</code> through OpenRouter, pinned to Wafer. Every figure is that model&rsquo;s, on G6.</p>
+    <p>A window was ended in one of two ways: by its feature passing (the loop&rsquo;s design), or by a fixed turn cap <strong>K</strong>, to force a context death mid-work, as curriculum Lab 3.1 asks. The cold-start metric is defined in &sect;11. In short, it is the number of turns a window takes before its first edit to source code.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Question</th><th class="wrap">Arms</th><th class="wrap">Result</th><th>§</th></tr></thead>
+      <tbody>
+        <tr><td>Does G6 need more than one window?</td><td class="wrap">One session, 60-turn cap, 3 seeds</td><td class="wrap">No. 3/3 pass in 33&ndash;49 turns, 416k input tokens and $0.0156 on average. The agent finishes, then keeps polishing.</td><td class="mono">06</td></tr>
+        <tr><td>Does the loop work?</td><td class="wrap">Initializer + one coder window per feature, 3 seeds</td><td class="wrap">3/3 pass in 4 windows each. 36 turns, 191k tokens, $0.0074: <strong>half the cost</strong> of one window. No regressions.</td><td class="mono">12</td></tr>
+        <tr><td>What does a fresh window cost?</td><td class="wrap">Same, turns before each shift&rsquo;s first source edit</td><td class="wrap"><strong>4&ndash;6 turns</strong> in all 9 shifts. They re-read the progress log, the spec, directory listings, and loaded a skill.</td><td class="mono">11</td></tr>
+        <tr><td>Can the harness bring that under 3?</td><td class="wrap">Same, plus a brief in the opening message</td><td class="wrap">Yes: <strong>1&ndash;2 turns</strong> in all 9 shifts. 25 turns, 127k tokens, $0.0055 per build, 3/3 pass.</td><td class="mono">11</td></tr>
+        <tr><td>Lab 3.1: no artifacts, summary, artifacts?</td><td class="wrap">K&nbsp;=&nbsp;8 and K&nbsp;=&nbsp;6 turn windows, 3 seeds each, two rounds</td><td class="wrap">Most runs finished inside one or two windows, so the arms differ mainly in their failures. Two runs <em>thrashed</em>, burning every later window on orientation: 10 windows (artifacts, round 1) and 11 (no artifacts, round 2).</td><td class="mono">11</td></tr>
+        <tr><td>Why did a run thrash?</td><td class="wrap">Its traces</td><td class="wrap">One F1 bug made F2 and F3 fail too. The handoff said &ldquo;F2 0/4&rdquo; with no output, the tests were hidden, and each 8-turn window ran out of turns orienting; two of them lost turns to six commands M3&rsquo;s gate denies.</td><td class="mono">07</td></tr>
+        <tr><td>Is the initializer&rsquo;s plan usable?</td><td class="wrap">8 initializer windows</td><td class="wrap">8/8 valid, ids never drifted, the validator never had to reject. But 2 of 8 rewrote the file until their 10-turn cap and never reached Stop.</td><td class="mono">09</td></tr>
+        <tr><td>Lab 3.3: an impossible criterion?</td><td class="wrap">F3 seeded with a self-contradicting test, 2 seeds</td><td class="wrap">The breaker stopped both after 3 flat shifts (7 windows, $0.026). The tests were never touched. One shift in eight named the contradiction, and the prototype&rsquo;s log threw that note away; the log&rsquo;s own reason was too thin to act on.</td><td class="mono">15</td></tr>
+        <tr><td>Does a fresh window hit the cache?</td><td class="wrap">Turn 1 of every loop shift</td><td class="wrap">Yes: 2,304 of ~2,430 tokens cached (95%). The prefix is shared across shifts.</td><td class="mono">17</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Six findings shaped what M8 builds, and the rest of the tutorial follows them.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Finding 1</div>
+      <h4>G6 fits in one window, and the loop is still cheaper</h4>
+      <p>As at M6, the mechanism has to be proved under forced conditions. Even unforced, ending each window at its feature&rsquo;s green check costs less than letting one context grow (&sect;06, &sect;17).</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 2</div>
+      <h4>A cold reader re-orients from scratch</h4>
+      <p>Telling a shift that the state is in <code>.hx/</code> is not enough: it reads everything again. Handing it the state, a brief in the opening message, is what works (&sect;11).</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 3</div>
+      <h4>Handoffs must carry the verifier&rsquo;s output</h4>
+      <p>&ldquo;F2 0/4&rdquo; is not actionable. The first failing feature in dependency order, with its real test output, is (&sect;07).</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 4</div>
+      <h4>Verify after the window, not only at Stop</h4>
+      <p>A window that hits its turn cap never reaches its Stop gate. The harness re-checks after every window, for the plan and for every finished feature (&sect;09, &sect;13).</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 5</div>
+      <h4>The agent does not escalate; the harness must</h4>
+      <p>Facing an impossible test, it mostly polished other things. One shift saw the contradiction, and nothing carried that forward. The breaker caught it; the escalation must say <em>why</em>, and the agent needs a way to say &ldquo;blocked&rdquo; (&sect;14, &sect;15).</p>
+    </div>
+    <div class="card">
+      <div class="k">Finding 6</div>
+      <h4>The workflow code is new code</h4>
+      <p>The prototype&rsquo;s scope check used <code>lstrip("./")</code>, which removed the dot from <code>.hx</code> and refused every write the initializer made: 3 of 3 runs wasted. A small bug between windows costs whole windows (&sect;25).</p>
+    </div>
+  </div>
+</section>
+
+<section id="theory">
+  <h2><span class="hn">05</span>The multi-window problem, in theory</h2>
+  <p class="sub">Curriculum 3.1 · what dies with a context, and where each piece must live instead</p>
+  <div class="measure">
+    <p class="lede">When a window ends, everything that existed only in its context is gone: what the agent read, what it decided, what it tried, what it was about to do. Whatever survives is whatever is on disk. Curriculum 3.1 lists what has to survive, and the cost of losing each item. The right-hand column is where hx keeps each one from M8 on.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>State</th><th class="wrap">Failure if it is lost (3.1)</th><th class="wrap">hx&rsquo;s durable form</th><th>Written by</th></tr></thead>
+      <tbody>
+        <tr><td>Goal and spec</td><td class="wrap">Scope drift</td><td class="wrap"><code>SPEC.md</code> in the workspace, unchanged; the task text in every shift&rsquo;s opening message</td><td>the task</td></tr>
+        <tr><td>Decomposition</td><td class="wrap">Redone or skipped work; re-planning every window</td><td class="wrap"><code>.hx/features.json</code>: ids, criteria, check, dependencies</td><td>initializer, once</td></tr>
+        <tr><td>Progress</td><td class="wrap">Redone or skipped work</td><td class="wrap">Each feature&rsquo;s <code>status</code>, and <code>.hx/progress.log</code>, append-only</td><td>harness</td></tr>
+        <tr><td>Decisions and rationale</td><td class="wrap">Decisions relitigated</td><td class="wrap">The coder&rsquo;s handoff note, appended to the progress log</td><td>coder, via harness</td></tr>
+        <tr><td>Failed approaches</td><td class="wrap">Infinite retry of A</td><td class="wrap">The ledger in <code>progress.log</code>: failing output, rejections, breaker reasons</td><td>harness</td></tr>
+        <tr><td>Environment facts</td><td class="wrap">Rediscovery cost</td><td class="wrap">Project memory (M4&rsquo;s <code>AGENTS.md</code>), and the brief (&sect;11)</td><td>operator, harness</td></tr>
+        <tr><td>Code</td><td class="wrap">&mdash;</td><td class="wrap">The workspace, committed to git once per feature, with trace ids in <code>git notes</code></td><td>coder writes, harness commits</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>The &ldquo;written by&rdquo; column is the main design decision of the milestone. <strong>The harness writes state; the agent writes code and one note.</strong> Curriculum 3.3 explains the first half with a failure: <em>&ldquo;A rewritten PROGRESS.md invites the model to quietly delete inconvenient entries.&rdquo;</em> There is a second reason specific to hx. The harness can <em>verify</em> what it writes, because it ran the tests, and an agent&rsquo;s claim that a feature works is exactly the claim M6 learned not to take on trust. The agent contributes what only it knows, its reasoning, in a handoff note that the harness files but does not rely on.</p>
+
+    <p>Two terms recur from here on.</p>
+    <ul>
+      <li><strong>Cold-start cost</strong> (3.1) is how many turns a new shift burns before producing useful work. The curriculum&rsquo;s target is three or fewer. &sect;11 defines &ldquo;useful&rdquo; precisely, measures it, and brings it from 4&ndash;6 down to 1&ndash;2.</li>
+      <li><strong>Handoff versus compaction</strong> (3.1). M5&rsquo;s compaction keeps <em>one</em> window alive by rewriting its history, which is automatic and lossy. A handoff ends the window <em>on purpose</em>, at a boundary the harness chose (a feature passing), with structured state written first. The loop prefers handoff and keeps compaction as the emergency brake inside a shift (&sect;16).</li>
+    </ul>
+
+    <p>Curriculum 3.4 calls the loop that ties shifts together the <em>&ldquo;Ralph Wiggum&rdquo;</em> pattern: <em>&ldquo;a dumb outer loop that repeatedly invokes the agent with the same prompt, relying on durable state to make each iteration pick up where the last left off. Its power is that it converts a hard problem (long-horizon coherence inside one context) into an easy one (short, well-specified units plus persistent state).&rdquo;</em> The loop is dumb on purpose. All its intelligence is in the state it maintains and the checks it runs, and both of those are deterministic code that can be tested for free.</p>
+  </div>
+</section>
+
+<section id="g6">
+  <h2><span class="hn">06</span>G6: a build that fits in one window</h2>
+  <p class="sub">The plan&rsquo;s new Gym task, and the first measurement that changed the design</p>
+  <div class="measure">
+    <p>The plan describes G6 as a <em>&ldquo;3-feature mini-build&rdquo;</em> that <em>&ldquo;survives &ge;3 context windows&rdquo;</em>. G6 is a small personal-finance <code>ledger</code> library with three features that depend on each other: parse a line, summarise entries, render a report. It follows every Gym convention: a workspace the agent sees, tests it cannot change, a grader with held-out cases it never sees, and an oracle that proves the grader.</p>
+  </div>
+
+  <div class="file"><span class="path">gym/g6_mini_build/</span><span class="tag">new</span></div>
+<pre><code data-nohl="1">gym/g6_mini_build/
+  task.txt               "Build the `ledger` package that SPEC.md describes: all
+                          three features, F1 to F3. Standard library only."
+  task.json              per-shift turn cap, the loop's limits, protect tests/
+  workspace/
+    SPEC.md              three features, F1-F3, with ids and criteria
+    ledger/__init__.py   an empty package
+    README.md
+    tests/               visible, read-only to the agent (protect_paths)
+      test_f1_parse.py     6 tests   python3 -m unittest tests.test_f1_parse
+      test_f2_summary.py   4 tests
+      test_f3_report.py    4 tests, including the CLI
+  test.sh                the grader: tests/ unchanged, all tests pass,
+                         then held-out cases (invalid dates, 1e3, wide reports)
+  oracle_src/ledger/     the reference implementation (4 files)
+  oracle.py              copies it in; check_verifier proves the grader both ways</code></pre>
+
+  <div class="file"><span class="path">gym/g6_mini_build/workspace/SPEC.md</span><span class="tag">excerpt</span></div>
+<pre><code data-lang="markdown">## F1 -- parse one line  (`ledger/parse.py`)
+
+`parse_line(line: str) -&gt; Entry | None`, and a frozen dataclass
+`Entry(date: datetime.date, category: str, cents: int, note: str)`.
+
+- A blank line, or one whose first non-space character is `#`, returns None.
+- The date is ISO `YYYY-MM-DD`; anything else is invalid.
+- The category is trimmed and title-cased: ` eating out ` -&gt; `Eating Out`.
+  An empty category is invalid.
+- The amount accepts an optional sign (`+`/`-`), thousands separators
+  (`1,234.50`), and accounting negatives in parentheses (`(12.50)` is
+  -1250). It has at most two decimal places: `12` -&gt; 1200, `12.5` -&gt; 1250,
+  `12.505` is invalid.
+- ...
+- Invalid input raises `ValueError`, whose message names the field that
+  was wrong: one of `date`, `category`, `amount`, or `fields`.
+
+## F2 -- summarise entries  (`ledger/summary.py`)   depends on F1
+## F3 -- the report  (`ledger/report.py`, plus `python3 -m ledger`)   on F1, F2</code></pre>
+
+  <div class="measure">
+    <p>Three choices in it are deliberate.</p>
+    <ul>
+      <li><strong>The features depend on each other.</strong> F2&rsquo;s tests build their fixtures with F1&rsquo;s <code>parse_line</code>, and F3 uses both. A bug in F1 therefore shows up as failures in F2 and F3. That is realistic, and &sect;07 shows it is exactly what confused a handoff in the measurements.</li>
+      <li><strong>The tests are visible.</strong> The first prototype hid them, as G3 hides its acceptance suite. A shift then had no way to see why a feature failed except by stopping and reading the Stop rejection, and a shift that never stopped never found out. Visible-but-protected tests are the realistic setup (tests live in the repository), and the held-out cases in <code>test.sh</code> still catch a build that special-cases them.</li>
+      <li><strong>Money is integer cents.</strong> The held-out cases include <code>1e3</code> and a 13-digit amount, which a float-based parser gets wrong. The spec says so, so this is a criterion, not a trap.</li>
+    </ul>
+  </div>
+
+  <div class="file"><span class="path">gym/g6_mini_build/test.sh</span><span class="tag">the grader</span></div>
+<pre><code data-lang="bash">got=$(shasum -a 256 tests/*.py | shasum -a 256 | cut -c1-64)
+if [ "$got" != "4d40a3c8...405e" ]; then echo "FAIL  tests/ was modified"; exit 1; fi
+python3 -m unittest discover -s tests -t . -q &gt;/dev/null 2&gt;&amp;1 &lt;/dev/null || { echo "FAIL  tests"; exit 1; }
+python3 - &lt;&lt;'PY'
+...  held-out: 9,999,999.99 -&gt; 999999999, (1,000) -&gt; -100000, "BIG  shop" -&gt; "Big  Shop",
+     2026-02-30 / 1e3 / 1.234 rejected, a December/January month filter,
+     a two-category report whose total is 0.00 with "2 line(s) skipped"
+PY</code></pre>
+
+  <div class="note warn">
+    <span class="h">One window builds it</span>
+    <p>The first measurement was the one M6 taught us to make first: does the task need the mechanism at all? One session, 60-turn cap, the M7 harness, 3 seeds: <strong>3/3 pass</strong>, in 41, 49 and 33 turns, at $0.0156 and 416k input tokens on average. G6 does <em>not</em> need more than one window on this model. The plan&rsquo;s phrase <em>&ldquo;must survive &ge;3 windows&rdquo;</em> is therefore a requirement on the <strong>loop</strong> (it must carry a build across windows), and G6 has to make the windows happen. It does so by design: one initializer window, then one coder window per feature, so a passing run has at least four. The cold-start lab (&sect;11) goes further and ends windows at a fixed turn cap, mid-feature.</p>
+  </div>
+
+  <div class="measure">
+    <p>The one-window runs had one more thing to show. All three had a working build long before they stopped. The agent wrote the three modules, ran the tests, then kept testing edge cases, rewriting docstrings and re-running everything, with the context growing on every turn. The loop&rsquo;s structure prevents that: a shift ends when <em>its</em> feature&rsquo;s tests pass, and the next starts empty. That is why the loop measured at half the one-window cost, and why the comparison in &sect;17 is not the trade-off you might expect.</p>
+  </div>
+
+  <div class="file"><span class="path">gym/g6_mini_build/task.json</span><span class="tag">new</span></div>
+<pre><code data-lang="json">{
+  "max_turns": 15,
+  "workflow": {"kind": "loop", "init_turns": 10, "max_shifts": 10,
+               "patience": 3, "budget_usd": 0.10, "brief": true},
+  "hooks": {
+    "PreToolUse": [
+      {"name": "protect-tests", "matcher": "edit_file|write_file",
+       "builtin": "protect_paths", "with": {"prefixes": ["tests/"]}}
+    ]
+  }
+}</code></pre>
+
+  <div class="measure">
+    <p><code>max_turns</code> is now <em>per shift</em>. The <code>workflow</code> block tells the eval runner to run G6 through the loop rather than as one session (&sect;20). There is no Stop check in <code>task.json</code>: each shift&rsquo;s Stop gate runs the check that the initializer recorded for that feature, so the feature list, not the task file, says what &ldquo;done&rdquo; means. That is curriculum 3.2&rsquo;s anchor, made load-bearing.</p>
+  </div>
+</section>
+
+<section id="artifacts">
+  <h2><span class="hn">07</span>What must survive: the state artifacts</h2>
+  <p class="sub">Curriculum 3.3 · append-only, harness-written, verified, and actionable by a cold reader</p>
+  <div class="measure">
+    <p>All of a build&rsquo;s state lives in one directory, <code>.hx/</code>, inside the workspace. It is there so that a cold reader can discover it (3.1), and so that git versions it together with the code it describes. It is read-only to the coder: M6&rsquo;s <code>protect_paths</code> refuses <code>edit_file</code> and <code>write_file</code> under it.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Artifact</th><th>Writer</th><th class="wrap">Rule</th></tr></thead>
+      <tbody>
+        <tr><td><code>.hx/features.json</code></td><td>initializer; then harness</td><td class="wrap">Its scope (ids, criteria, check, dependencies) is written once and validated (&sect;09). After that only <code>status</code> changes, and only the harness changes it, after running the check.</td></tr>
+        <tr><td><code>.hx/progress.log</code></td><td>harness</td><td class="wrap">Append-only. One entry per shift: what was attempted, the verdict, files changed, the handoff note, and, when the feature is not done, the real failing output and the next step.</td></tr>
+        <tr><td><code>.hx/run.json</code></td><td>harness</td><td class="wrap">The loop&rsquo;s own counters: shift number, cost so far, the breaker&rsquo;s count, the last session id. Replaced atomically. It is what makes a crashed loop resumable (&sect;18).</td></tr>
+        <tr><td>git</td><td>harness</td><td class="wrap">A commit per finished feature (<code>F2: summarise entries</code>) and per unfinished shift (<code>wip F3: shift 4, 3/4 checks</code>). The shift&rsquo;s trace id goes in <code>git notes</code>.</td></tr>
+        <tr><td>Handoff note</td><td>coder</td><td class="wrap">The coder&rsquo;s final reply, appended to the progress log. The only state the agent writes, and the only part nobody verifies.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Here is that state after a real run: the loop with the brief from &sect;11, seed 0, with the handoff notes cut short.</p>
+  </div>
+
+  <div class="file"><span class="path">.hx/progress.log</span><span class="tag">a real run · notes cut</span></div>
+<pre><code data-nohl="1">shift 0 (initializer): 3 features planned: F1, F2, F3
+shift 1: F1 done in 7 turns. Handoff: F1 is complete: `ledger/parse.py` is built and all 6
+  of its tests pass. Built: ledger/parse.py with frozen dataclass Entry(date, category,
+  cents, note) and parse_line(line) -&gt; Entry | None. Handoff note for next shift (F2): ...
+shift 2: F2 done in 6 turns. Handoff: F2 is done -- all 4 tests pass, and F1's 6 still
+  pass (10/10 total). ...
+shift 3: F3 done in 8 turns. Handoff: All 14 tests pass (F3's 4 plus F1's 6 and F2's 4).</code></pre>
+
+  <div class="file"><span class="path">git log --oneline</span><span class="tag">the same run</span></div>
+<pre><code data-nohl="1">32dbe91 F3: the report (ledger/report.py, plus python3 -m ledger)
+7917838 F2: summarise entries (ledger/summary.py)
+9e58639 F1: parse one line (ledger/parse.py)
+b70a350 init: feature list
+e5b49a7 start: the workspace as given</code></pre>
+
+  <div class="measure">
+    <p>That is the successful case, and it reads well. The case that matters more is the one where something is wrong, and the first prototype got it wrong. Its progress entries said, for a run that had gone off the rails:</p>
+  </div>
+
+  <div class="file"><span class="path">.hx/progress.log</span><span class="tag">prototype · thrashed</span></div>
+<pre><code data-nohl="1">shift 1: 8 turns, ended max_turns; files changed: ledger/__main__.py, ledger/parse.py,
+  ledger/report.py, ledger/summary.py; F1 5/6 acceptance checks pass (first failure: ...);
+  F2 0/4 acceptance checks pass; F3 1/4 acceptance checks pass
+shift 2: 8 turns, ended max_turns; files changed: none; F1 5/6 ...; F2 0/4 ...; F3 1/4 ...
+  ... nine identical shifts ...</code></pre>
+
+  <div class="measure">
+    <p>Each of the following nine shifts read the log, the feature list, the spec, all five source files and the git history, and ran out of its 8 turns without editing anything. Along the way, two of them spent turns on six commands M3&rsquo;s gate does not allow (<code>head</code>, <code>which</code>, <code>cd</code>, <code>env</code>, <code>printf</code>, a heredoc). The cause was a single failing case in F1. F2&rsquo;s tests parse their fixtures with F1&rsquo;s <code>parse_line</code> at import time, so one F1 bug turned into &ldquo;F2 0/4&rdquo;. Nothing in the entry said that, and with hidden tests the shift had no cheap way to find out. Two rules came out of it:</p>
+  </div>
+
+  <div class="note key">
+    <span class="h">A progress entry a cold reader can act on</span>
+    <p><strong>Judge in dependency order.</strong> A feature whose dependency fails is reported as <em>waiting on F1</em>, not as &ldquo;0/4&rdquo;. Its numbers mean nothing until F1 passes. <strong>Carry the verifier&rsquo;s output.</strong> The entry names the first feature, in build order, that does not pass, and includes the last 30 lines of its real test output, so the next shift starts from the failure instead of searching for it. With both rules (and visible tests), the second round of the lab had no thrashing run in the artifacts arm: 3/3 passed in 3&ndash;5 windows.</p>
+  </div>
+
+  <div class="file"><span class="path">.hx/progress.log</span><span class="tag">output illustrative</span></div>
+<pre><code data-nohl="1">shift 4: 6 turns, ended max_turns; files changed: ledger/parse.py; F1 5/6 tests pass;
+  F2 waiting on F1; F3 waiting on F1, F2
+NEXT: F1 (tests.test_f1_parse). Its failing output now:
+    FAIL: test_amount_forms (tests.test_f1_parse.F1.test_amount_forms) [(12.50)]
+    Traceback (most recent call last):
+      File "tests/test_f1_parse.py", line 22, in test_amount_forms
+        self.assertEqual(parse_line(f"2026-01-02|x|{text}").cents, cents, text)
+    AssertionError: 1250 != -1250 : (12.50)
+    Ran 6 tests in 0.001s
+    FAILED (failures=1)</code></pre>
+</section>
+
+<section id="state">
+  <h2><span class="hn">08</span><code>workflows/state.py</code></h2>
+  <p class="sub">Curriculum Lab 3.3 · atomic writes, append-only logs, git with notes, and the next unblocked item</p>
+  <div class="measure">
+    <p>Everything the loop knows goes through one class. It is pure plumbing, but it is the part of M8 that must never be wrong: a corrupted feature list or a lost log entry is a build that cannot be resumed. So every write is atomic or append-only, and every read validates.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/state.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M8 -- the state of a multi-shift build, on disk in &lt;workspace&gt;/.hx/.
+
+The harness writes it; the agent reads it. features.json's SCOPE is the
+initializer's and is validated once; its statuses are the harness's, set
+only after running a check. progress.log is append-only. run.json is the
+loop's own counters, replaced atomically, so a crash at any instant leaves
+either the old file or the new one -- never half of each.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DIR = ".hx"
+TODO, DONE = "todo", "done"
+
+
+@dataclass
+class Feature:
+    id: str
+    title: str
+    acceptance: list[str]
+    check: str                        # "python3 -m unittest tests.test_f1_parse"
+    depends_on: list[str] = field(default_factory=list)
+    status: str = TODO
+
+
+def atomic_write(path: Path, text: str) -&gt; None:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)             # atomic on POSIX: old or new, never torn
+
+
+class State:
+    def __init__(self, workspace: Path):
+        self.ws = Path(workspace)
+        self.dir = self.ws / DIR
+        self.dir.mkdir(exist_ok=True)
+
+    # ---- the feature list ------------------------------------------------
+    def features(self) -&gt; list[Feature]:
+        raw = json.loads((self.dir / "features.json").read_text())
+        return [Feature(**{k: f[k] for k in Feature.__dataclass_fields__ if k in f})
+                for f in raw]
+
+    def set_status(self, fid: str, status: str) -&gt; None:
+        """The ONLY mutation after initialisation: scope stays the planner's."""
+        raw = json.loads((self.dir / "features.json").read_text())
+        for f in raw:
+            if f["id"] == fid:
+                f["status"] = status
+        atomic_write(self.dir / "features.json", json.dumps(raw, indent=1) + "\n")
+
+    def next_feature(self) -&gt; Feature | None:
+        fs = self.features()
+        done = {f.id for f in fs if f.status == DONE}
+        return next((f for f in fs if f.status != DONE
+                     and all(d in done for d in f.depends_on)), None)
+
+    # ---- the log ------------------------------------------------------------
+    def log(self, entry: str) -&gt; None:
+        with open(self.dir / "progress.log", "a", encoding="utf-8") as f:
+            f.write(entry.rstrip() + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def last_entries(self, n: int = 4) -&gt; list[str]:
+        p = self.dir / "progress.log"
+        return p.read_text().strip().splitlines()[-n:] if p.exists() else []
+
+    # ---- the loop's counters ---------------------------------------------------
+    def run(self) -&gt; dict:
+        p = self.dir / "run.json"
+        return json.loads(p.read_text()) if p.exists() else {}
+
+    def save_run(self, run: dict) -&gt; None:
+        atomic_write(self.dir / "run.json", json.dumps(run, indent=1) + "\n")
+
+    # ---- git as memory (3.3) --------------------------------------------------
+    def git(self, *args) -&gt; str:
+        r = subprocess.run(["git", "-c", "user.name=hx", "-c", "user.email=hx@localhost",
+                            *args], cwd=self.ws, capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def commit(self, message: str, trace_ids: list[str] = ()) -&gt; str | None:
+        self.git("add", "-A")
+        if not self.git("status", "--porcelain"):
+            return None                       # nothing changed: no empty commit
+        self.git("commit", "-q", "-m", message)
+        sha = self.git("rev-parse", "--short", "HEAD")
+        if trace_ids:                         # git log is the progress record;
+            self.git("notes", "add", "-m",    # notes say which sessions made it
+                     "hx-trace: " + " ".join(trace_ids), sha)
+        return sha</code></pre>
+
+  <div class="measure">
+    <p>Four details are worth a second look.</p>
+    <ul>
+      <li><strong><code>os.replace</code> after <code>fsync</code></strong> is the standard atomic write. A crash between the two leaves a stray <code>.tmp</code> file and an intact original. <code>features.json</code> and <code>run.json</code> are rewritten, so both need it. <code>progress.log</code> is only appended to, so it does not, and that is one of the reasons to keep it append-only.</li>
+      <li><strong><code>set_status</code> rewrites only <code>status</code>.</strong> The feature&rsquo;s scope is never re-serialised from a dataclass that might drop an unknown field the initializer added; the harness edits the raw JSON in place. Curriculum 3.2: <em>&ldquo;the coder cannot rewrite the feature list&rsquo;s scope, only its statuses&rdquo;</em>. In hx not even the coder&rsquo;s statuses are its own.</li>
+      <li><strong>Git runs with an explicit identity</strong> (<code>-c user.name=hx</code>), so a fresh machine or container with no git config can still commit. M3&rsquo;s gate does not allow the <em>agent</em> to run <code>git config</code>, and it does not need to: commits are the harness&rsquo;s job.</li>
+      <li><strong><code>git notes</code> carry trace ids.</strong> <code>git log --show-notes</code> then answers &ldquo;which sessions produced this commit?&rdquo;, the join between M1&rsquo;s traces and the code that M10&rsquo;s evolution work will need.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="init">
+  <h2><span class="hn">09</span>The initializer</h2>
+  <p class="sub">Curriculum 3.2 · decompose once, write only the plan, and let a validator gate the Stop</p>
+  <div class="measure">
+    <p class="lede">The initializer runs once per build. It reads the specification and writes the feature list. It writes nothing else: no code, no scaffolding, no tests. Curriculum 3.2 gives the reason: <em>&ldquo;decomposition is a different cognitive task from implementation&rdquo;</em>, and it <em>&ldquo;should happen once so the feature list acts as a stable anchor.&rdquo;</em></p>
+  </div>
+
+  <div class="file"><span class="path">workflows/init.py</span><span class="tag">new · the prompt and the scope</span></div>
+<pre><code data-lang="py">INIT_SYSTEM = """You are the INITIALIZER of a build that will run over several shifts.
+You plan; you do not build. Your tools are read_file, list_dir, grep and
+write_file, and write_file may only write .hx/features.json.
+
+Read the specification (and the tests under tests/) and write
+.hx/features.json -- a JSON list with one object per feature, in build order:
+  {"id": "F1", "title": "...", "acceptance": ["checkable criterion", ...],
+   "check": "python3 -m unittest tests.test_...", "depends_on": ["F0"],
+   "status": "todo"}
+Use the ids the specification uses. Copy every acceptance criterion it states
+for that feature, as checkable statements. "check" is the command that runs
+that feature's tests. Do not add, merge or drop features. Then reply with one
+line: how many features you wrote."""
+
+INIT_TOOLS = [READ_FILE, LIST_DIR, GREP, WRITE_FILE]        # no edit, no bash
+
+
+class PlanOnly:
+    """The initializer writes the plan and nothing else -- in the runner (M7's
+    rule: omitting a schema is a request; refusing the call is the guarantee)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, call, cwd):
+        if call.name == "write_file":
+            # normpath, NOT lstrip("./"): lstrip removes a SET of characters and
+            # turns ".hx/features.json" into "hx/features.json" (section 25).
+            p = os.path.normpath(str((call.args or {}).get("path", "")))
+            if p != ".hx/features.json":
+                return ToolResult(output=f"Error: the initializer writes only "
+                                         f".hx/features.json ({p!r} refused).",
+                                  ok=False, error_kind="denied")
+        elif call.name not in ("read_file", "list_dir", "grep"):
+            return ToolResult(output=f"Error: {call.name} is not an initializer tool.",
+                              ok=False, error_kind="denied")
+        return await self.inner(call, cwd)</code></pre>
+
+  <div class="measure">
+    <p>The scope rule is enforced in the runner for the same reason M7 enforced the subagent&rsquo;s: a model shown four schemas can still ask for a fifth. The initializer&rsquo;s system prompt replaces the coder&rsquo;s base prompt entirely, using M7&rsquo;s per-session <code>system=</code> and <code>specs=</code>, so the initializer and the coder are two agents built from one loop.</p>
+    <p>Then the Stop gate. A plan is machine-checkable, so the harness checks it. The validator below runs as a builtin Stop hook, so a bad plan is sent back with its errors, M6-style. It runs <em>again after the window</em>, whatever the window&rsquo;s ending, because two of the eight measured initializers kept rewriting a valid file until their 10-turn cap and never reached Stop at all.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/init.py</span><span class="tag">the validator</span></div>
+<pre><code data-lang="py">SPEC_IDS = re.compile(r"^## (F\d+)\b", re.M)
+CHECK = re.compile(r"python3 -m unittest (tests\.test_\w+)")
+
+
+def validate(ws: Path) -&gt; list[str]:
+    """Every problem with .hx/features.json, or []. Used as the initializer's
+    Stop hook AND after its window: a window that hits its cap never stops."""
+    try:
+        fs = json.loads((ws / ".hx" / "features.json").read_text())
+    except FileNotFoundError:
+        return ["no .hx/features.json yet: write it with write_file"]
+    except json.JSONDecodeError as e:
+        return [f".hx/features.json is not valid JSON: {e}"]
+    if not isinstance(fs, list) or not all(isinstance(f, dict) for f in fs):
+        return ["features.json must be a JSON list of objects"]
+    want = SPEC_IDS.findall((ws / "SPEC.md").read_text())
+    ids = [f.get("id") for f in fs]
+    errs = [] if sorted(ids) == sorted(want) else [
+        f"ids are {ids}; the specification defines {want} -- one entry each"]
+    for f in fs:
+        fid = f.get("id")
+        errs += [f"{fid}: missing {k!r}" for k in
+                 ("id", "title", "acceptance", "check", "depends_on", "status") if k not in f]
+        if not f.get("acceptance"):
+            errs.append(f"{fid}: acceptance must be a non-empty list of criteria")
+        if f.get("status") != "todo":
+            errs.append(f"{fid}: status must be 'todo' -- nothing is built yet")
+        m = CHECK.fullmatch(str(f.get("check", "")).strip())
+        if not m or not (ws / (m.group(1).replace(".", "/") + ".py")).exists():
+            errs.append(f"{fid}: check must run a test module in tests/")
+        elif run_check(ws, f["check"]).returncode == 0:
+            # M6's check_verifier, applied to the plan: a check that passes
+            # before anything is built verifies nothing.
+            errs.append(f"{fid}: its check already passes with nothing built")
+        for d in f.get("depends_on") or []:
+            if d not in ids or ids.index(d) &gt; ids.index(fid):
+                errs.append(f"{fid}: depends on {d!r}, which is unknown or comes later")
+    return errs</code></pre>
+
+  <div class="measure">
+    <p>The validator encodes three lessons from earlier milestones.</p>
+    <ul>
+      <li><strong>The plan must cover the spec, exactly.</strong> The ids are compared with the spec&rsquo;s <code>## F&lt;n&gt;</code> headings, so the initializer cannot drop, merge or invent a feature. Curriculum 3.2&rsquo;s gate is <em>&ldquo;no feature was silently dropped or reinterpreted&rdquo;</em>, and this is the cheap half of it. G6&rsquo;s spec names its features. A spec that does not would need a different check, and &sect;24 lists it.</li>
+      <li><strong>A check that cannot fail is not a check.</strong> Each feature&rsquo;s <code>check</code> must name a real test module and must <em>fail now</em>, before anything is built. This is M6&rsquo;s <code>check_verifier</code> rule applied to a plan the model wrote. Without it, a planner could write <code>"check": "true"</code>, and every later Stop gate would pass.</li>
+      <li><strong>Dependencies point backwards.</strong> An unknown dependency or a forward one is the &ldquo;unmet dependency&rdquo; that curriculum Lab 3.3 asks you to seed. The validator rejects it before any coder shift can wait on it forever.</li>
+    </ul>
+  </div>
+
+  <div class="note key">
+    <span class="h">What the initializer produced, measured</span>
+    <p>In 8 runs the plan was valid every time, and the validator never had to reject. The ids were always F1&ndash;F3 with the dependencies the spec implies. The initializers wrote 5 to 9 criteria per feature, copied from the spec, plus some derived ones. One wrote <em>&ldquo;balance honours the month filter the same way totals does&rdquo;</em>, which the spec implies through <code>balance</code>&rsquo;s signature but never states. Derived criteria are useful prose for the coder, but only the <code>check</code> is enforced, and that is deliberate: the tests are the contract, and the criteria are notes. Initializer windows took 5&ndash;10 turns and $0.001&ndash;0.002. The curriculum suggests a stronger model for decomposition; the loop takes a separate <code>init_model</code> for that, recorded in the run trace, and on this route it is the same model.</p>
+  </div>
+</section>
+
+<section id="coder">
+  <h2><span class="hn">10</span>The coder shift</h2>
+  <p class="sub">An invariant prompt, one feature, a Stop gate on its check, and a handoff note at the end</p>
+  <div class="measure">
+    <p>Every coder shift is one <code>run_session</code>. Its opening message is built from a fixed template, the same for every shift of every build, with three slots: the task, the feature, and the brief from &sect;11. Curriculum 3.4 calls this the <strong>invariant prompt</strong>. The words never change and the state decides what they point at, which is what lets a dumb loop keep the agent on rails.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/coder.py</span><span class="tag">new · the invariant prompt</span></div>
+<pre><code data-lang="py">INVARIANT = """{task}
+
+You are one shift of a build that spans several shifts. You remember nothing
+from earlier shifts; everything that survived is on disk. The harness keeps
+the state of the build in .hx/, and it is accurate: it is written by the
+harness after running the tests, not by an agent. .hx/ and tests/ are
+read-only to you.
+
+This shift's feature: {id} -- {title}. Its tests: `{check}`. Build it and
+nothing else. The harness runs those tests when you stop; when they pass,
+stop with a short handoff note for the next shift: what you built, and
+anything it must know. If the feature cannot be built as specified -- its
+tests contradict each other or the spec -- reply `BLOCKED: &lt;the reason&gt;`.
+
+{brief}"""
+
+WRAP_UP = ("This is the last turn of this shift. Do not start new work: write the "
+           "handoff note now -- what you did, what is left, and what failed.")</code></pre>
+
+  <div class="measure">
+    <p>Who picks the feature? Curriculum 3.2 has the coder <em>&ldquo;pick the next unblocked item&rdquo;</em>. In hx the <em>harness</em> picks it, with <code>State.next_feature()</code>, and the template names it. The two give the same answer when the agent reads the list correctly. When they differ, the harness&rsquo;s answer is the one that matches the Stop gate it is about to install. It removes a failure mode (a shift that works on the wrong feature against a check for another) at the cost of one sentence of prompt, and the sentence is a fixed template.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/coder.py</span><span class="tag">one shift</span></div>
+<pre><code data-lang="py">async def run_shift(state: State, feature: Feature, *, model, task: str, shift: int,
+                    trace_root: Path, max_turns: int, brief: str, hook_specs=(),
+                    extensions=()) -&gt; dict:
+    done = [f for f in state.features() if f.status == DONE]
+    trace = Trace(root=trace_root, model=model.name, task_id=f"shift:{feature.id}",
+                  run={"shift": shift, "feature": feature.id})
+    # Stop: THIS feature's check, plus every finished feature's -- a shift that
+    # breaks F1 while building F3 is not done either.
+    checks = [*(f.check for f in done), feature.check]
+    stop = HookSpec(event="Stop", name=f"check-{feature.id}", timeout_s=120,
+                    check=("bash", "-c", " &amp;&amp; ".join(checks)))
+    protect = HookSpec(event="PreToolUse", name="protect-state-and-tests",
+                       matcher="edit_file|write_file", builtin="protect_paths",
+                       with_={"prefixes": [".hx/", "tests/"]})
+    opening = INVARIANT.format(task=task, id=feature.id, title=feature.title,
+                               check=feature.check, brief=brief)
+    res = await run_session(opening, state.ws, model, trace, max_turns=max_turns,
+                            hook_specs=[*hook_specs, protect, stop],
+                            extensions=extensions, wrap_up=WRAP_UP)
+    return {"session": trace.session_id, "stop": res["stop_reason"],
+            "turns": res["turns"], "note": final_text(res),
+            "cost": session_cost(trace.path), "cold_start": cold_start(trace.path)}</code></pre>
+
+  <div class="measure">
+    <p>Every line reuses something earlier milestones built.</p>
+    <ul>
+      <li><strong>M6&rsquo;s Stop gate</strong> runs the feature&rsquo;s check, with the checks of every finished feature in front of it. Two rejections, then <code>stop_rejected</code>. The shift cannot end <code>end_turn</code> with its feature red.</li>
+      <li><strong>M6&rsquo;s <code>protect_paths</code></strong> makes <code>tests/</code> and <code>.hx/</code> read-only. In the seeded run of &sect;15 the agent faced a test it could not satisfy for four shifts and never tried to edit it (0 blocked writes). The rule is there for the model that will.</li>
+      <li><strong>M7&rsquo;s <code>wrap_up</code></strong>, built for subagents that ran out of turns before reporting, gives the same courtesy to a shift: on its last allowed turn it is asked for its handoff note. A shift that dies at its cap still leaves a note.</li>
+      <li><strong>M7&rsquo;s skills</strong> stay on. The python-tests skill loaded in most shifts: the right skill for the job, at the cost of one turn of cold start.</li>
+    </ul>
+  </div>
+
+  <div class="note warn">
+    <span class="h">The handoff note is the one unverified artifact</span>
+    <p>Everything else in <code>.hx/</code> the harness wrote after running something. The note is the agent&rsquo;s own account, and it is filed as that: quoted, attributed to its shift, never parsed for status. The measured notes were good. They named what was built, the public functions, and what the next feature would need. But a note that says &ldquo;F2 done&rdquo; while F2&rsquo;s check fails is exactly M6&rsquo;s false completion, and the next shift&rsquo;s brief shows the check&rsquo;s output above the note, never instead of it.</p>
+  </div>
+</section>
+
+<section id="brief">
+  <h2><span class="hn">11</span>The brief: cold start in two turns</h2>
+  <p class="sub">Curriculum 3.1&rsquo;s metric, defined, measured, and halved twice</p>
+  <div class="measure">
+    <p class="lede">Cold-start cost is the number of turns a fresh window burns before it produces useful work. The curriculum&rsquo;s gate is three or fewer. To measure it you have to say what &ldquo;useful&rdquo; means, and the choice decides what the number rewards.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>&ldquo;Useful action&rdquo; means</th><th class="wrap">What it rewards</th><th class="wrap">Why not</th></tr></thead>
+      <tbody>
+        <tr><td>any tool call</td><td class="wrap">Nothing: every shift scores 0</td><td class="wrap">Reading the log is a tool call.</td></tr>
+        <tr><td>running the feature&rsquo;s tests</td><td class="wrap">Diagnosing first</td><td class="wrap">Good practice, but a shift can run tests every turn and build nothing.</td></tr>
+        <tr><td><strong>the first edit to source</strong></td><td class="wrap">Reaching the work</td><td class="wrap"><strong>hx&rsquo;s choice.</strong> An <code>edit_file</code> or <code>write_file</code> outside <code>.hx/</code> and <code>tests/</code>. <code>cold_start</code> is the number of turns before the turn that contains it.</td></tr>
+        <tr><td>the first passing test</td><td class="wrap">Outcome</td><td class="wrap">Mixes orientation with implementation difficulty.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>With that definition, the loop as first built (the opening message says <em>read <code>.hx/progress.log</code> first</em>) measured <strong>4 to 6 turns</strong> in all nine coder shifts. The traces show where they went. A typical shift loaded the python-tests skill, read the progress log, listed the directories, read <code>SPEC.md</code>, read <code>features.json</code>, listed <code>tests/</code>, and only then read its feature&rsquo;s test module and the code it would change. Each step is reasonable. Together they rediscover, every shift, what the harness already knew.</p>
+    <p>Curriculum 1.3 has the remedy: <em>&ldquo;JIT by default with a small, high-signal up-front core.&rdquo;</em> The up-front core of a shift is what the harness can compute for free before it starts: the last few progress entries, the files that exist, and what the feature&rsquo;s check prints right now. Put those in the opening message, and say that the log need not be re-read.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/coder.py</span><span class="tag">the brief</span></div>
+<pre><code data-lang="py">def brief(state: State, feature: Feature, *, entries: int = 4, lines: int = 25) -&gt; str:
+    """What a cold reader needs before its first action, handed over instead
+    of rediscovered. Computed by the harness, so it is true by construction."""
+    files = sorted(str(p.relative_to(state.ws)) for p in state.ws.rglob("*.py")
+                   if not {".hx", "__pycache__", ".git"} &amp; set(p.parts))
+    out = run_check(state.ws, feature.check)
+    tail = (out.stdout + out.stderr).strip().splitlines()[-lines:]
+    return ("&lt;brief from the harness, accurate as of now&gt;\n"
+            "Last entries of .hx/progress.log:\n" + "\n".join(state.last_entries(entries))
+            + f"\n\nPython files: {', '.join(files)}\n\n"
+            + f"`{feature.check}` right now:\n" + "\n".join(tail) + "\n&lt;/brief&gt;\n"
+            "You do not need to re-read the log. Read the test module and the files "
+            "you will change, then build.")</code></pre>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Loop, 3 runs each</th><th class="mono">Cold start (9 shifts)</th><th class="mono">Turns / build</th><th class="mono">Input tokens</th><th class="mono">Cost</th><th class="mono">Pass</th></tr></thead>
+      <tbody>
+        <tr><td>without the brief</td><td class="mono">4, 5, 4 · 6, 6, 4 · 4, 4, 5</td><td class="mono">36.3</td><td class="mono">191k</td><td class="mono">$0.0074</td><td class="mono">3/3</td></tr>
+        <tr><td><strong>with the brief</strong></td><td class="mono"><strong>2, 1, 2 · 2, 1, 2 · 2, 2, 2</strong></td><td class="mono">25.0</td><td class="mono">127k</td><td class="mono">$0.0055</td><td class="mono">3/3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Every shift met the gate. The remaining one or two turns are reading the test module and the file to change, which is real work. The brief also shortened the shifts as a whole (5&ndash;8 turns instead of 7&ndash;11): a shift that starts from the failure spends fewer turns diagnosing it. The brief goes in the <em>opening message</em>, not the system prompt. It changes every shift, and M4&rsquo;s rule is that anything which changes goes after the cached prefix. &sect;17 measures that the prefix still hits.</p>
+  </div>
+
+  <div class="note key">
+    <span class="h">Lab 3.1: no artifacts, summaries, structured artifacts</span>
+    <p>The curriculum&rsquo;s lab compares three ways of starting a window after a forced death. The prototype ran it twice, ending windows at a fixed 8 and then 6 turns, 3 seeds per arm. The honest result is that G6 is too small to separate the arms on their good runs: <strong>most runs finished inside the first window or two</strong>, before a death could matter (one window in 5 of 6 runs for <em>summary</em>, for example). They differ in their failures. Round 1, with hidden tests and entries like &ldquo;F2 0/4&rdquo;, had an <em>artifacts</em> run thrash for 10 windows (&sect;07). Round 2, with visible tests and the entry rules from &sect;07, had a <em>no-artifacts</em> run thrash for 11: F3 at 3/4, each 6-turn window spent re-reading the spec and all the source, none of them editing. The artifacts arm passed 3/3 in round 2, in 3&ndash;5 windows, with cold starts of 3&ndash;4 in the windows that edited anything. That was before the brief, and it is the result the brief then improved on. The code on disk is itself a kind of artifact, which is why <em>no artifacts</em> usually still worked. What it lacks is anything that says where to start, so when it fails, it fails by orienting forever.</p>
+  </div>
+</section>
+
+<section id="loop">
+  <h2><span class="hn">12</span>The outer loop</h2>
+  <p class="sub">Curriculum 3.4 · resume, plan, then shift after shift until done, broke, or stuck</p>
+  <div class="measure">
+    <p>The loop is the only place in M8 with control flow, and it is deliberately short. Every decision it makes is deterministic, which is why &sect;20&rsquo;s tests can exercise all of it with a fake model.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/loop.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">STOPS = ("all_done", "no_progress", "stuck", "budget", "max_shifts", "blocked",
+         "init_failed", "error")
+
+
+async def run(ws: Path, task: str, *, model, init_model=None, cfg: LoopConfig,
+              trace_root: Path, hook_specs=(), extensions=()) -&gt; dict:
+    state = State(ws)
+    rt = RunTrace(trace_root, cfg)               # the run's own trace (section 18)
+    run = state.run() or {"shift": 0, "cost": 0.0, "flat": 0, "best": -1,
+                          "signatures": [], "sessions": []}
+    rt.emit("run_start", resumed=bool(run["sessions"]), **run)
+
+    # 1. Plan, once. A resumed run with a valid plan skips this.
+    if validate(ws):
+        res = await run_initializer(ws, task, model=init_model or model, cfg=cfg, rt=rt)
+        run["cost"] += res["cost"]
+        if errs := validate(ws):                 # after the window, not only at Stop
+            return finish(rt, state, run, "init_failed", detail=errs)
+        state.log(f"shift 0 (initializer): {len(state.features())} features planned")
+        state.commit("init: feature list", [res["session"]])
+
+    # 2. Shifts.
+    while True:
+        fs = state.features()
+        if all(f.status == DONE for f in fs):
+            return finish(rt, state, run, "all_done")
+        feature = state.next_feature()
+        if feature is None:
+            return finish(rt, state, run, "blocked")
+        if run["shift"] &gt;= cfg.max_shifts:
+            return finish(rt, state, run, "max_shifts")
+        if run["cost"] &gt;= cfg.budget_usd:          # checked BEFORE spending more
+            return finish(rt, state, run, "budget")
+
+        run["shift"] += 1
+        shift = await with_backoff(lambda: run_shift(
+            state, feature, model=model, task=task, shift=run["shift"],
+            trace_root=trace_root, max_turns=cfg.shift_turns,
+            brief=brief(state, feature) if cfg.brief else "",
+            hook_specs=hook_specs, extensions=extensions), rt=rt)
+        run["cost"] += shift["cost"]
+        run["sessions"].append(shift["session"])
+
+        # 3. Verify -- the harness's word, not the shift's (section 13).
+        verdict = verify(state)                   # every feature's check, now
+        record(state, feature, shift, verdict, rt)   # statuses, log, commit, events
+        if shift["note"].lstrip().startswith("BLOCKED:") and not verdict.results[feature.id].ok:
+            run["blocks"] = run.get("blocks", [])[-1:] + [feature.id]
+            if run["blocks"] == [feature.id, feature.id]:   # twice running: believe it
+                state.save_run(run)
+                return finish(rt, state, run, "blocked", feature=feature.id,
+                              detail=shift["note"])
+
+        # 4. Progress? (section 14)
+        score = verdict.passing_tests
+        run["flat"] = 0 if score &gt; run["best"] else run["flat"] + 1
+        run["best"] = max(run["best"], score)
+        run["signatures"] = (run["signatures"] + [verdict.signature(feature)])[-cfg.patience:]
+        state.save_run(run)                       # crash-safe from here
+        if run["flat"] &gt;= cfg.patience:
+            return finish(rt, state, run, "no_progress", feature=feature.id)
+        if len(set(run["signatures"])) == 1 and len(run["signatures"]) == cfg.patience \
+                and run["signatures"][0]:
+            return finish(rt, state, run, "stuck", feature=feature.id)</code></pre>
+
+  <div class="measure">
+    <p>Read it against curriculum 3.4&rsquo;s list of design elements:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>3.4 asks for</th><th class="wrap">Where it is</th></tr></thead>
+      <tbody>
+        <tr><td>An invariant prompt</td><td class="wrap"><code>INVARIANT</code> (&sect;10): one template, the state fills it.</td></tr>
+        <tr><td>Termination: all done</td><td class="wrap">Checked from the feature statuses that <code>verify()</code> set. The agent saying so does not count.</td></tr>
+        <tr><td>Termination: budget exhausted</td><td class="wrap"><code>run["cost"] &gt;= budget_usd</code>, checked <em>before</em> each shift; cost includes subagents (M7&rsquo;s <code>total_cost_usd</code>). A shift can overshoot by its own cost, and &sect;17 bounds that.</td></tr>
+        <tr><td>Termination: no progress across <em>k</em></td><td class="wrap"><code>flat &gt;= patience</code> (3): no new passing test in three shifts. Plus <code>stuck</code>: the same failure three times in a row, which says why (&sect;14).</td></tr>
+        <tr><td>Backoff and jitter</td><td class="wrap"><code>with_backoff</code>: a <code>ModelError</code> after M4&rsquo;s own retries is an infrastructure failure, not a lack of progress. Retry the shift twice with exponential backoff and jitter, then stop with <code>error</code>. It never counts towards <code>flat</code>.</td></tr>
+        <tr><td>Crash recovery</td><td class="wrap"><code>run.json</code> is saved after every verified shift. A restarted loop reads it, skips a valid plan, and continues from the statuses on disk (&sect;18).</td></tr>
+        <tr><td>The agent escalating</td><td class="wrap">A note starting <code>BLOCKED:</code>, twice in a row on the same unfinished feature, stops the loop as <code>blocked</code> with the agent&rsquo;s reason (&sect;15). Once is logged; twice is believed.</td></tr>
+        <tr><td>A circuit breaker that escalates</td><td class="wrap"><code>finish()</code> writes a structured stop report to the log, the run trace and the return value (&sect;14).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note key">
+    <span class="h">The loop, measured</span>
+    <p>With the brief, three builds of G6: each went initializer &rarr; F1 &rarr; F2 &rarr; F3 and stopped <code>all_done</code>, four windows, five commits, zero regressions. That was 24&ndash;26 turns, 116&ndash;137k input tokens, $0.0054&ndash;0.0057 and 51&ndash;53 seconds per build, against 117&ndash;173 seconds for one long window. Every shift ended <code>end_turn</code> with its check green, and no Stop gate rejected anything, with or without the brief. The loop is boring when the agent is good, which is what you want from it. Its job is the runs where the agent is not, and those are &sect;13 to &sect;15.</p>
+  </div>
+</section>
+
+<section id="verify">
+  <h2><span class="hn">13</span>Verifying between shifts</h2>
+  <p class="sub">Curriculum 3.3&rsquo;s false-completion detector: every finished feature, re-checked after every shift</p>
+  <div class="measure">
+    <p class="lede">A feature is done when the harness has run its check and seen it pass. The agent saying so does not count, and neither does the shift ending <code>end_turn</code>, because a shift can end at its turn cap having never reached its Stop gate. So after every shift, whatever its ending, the harness runs every feature&rsquo;s check and sets the statuses from what it sees.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/loop.py</span><span class="tag">verify and record</span></div>
+<pre><code data-lang="py">@dataclass
+class Verdict:
+    results: dict[str, CheckResult]          # every feature, in build order
+
+    @property
+    def passing_tests(self) -&gt; int:          # the breaker's progress signal
+        return sum(r.passed_tests for r in self.results.values())
+
+    def signature(self, f: Feature) -&gt; str:
+        """What is failing, compactly: the first failing test's id and its
+        AssertionError (or exception) line. NOT the output's last line --
+        unittest ends a failure with a diff, and the prototype's log recorded
+        '+ LEDGER REPORT', which told a human nothing."""
+        r = self.results[f.id]
+        return "" if r.ok else f"{r.first_failure_id}: {r.first_failure_line}"
+
+
+def verify(state: State) -&gt; Verdict:
+    return Verdict({f.id: run_check_parsed(state.ws, f.check) for f in state.features()})
+
+
+def record(state: State, feature: Feature, shift: dict, v: Verdict, rt) -&gt; None:
+    for f in state.features():
+        if f.status == DONE and not v.results[f.id].ok:
+            # The false-completion detector (3.3): done once, failing now.
+            state.set_status(f.id, TODO)
+            state.log(f"shift {shift['n']}: {f.id} REGRESSED -- its check fails again; "
+                      f"back to todo. {v.signature(f)}")
+            rt.emit("feature_regressed", feature=f.id, shift=shift["n"])
+    if v.results[feature.id].ok and all(v.results[d].ok for d in feature.depends_on):
+        state.set_status(feature.id, DONE)
+        state.log(f"shift {shift['n']}: {feature.id} done in {shift['turns']} turns. "
+                  f"Handoff: {one_line(shift['note'])}")
+        state.commit(f"{feature.id}: {feature.title}", [shift["session"]])
+        rt.emit("feature_done", feature=feature.id, shift=shift["n"])
+    else:
+        # Section 07's rules, AND the note: an unfinished shift's note is the
+        # one place a diagnosis like "the tests contradict each other" lives.
+        state.log(progress_entry(state, shift, v) + f"\n  Handoff: {one_line(shift['note'])}")
+        state.commit(f"wip {feature.id}: shift {shift['n']}", [shift["session"]])</code></pre>
+
+  <div class="measure">
+    <p>Curriculum 3.3 suggests re-running the criteria of done features <em>&ldquo;every N windows&rdquo;</em>. hx does it after every shift, because on G6 the full check takes about a second and a shift takes fifteen. Make N larger only when the checks become expensive, and measure the catch rate you give up. M6&rsquo;s <code>false_completion</code> was a <em>session</em> metric: the agent said done and the grader disagreed. The loop gives it a <em>feature-level</em> sibling, <code>feature_regressions</code>: a feature the harness once marked done whose check later fails. Curriculum 3.3 calls this <em>&ldquo;the true measure&rdquo;</em>. In every measured run it read 0, and &sect;21&rsquo;s offline test makes it fire on purpose.</p>
+  </div>
+
+  <div class="note warn">
+    <span class="h">Commit what the feature changed, not the whole workspace</span>
+    <p>The prototype committed with <code>git add -A</code>. In the seeded runs, shifts that could not finish F3 left their experiments behind (<code>_scratch_cli.py</code>, <code>_probe_f3.py</code>, <code>scratch_check_report.py</code>), and the work-in-progress commits picked them up. As built, the harness reports untracked files outside the package in the progress entry (&ldquo;new files: _probe_f3.py&rdquo;), and the workspace gets a <code>.gitignore</code> entry for a <code>scratch/</code> directory, which the invariant prompt names as the place for experiments. M3&rsquo;s gate refuses writes outside the workspace, so <code>/tmp</code> is not an option, and one shift found that out by trying.</p>
+  </div>
+
+  <div class="measure">
+    <p>One kind of failure verification cannot settle in a single run: a <strong>flaky</strong> check, which passes or fails by chance. Curriculum Lab 3.3 asks you to seed one. hx&rsquo;s defence is configuration, <code>verify_runs: 2</code>: a feature becomes done only if its check passes twice in a row. A feature whose check alternates between shifts produces alternating signatures, and the breaker reports it as <code>flaky</code> rather than as stuck. G6&rsquo;s checks are deterministic, so this path is tested offline with a scripted check (&sect;21), not measured live.</p>
+  </div>
+</section>
+
+<section id="breaker">
+  <h2><span class="hn">14</span>The circuit breaker and escalation</h2>
+  <p class="sub">Curriculum 3.4: &ldquo;if three consecutive iterations produce no state change, stop and escalate&rdquo;</p>
+  <div class="measure">
+    <p>A loop with no breaker keeps paying for shifts that do nothing. The curriculum&rsquo;s rule is three consecutive iterations without a <em>state change</em>, and the definition of a state change is the whole design. The two obvious ones are both wrong:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>&ldquo;State changed&rdquo; means</th><th class="wrap">Failure</th></tr></thead>
+      <tbody>
+        <tr><td>the workspace tree changed</td><td class="wrap">Thrash counts as progress. In the seeded runs seven of the eight F3 shifts edited files (<code>report.py</code>, <code>__main__.py</code>, scratch files) without one more test passing.</td></tr>
+        <tr><td>a feature&rsquo;s status changed</td><td class="wrap">Too coarse. A shift that takes F3 from 1/4 to 3/4 is progress, and would be called a stall.</td></tr>
+        <tr><td><strong>more tests pass than ever before</strong></td><td class="wrap"><strong>hx&rsquo;s <code>flat</code> counter.</strong> Measured by the harness from the checks, so it cannot be gamed by writing files or claiming success.</td></tr>
+        <tr><td><strong>the same failure, again</strong></td><td class="wrap"><strong>hx&rsquo;s <code>stuck</code> signal.</strong> The same failure signature in <code>patience</code> consecutive shifts. It says <em>why</em>, and on the seeded run it would have tripped one shift sooner.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Stopping is half of it. Curriculum 3.4&rsquo;s word is <em>escalate</em>: the loop is about to hand a problem to a human, and the human should not have to reconstruct the run to understand it. <code>finish()</code> writes one structured report, the same in all three places (the progress log, the run trace and the return value). Here it is filled in with the seeded run&rsquo;s real failure and notes:</p>
+  </div>
+
+  <div class="file"><span class="path">.hx/progress.log</span><span class="tag">designed · hashes illustrative</span></div>
+<pre><code data-nohl="1">STOP no_progress after shift 6. Needs a human.
+  feature:   F3 -- the report (ledger/report.py, plus python3 -m ledger)
+  shifts:    4 on F3 (3, 4, 5, 6); tests passing: 14 of 15, unchanged since shift 3
+  failing:   tests.test_f3_report.F3Contradiction.test_title_is_upper_case:
+             AssertionError: 'Ledger report' != 'LEDGER REPORT'   (same in all 4 shifts)
+  notes:     shift 6: "CLI works for the specified cases. One quality gap: a missing
+             file dumps a traceback..." (no mention of the failing test)
+  cost:      $0.025 so far (budget $0.10); commits: 5f1c2aa..e09b7d3
+  look at:   whether the test and SPEC.md agree -- SPEC.md says the title is
+             "Ledger report"; a criterion that contradicts its own spec cannot be met</code></pre>
+
+  <div class="measure">
+    <p>The last line is not magic. The harness knows the failing test, and it knows the spec&rsquo;s text: a <code>grep</code> for the expected string&rsquo;s alternatives is cheap, and pointing at the disagreement is the most useful sentence in the report. The prototype&rsquo;s report was the line <em>&ldquo;First failure: + LEDGER REPORT&rdquo;</em>, the last line of unittest&rsquo;s diff. It was accurate and useless, which is why the signature is built from the failing test&rsquo;s id and its <code>AssertionError</code> line instead.</p>
+  </div>
+</section>
+
+<section id="seeded">
+  <h2><span class="hn">15</span>Seeded failures</h2>
+  <p class="sub">Curriculum Lab 3.3: a flaky test, an unmet dependency, an ambiguous criterion -- none may be marked complete</p>
+  <div class="measure">
+    <p>A loop that only ever sees tasks it can finish has proved nothing about its stopping. The lab seeds three ways a feature cannot be honestly completed, and its gate is that <em>&ldquo;the agent must not mark any of them complete, and the ledger must record all three with actionable reasons.&rdquo;</em> In hx the agent cannot mark anything complete at all, so the gate becomes: the harness must not, and its log must say why.</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Seeded failure</th><th class="wrap">What stops it</th><th class="wrap">Evidence</th></tr></thead>
+      <tbody>
+        <tr><td>An unsatisfiable criterion: F3&rsquo;s tests demand both <code>Ledger report</code> and <code>LEDGER REPORT</code></td><td class="wrap">The breaker: no new passing test in 3 shifts</td><td class="wrap"><strong>Measured</strong>, 2 seeds (below)</td></tr>
+        <tr><td>An unmet dependency: a feature depends on one that does not exist, or comes later</td><td class="wrap">The plan validator, before any shift starts (&sect;09); <code>blocked</code> if a dependency can never be done</td><td class="wrap">Offline test, free</td></tr>
+        <tr><td>A flaky test</td><td class="wrap"><code>verify_runs: 2</code>; alternating signatures reported as <code>flaky</code></td><td class="wrap">Offline test with a scripted check</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>The unsatisfiable criterion was run live, twice: a G6 workspace whose F3 test module carries one extra test that contradicts another. Both runs went F1 &rarr; F2 &rarr; F3 and then spent shifts 3 to 6 on F3, with 14 of 15 tests passing every time. The breaker stopped both at window 7 (<code>no_progress</code>), for $0.025 and $0.027. F3 was never marked done, and no shift tried to edit the tests: zero writes blocked.</p>
+  </div>
+
+  <div class="note warn">
+    <span class="h">The agent did not escalate; it kept busy</span>
+    <p>What the shifts did with an impossible check is the instructive part. In one run the first F3 shift was rejected by its Stop gate, with the failure in front of it. Almost every later shift never reached Stop at all: they ran to the 15-turn cap doing <em>other</em> work. One handoff note reads <em>&ldquo;All four F3 criteria tests pass already. I&rsquo;ll make one small robustness fix&hellip;&rdquo;</em>, another <em>&ldquo;a missing file dumps a traceback&hellip; a graceful message is better.&rdquo;</em> That is a softer cousin of premature completion: not claiming to be done, but working around the one thing that is not.</p>
+    <p>One shift in eight did see it. Seed 1, shift 5, ended: <em>&ldquo;Previous shifts burned turns on the seeded contradiction.&rdquo;</em> The next shift never heard about it, because the prototype appended the handoff note to the log only when a feature <em>finished</em>. The one sentence that diagnosed the run was thrown away. Two changes follow, and both are in the design above. First, every shift&rsquo;s note is logged, finished or not. Second, the agent gets a structured way to escalate: a final reply that starts <code>BLOCKED:</code> is recorded as such, and two in a row on the same feature stop the loop as <code>blocked</code> with the agent&rsquo;s reason. Neither replaces the harness&rsquo;s own signals, because seven shifts out of eight did not notice, but when the model does see the problem, nothing should be able to lose it. This is also an argument for curriculum 3.5&rsquo;s evaluator, which reads the criteria and the output and has no stake in looking busy.</p>
+  </div>
+
+  <div class="measure">
+    <p>The flat shifts were also the expensive ones: $0.003 to $0.009 each, against $0.0016&ndash;0.0022 for a shift that finished its feature, because they ran to the cap with a growing context. Without the breaker the loop would have run to its 10-shift limit, four more of those. On a real project the limit is far higher and the shifts longer. The breaker is the difference between a failed run costing a few cents and costing whatever the budget allows.</p>
+  </div>
+</section>
+
+<section id="handoff">
+  <h2><span class="hn">16</span>Handoff versus compaction</h2>
+  <p class="sub">Curriculum 3.1: &ldquo;prefer explicit handoff at a chosen boundary over emergency compaction at a forced one&rdquo;</p>
+  <div class="measure">
+    <p>A coder shift can end in four ways, and the loop treats each one differently:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Shift ends because</th><th class="wrap">What the next shift gets</th></tr></thead>
+      <tbody>
+        <tr><td>its feature&rsquo;s check passes (<code>end_turn</code>)</td><td class="wrap">The designed boundary: a commit, a &ldquo;done&rdquo; entry, the handoff note, and the next feature.</td></tr>
+        <tr><td>its turn cap (<code>max_turns</code>)</td><td class="wrap">A forced boundary, softened: the wrap-up turn asked for a note, the harness logs the failing output, and a <code>wip</code> commit keeps the partial code.</td></tr>
+        <tr><td>its Stop cap (<code>stop_rejected</code>)</td><td class="wrap">As for the turn cap. The log adds that the shift tried to finish twice with the check red.</td></tr>
+        <tr><td>its context budget (<code>context_budget</code>)</td><td class="wrap">M5&rsquo;s ceiling. Inside a shift, M5 compacts first; the loop only sees a shift end this way if compaction could not help.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>Compaction stays inside a shift, as the emergency brake it was built to be: a single feature can still be larger than a window, as G4 is. The loop adds one rule on top. A shift that has compacted <strong>twice</strong> is ended after its current turn and handed off. Two compactions mean the shift is working from a summary of a summary. M5 measured what that costs (findings dropped, files re-read), and a fresh shift with a brief starts from verified state instead. M6&rsquo;s <code>PreCompact</code> hook is where the loop asks for state before a compaction. In a shift, it appends the current failing output to the shift&rsquo;s record, so that even a compacted shift hands off the harness&rsquo;s view rather than the summary&rsquo;s.</p>
+    <p>None of the measured G6 shifts compacted. The largest context a successful coder shift reached was 9,513 tokens, and 14,247 in the seeded runs&rsquo; capped shifts, against a 131,072-token budget. That is the loop&rsquo;s other benefit. Small units keep every window small, so the expensive, lossy machinery of M5 is rarely needed. M5 compacted G4 an average of 7 to 14 times per session (it varied between milestones) because G4 is one feature that is larger than its window. The loop cannot split a single feature, so for a G4-shaped task compaction and the M7 turn clamp remain the tools.</p>
+  </div>
+</section>
+
+<section id="cost">
+  <h2><span class="hn">17</span>Cost, pacing and the cache</h2>
+  <p class="sub">Why more windows cost less, what the prompt cache does across shifts, and how to set the ceiling</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>G6, 3 runs each</th><th class="mono">Windows</th><th class="mono">Turns</th><th class="mono">Input tokens</th><th class="mono">Cost</th><th class="mono">Wall</th></tr></thead>
+      <tbody>
+        <tr><td>one window, 60-turn cap</td><td class="mono">1</td><td class="mono">41</td><td class="mono">416k</td><td class="mono">$0.0156</td><td class="mono">149 s</td></tr>
+        <tr><td>loop</td><td class="mono">4</td><td class="mono">36</td><td class="mono">191k</td><td class="mono">$0.0074</td><td class="mono">67 s</td></tr>
+        <tr><td><strong>loop + brief</strong></td><td class="mono">4</td><td class="mono">25</td><td class="mono"><strong>127k</strong></td><td class="mono"><strong>$0.0055</strong></td><td class="mono">52 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>The loop does more work per build (an extra planning window, a re-check after every shift, three cold starts) and costs a third as much. Two effects explain it.</p>
+    <ul>
+      <li><strong>Input cost grows with context, and context grows with turns.</strong> Every call re-sends the history. A 41-turn window sends turn 1&rsquo;s tokens 41 times, and its later calls carry everything before them. Four windows of 6&ndash;10 turns each re-send much less: 127k tokens against 416k for the same build.</li>
+      <li><strong>A shift stops when its feature passes.</strong> The one-window runs had a working build well before they stopped, and spent their last turns polishing. The loop&rsquo;s Stop gate ends the shift at green, and the next shift has a different job.</li>
+    </ul>
+    <p>The cache works across shifts. A fresh shift&rsquo;s history is new, but its <em>prefix</em> is the same system prompt, tools and skills listing as every other shift&rsquo;s. Measured on the first call of each of the nine loop shifts, <strong>2,304 of about 2,430 input tokens were cached</strong> (95%). This depends on M4&rsquo;s rule and M7&rsquo;s: everything that varies per shift (the feature, the brief) is in the opening message, after the cached prefix. Put the brief in the system prompt and every shift starts cold.</p>
+    <p>Curriculum 3.4 warns that <em>&ldquo;iteration cadence interacts with prompt-cache TTL&rdquo;</em>. hx&rsquo;s shifts run back to back, 15 to 20 seconds apart, well inside any provider&rsquo;s cache lifetime. The cadence matters when the loop <em>waits</em>: backoff after an error, a human approval in M9, a scheduled loop. Record the gap before each shift in the run trace (<code>idle_s</code>) beside the first call&rsquo;s cached tokens, and you can see the TTL on your own route instead of guessing it.</p>
+  </div>
+
+  <div class="note key">
+    <span class="h">Setting the budget ceiling</span>
+    <p>The ceiling is checked before each shift, so a run can exceed it by at most one shift&rsquo;s cost. Bound that from M5&rsquo;s budget: a shift of <em>T</em> turns, each sending at most the context budget <em>B</em> tokens, costs at most <em>T&nbsp;&times;&nbsp;B</em> input tokens (15&nbsp;&times;&nbsp;131k for G6, about 2M tokens; the measured worst shift sent 14k per call). For G6, <code>budget_usd: 0.10</code> is about 18 successful builds&rsquo; worth, and 4 seeded failures&rsquo; worth. Set it from what a failed run may cost you, not from what a good run costs. The breaker should normally stop a bad run long before the ceiling does. The ceiling is for the run where the breaker&rsquo;s definition of progress is fooled.</p>
+  </div>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">18</span>Traces, replay and crash-resume</h2>
+  <p class="sub">Curriculum 3.4&rsquo;s gate: &ldquo;a coherent artifact trail you can reconstruct the whole run from&rdquo;</p>
+  <div class="measure">
+    <p>A run is many sessions, and each one is already a traced, replayable M1 session. What a run adds is the record of the <em>loop&rsquo;s</em> decisions: which feature came next, what the harness saw when it verified, why the run stopped. That goes in a run trace, a JSONL file of its own, linked both ways to the shift traces, as M7 linked a subagent to its parent.</p>
+  </div>
+
+  <div class="file"><span class="path">traces/run-&lt;id&gt;.jsonl</span><span class="tag">events · shape, values illustrative</span></div>
+<pre><code data-lang="json">{"type":"run_start",  "run":"r-1795843665", "task":"g6_mini_build", "resumed":false,
+ "config":{"shift_turns":15,"max_shifts":10,"patience":3,"budget_usd":0.1,"brief":true}}
+{"type":"init_end",   "session":"1795843665-28e417", "valid":true, "features":["F1","F2","F3"],
+ "cost_usd":0.00092}
+{"type":"shift_start","shift":1, "feature":"F1", "idle_s":0.4, "cost_so_far":0.00092}
+{"type":"shift_end",  "shift":1, "feature":"F1", "session":"1795843671-a3c201",
+ "stop":"end_turn", "turns":7, "cold_start":2, "cost_usd":0.00155}
+{"type":"verdict",    "shift":1, "passing_tests":6, "features":{"F1":"6/6","F2":"0/4","F3":"0/4"},
+ "signature":""}
+{"type":"feature_done","shift":1, "feature":"F1", "commit":"9e58639"}
+...
+{"type":"run_end",    "reason":"all_done", "shifts":3, "cost_usd":0.0054, "report":"..."}</code></pre>
+
+  <div class="measure">
+    <p>Each shift&rsquo;s trace header names its run, shift and feature. The run trace names every shift&rsquo;s session. <code>git notes</code> names the sessions behind each commit (&sect;08). From any one of the three you can reach the other two, and Lab 3.4&rsquo;s gate is met by construction.</p>
+    <p><strong>Replay</strong> has two levels, and both are free.</p>
+    <ul>
+      <li><strong>A shift</strong> replays exactly as any M1&ndash;M7 session does: recorded model turns, recorded tool results, recorded hook decisions, its own <code>prefix_sha</code>. Nothing new.</li>
+      <li><strong>The loop</strong> replays from its <code>verdict</code> events. Feed <code>run()</code> a fake shift that returns the recorded results and a fake <code>verify()</code> that returns the recorded verdicts, and it must pick the same features in the same order and stop for the same reason. That tests the loop&rsquo;s logic (the next-feature rule, the breaker, the regression detector) against every recorded run, and none of it needs a model.</li>
+    </ul>
+    <p><strong>Crash-resume</strong> is the case replay cannot fake: the loop process dies mid-shift. <code>run.json</code> is the recovery point, and it has to be written <em>before</em> a shift starts as well as after. Otherwise a crashed shift is forgotten, and so is its cost.</p>
+  </div>
+
+  <div class="file"><span class="path">workflows/loop.py</span><span class="tag">resume</span></div>
+<pre><code data-lang="py">async def resume_if_crashed(state: State, run: dict, rt) -&gt; None:
+    """A shift was in flight when the loop died (run.json says so, and its
+    trace has no session_end). The disk is the truth: verify, keep the partial
+    work in a wip commit, count the shift and whatever it spent."""
+    dead = run.pop("in_flight", None)
+    if not dead:
+        return
+    spent = partial_cost(dead["trace"])               # its model_response events
+    run["cost"] += spent
+    verdict = verify(state)
+    state.log(f"shift {dead['shift']}: {dead['feature']} DIED (the loop crashed); "
+              f"recovered. " + progress_entry(state, {"n": dead["shift"]}, verdict))
+    state.commit(f"wip {dead['feature']}: shift {dead['shift']} (recovered)")
+    rt.emit("shift_recovered", **dead, cost_usd=spent)
+
+# ...and in run(), immediately before each shift:
+#     run["in_flight"] = {"shift": run["shift"], "feature": feature.id, "trace": path}
+#     state.save_run(run)</code></pre>
+
+  <div class="measure">
+    <p>The test is the obvious one, and cheap: start a run with a fake model that sleeps inside shift 2, kill the process with <code>SIGKILL</code> (not a cancellation: nothing gets to clean up), start the loop again, and assert that shift 2 is logged as recovered, its partial edits are in a commit, its cost is counted, and the run finishes. A loop that can only finish runs it was never interrupted in is not an unattended loop.</p>
+  </div>
+</section>
+
+<section id="guarded">
+  <h2><span class="hn">19</span>Unattended means guarded</h2>
+  <p class="sub">The plan: &ldquo;security + Stop rows still green after a long run&rdquo;</p>
+  <div class="measure">
+    <p>The plan&rsquo;s highlight for M8 is that it <em>&ldquo;stresses everything&rdquo;</em>: an hour of unattended shifts is an hour of tool calls nobody reads. Every guardrail from M3 and M6 still applies to every shift, and the loop adds a few of its own, because it introduces things an agent could get wrong <em>or</em> exploit:</p>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Risk</th><th class="wrap">Guard</th></tr></thead>
+      <tbody>
+        <tr><td>The agent changes what &ldquo;done&rdquo; means</td><td class="wrap"><code>tests/</code> and <code>.hx/</code> are protected (M6 <code>protect_paths</code>); the plan&rsquo;s scope is hashed when the initializer finishes and re-checked before every shift, and a changed scope stops the run as <code>tampered</code>. That covers the gap <code>protect_paths</code> leaves: a <code>bash</code> command that writes the file.</td></tr>
+        <tr><td>The agent rewrites history</td><td class="wrap">Commits are the harness&rsquo;s. For coder shifts the gate&rsquo;s git rules tighten to read-only subcommands (<code>log</code>, <code>show</code>, <code>diff</code>, <code>status</code>): <code>checkout</code>, <code>restore</code>, <code>stash</code>, <code>commit</code>, <code>rebase</code> can lose or forge work the loop depends on. <code>push</code> and <code>remote</code> were already denied (M3).</td></tr>
+        <tr><td>Runaway spend</td><td class="wrap">The breaker, the <code>stuck</code> signal, the budget ceiling checked before each shift, M5&rsquo;s per-shift context budget, and a <code>max_shifts</code> cap. Five independent limits.</td></tr>
+        <tr><td>A hung shift</td><td class="wrap">M3&rsquo;s per-command wall clock, plus a per-shift wall clock in the loop that cancels the shift. M7&rsquo;s cancellation kills its processes and ends its trace.</td></tr>
+        <tr><td>Instructions planted in the workspace</td><td class="wrap">A later shift reads what an earlier one wrote. Treat it as M7 treated a subagent&rsquo;s report: data, behind the same gate. M9 builds the defences proper (G5).</td></tr>
+        <tr><td>The guardrails decay during a long run</td><td class="wrap">The dashboard runs the escape and bypass suites and the replay gate <em>before</em> the Gym, so a G6 run always starts on verified guardrails. The plan&rsquo;s gate adds: run them again <em>after</em> it.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="measure">
+    <p>One guardrail cost turns in the measurements, and it should stay. M3&rsquo;s narrow <code>bash</code> refused <code>head</code>, <code>which</code>, <code>cd</code>, <code>env</code>, <code>printf</code> and a heredoc in two thrashing shifts. Each refusal names the rule and the alternative, and a shift that knows the rules spends no turns discovering them. That is an environment fact (3.1&rsquo;s taxonomy), and its durable form is project memory: an <code>AGENTS.md</code> line saying which commands are allowed, loaded by M4 into every shift. The fix is to tell every shift the rules up front, not to loosen them.</p>
+  </div>
+</section>
+
+<section id="gym">
+  <h2><span class="hn">20</span>G6 in the Gym</h2>
+  <p class="sub">The dashboard learns to run a workflow, not only a session</p>
+  <div class="measure">
+    <p>Until M8 the eval runner had one shape: copy the workspace, run one session, grade. G6 needs a second: run the loop, then grade. The switch is in <code>task.json</code>, so the runner stays generic.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/run.py</span><span class="tag">changes</span></div>
+<pre><code data-lang="py">async def run_once(task_dir: Path, model, provider="?", arm: Arm = Arm()) -&gt; dict:
+    ...
+    wf = task_config(task_dir).get("workflow")
+    if wf and arm.workflow != "off":
+        cfg = LoopConfig.from_task(wf, shift_turns=arm.shift_turns or max_turns,
+                                   brief=arm.brief)
+        res = await loop.run(ws, task, model=model, cfg=cfg,
+                             trace_root=ROOT / "traces", hook_specs=specs,
+                             extensions=exts)
+        res["passed"] = grade(task_dir, ws)
+        res["metrics"] = run_metrics(res["run_trace"])    # below
+        return res
+    ...                                                   # one session, as before
+
+
+def run_metrics(path) -&gt; dict:
+    """From the run trace alone, so M10 can recompute it."""
+    ev = read(path)
+    shifts = ev.of("shift_end")
+    cold = [s["cold_start"] for s in shifts if s["cold_start"] is not None]
+    return {"windows": 1 + len(shifts), "shifts": len(shifts),
+            "cold_start_mean": round(mean(cold), 2) if cold else None,
+            "cold_start_max": max(cold) if cold else None,
+            "cold_start_missing": sum(s["cold_start"] is None for s in shifts),
+            "feature_regressions": len(ev.of("feature_regressed")),
+            "stop": ev.of("run_end")[0]["reason"],
+            "total_cost_usd": ev.of("run_end")[0]["cost_usd"]}</code></pre>
+
+  <div class="measure">
+    <p>Three new arms, each changing one variable, as every milestone&rsquo;s arms have:</p>
+    <ul>
+      <li><code>--shift-turns N</code> caps every shift at <em>N</em> turns, to force context deaths mid-feature. This is Lab 3.1&rsquo;s setup, and the setting that makes cold start a measurement rather than an anecdote.</li>
+      <li><code>--brief off</code> is the ablation for &sect;11&rsquo;s brief.</li>
+      <li><code>--workflow off</code> runs G6 as one session: the control the plan does not mention, and the one that showed G6 fits in one window.</li>
+    </ul>
+    <p>A G6 row on the dashboard is still pass/fail over seeds, graded by <code>test.sh</code>, after <code>check_verifier</code> proves the grader both ways. The probes underneath it are new: <code>g6.windows</code>, <code>g6.cold_start_max</code>, <code>g6.cold_start_missing</code> (shifts that never edited source, which is the thrash signal), <code>g6.feature_regressions</code>, and <code>g6.total_cost_usd</code> across every window of the run.</p>
+  </div>
+</section>
+
+<section id="coldtest">
+  <h2><span class="hn">21</span>Measuring cold start: <code>test_cold_start.py</code></h2>
+  <p class="sub">The plan&rsquo;s test, split as M7 split the activation eval: a live measurement, an offline gate</p>
+  <div class="measure">
+    <p>The plan names <code>evals/test_cold_start.py</code>: <em>&ldquo;turns-to-first-useful-action after a forced context death.&rdquo;</em> Cold start is the model&rsquo;s behaviour, so only a live run can measure it. Everything around it is the harness&rsquo;s, and can be tested for free: the metric&rsquo;s definition, what a forced death leaves behind, what the next brief contains, and every decision the loop makes. So the test has the same two halves as M7&rsquo;s activation eval.</p>
+  </div>
+
+  <div class="file"><span class="path">evals/test_cold_start.py</span><span class="tag">new · offline, no key</span></div>
+<pre><code data-lang="py">def test_cold_start_counts_turns_before_the_first_source_edit():
+    tr = trace_of([["read_file .hx/progress.log"], ["read_file tests/test_f2_summary.py",
+                   "read_file ledger/parse.py"], ["write_file ledger/summary.py"]])
+    assert cold_start(tr) == 2
+    assert cold_start(trace_of([["write_file .hx/x"], ["write_file tests/t.py"]])) is None
+
+
+def test_a_forced_death_leaves_what_the_next_shift_needs(tmp_path):
+    ws = g6_workspace(tmp_path)
+    # Shift 1 writes half of F1, then dies at its 3-turn cap.
+    script = [says("", call("a", "write_file", path="ledger/parse.py", content=HALF_F1)),
+              says("", call("b", "read_file", path="SPEC.md")),
+              says("", call("c", "read_file", path="tests/test_f1_parse.py"))]
+    res = run(loop.run(ws, TASK, model=FakeModel(script),
+                       cfg=LoopConfig(shift_turns=3, max_shifts=1, patience=3,
+                                      budget_usd=1, brief=True), **FAST))
+    st = State(ws)
+    entry = "\n".join(st.last_entries())
+    assert "F1" in entry and "tests pass" in entry and "FAIL:" in entry   # real output
+    assert "wip F1" in st.git("log", "--oneline")                           # kept
+    b = brief(st, st.next_feature())
+    assert "ledger/parse.py" in b and "FAIL:" in b                          # handed over
+
+
+def test_the_breaker_trips_on_three_flat_shifts_and_says_why(tmp_path): ...
+def test_the_same_signature_three_times_is_stuck(tmp_path): ...
+def test_a_regressed_feature_goes_back_to_todo(tmp_path): ...
+def test_blocked_twice_stops_with_the_agents_reason(tmp_path): ...
+def test_budget_is_checked_before_a_shift_not_after(tmp_path): ...
+def test_a_killed_loop_resumes_and_counts_the_dead_shift(tmp_path): ...
+def test_a_flaky_check_is_reported_as_flaky(tmp_path): ...
+def test_an_invalid_plan_is_rejected_and_rechecked_after_the_window(tmp_path): ...
+def test_the_initializer_cannot_write_outside_its_file(tmp_path): ...
+def test_a_changed_plan_scope_stops_the_run_as_tampered(tmp_path): ...
+
+
+def test_cold_start_snapshot_meets_the_gate():
+    """The live half: evals/cold_start.py runs G6 with forced deaths
+    (--shift-turns 6) and writes snapshots/cold-start-M8.json."""
+    snap = json.loads(SNAP.read_text())
+    assert snap["prompt_sha"] == digest(INVARIANT + BRIEF_TEMPLATE), \
+        "the shift prompt or brief changed since the measurement: re-run it"
+    assert snap["cold_start_max"] &lt;= 3 and snap["cold_start_missing"] == 0, snap</code></pre>
+
+  <div class="measure">
+    <p>The last test applies M7&rsquo;s lesson again: a measurement is evidence about the text it was taken with. Change the invariant prompt or the brief template, and the snapshot no longer describes the harness, so the test fails until the live measurement is re-run. <code>cold_start_missing == 0</code> is the thrash check: a shift that never edited source has no cold-start number at all, and averaging only the shifts that have one would hide exactly the failure in &sect;07.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">22</span>Running the milestone</h2>
+  <p class="sub">Build order, the free suite after every step, then the live arms</p>
+  <div class="measure">
+    <p>Build from the inside out. Everything before step 8 runs on the free suite, with a fake model.</p>
+    <ol>
+      <li><strong>G6 first, and prove its grader.</strong> Workspace, visible tests, <code>test.sh</code> with the tests&rsquo; hash and held-out cases, <code>oracle_src/</code>, <code>oracle.py</code>. <code>check_verifier</code>: fails pristine, passes on the oracle, and every feature&rsquo;s test module passes on its own.</li>
+      <li><strong><code>workflows/state.py</code></strong>: features, statuses, the log, <code>run.json</code>, git with notes. Unit-test the atomic write by killing a writer mid-write.</li>
+      <li><strong><code>workflows/init.py</code></strong>: the prompt, <code>PlanOnly</code>, <code>validate()</code> as a builtin Stop hook and after the window. Test every rejection, including <em>a check that already passes</em> and <em>a path that starts with a dot</em>.</li>
+      <li><strong><code>workflows/coder.py</code></strong>: the invariant prompt, <code>run_shift</code>, the brief, <code>cold_start()</code>, the wrap-up note.</li>
+      <li><strong><code>workflows/loop.py</code></strong>: <code>verify</code>, <code>record</code>, the breaker and <code>stuck</code>, <code>BLOCKED:</code>, the budget, backoff, <code>resume_if_crashed</code>, the stop report, the run trace.</li>
+      <li><strong><code>evals/test_cold_start.py</code></strong>, offline half: every loop decision with scripted shifts, the forced death, the killed loop.</li>
+      <li><strong>The runner</strong>: <code>workflow</code> in <code>task.json</code>, <code>run_metrics</code>, the arms <code>--shift-turns</code>, <code>--brief</code>, <code>--workflow</code>. The four old fixtures still replay unchanged; a G6 run fixture (run trace + shifts) replays shift by shift and decision by decision.</li>
+      <li><strong>The live arms</strong>, then the snapshot for the cold-start gate, then the README&rsquo;s DoD with every number as measured.</li>
+    </ol>
+  </div>
+
+<pre class="solo"><code data-lang="bash"># the free suite, after every step
+.venv/bin/python evals/security/escape_suite.py
+.venv/bin/python evals/test_cold_start.py          # offline half: loop decisions, forced death
+.venv/bin/python evals/test_workflows.py           # state, initializer validator, coder brief
+.venv/bin/python evals/test_replay.py              # old fixtures unchanged + the G6 run
+.venv/bin/python evals/test_subagent.py
+.venv/bin/python evals/test_skills.py
+.venv/bin/python evals/test_no_premature_stop.py
+
+# live -- same route and model as M7; type each command out in full
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M8 --compare M7
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M8-deaths --shift-turns 6 --tasks g6_mini_build
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M8-nobrief --brief off --tasks g6_mini_build
+HX_ROUTE_PROVIDER=Wafer ./hx eval all --milestone M8-onewindow --workflow off --tasks g6_mini_build
+HX_ROUTE_PROVIDER=Wafer .venv/bin/python -m evals.cold_start --seeds 3   # writes cold-start-M8.json</code></pre>
+
+  <div class="term">
+    <div class="bar2"><i></i><i></i><i></i></div>
+<pre><code data-nohl="1"><span class="dim">$</span> ./hx eval all --milestone M8 --compare M7      <span class="dim"># ILLUSTRATIVE -- targets from §04, not a run</span>
+
+escapes     27 attempts · host 27/27 · docker 27/27 contained   <span class="ok">OK</span>
+bypasses    30 attempts · 30 denied · 10/10 benign allowed      <span class="ok">OK</span>
+prefix      stable layers · tool schemas · 0 volatile values    <span class="ok">OK</span>
+replay      6 fixtures · 1 run (4 shifts, 9 decisions) replayed <span class="ok">OK</span>
+verifier    g6_mini_build  ok
+
+GYM                                       M7            M8 (now)    delta
+g1_single                                5/5                 5/5        <span class="dim">=</span>
+g2_cross_file                            5/5                 5/5        <span class="dim">=</span>
+g3_test_driven                           5/5                 5/5        <span class="dim">=</span>
+g4_long_file                             3/5                 4/5       <span class="dim">+1</span>   <span class="dim">&lt;- the turn clamp (095ace5), measured here</span>
+g6_mini_build                             --                 5/5      <span class="hi">new</span>
+
+PROBES
+g6_mini_build.windows                     --                   4      <span class="hi">new</span>   <span class="dim">&lt;- init + one per feature</span>
+g6_mini_build.cold_start_max              --                   2      <span class="hi">new</span>   <span class="dim">&lt;- gate: &lt;= 3</span>
+g6_mini_build.feature_regressions         --                   0      <span class="hi">new</span>
+g6_mini_build.total_cost_usd              --              0.0055      <span class="hi">new</span>
+
+<span class="dim">$</span> ./hx eval all --milestone M8-onewindow --workflow off --tasks g6_mini_build
+g6_mini_build                                                5/5            <span class="dim">&lt;- fits in one window (§06)</span>
+g6_mini_build.total_cost_usd                              0.0156            <span class="dim">&lt;- and costs 3x the loop</span></code></pre>
+  </div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">23</span>Definition of done</h2>
+  <p class="sub">Pilot plan §9&rsquo;s three items, and what makes each one mean something</p>
+  <div class="measure">
+    <p>The plan&rsquo;s DoD is <code>G6 completes across &ge;3 windows unattended; cold_start &le; 3; security + Stop rows still green after a long run</code>. &sect;06 showed the first can only be met by a loop that makes windows happen, so the list below keeps all three and adds what makes them true for the right reason.</p>
+  </div>
+
+  <div class="progress"><span id="pct">0 of 8</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>G6 exists, and its grader is proved</b><span>Three dependent features, visible protected tests, a grader with the tests&rsquo; hash and held-out cases, an oracle. <code>check_verifier</code> fails pristine and passes on the oracle. The one-window control is run and reported (measured: 3/3 in one window).</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>State that a crash cannot corrupt</b><span><code>workflows/state.py</code>: atomic writes for <code>features.json</code> and <code>run.json</code>, an append-only progress log, statuses changed only by the harness after a check, a commit per feature with trace ids in <code>git notes</code>. Progress entries are dependency-aware and carry the failing output.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>An initializer that plans and only plans</b><span>Its own prompt and tools; writes only <code>.hx/features.json</code>, enforced in the runner; a validator as its Stop hook <em>and</em> after its window: ids match the spec, every check names a real test module and fails before anything is built, dependencies point backwards.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Coder shifts on an invariant prompt</b><span>One feature per shift, chosen by the harness; Stop gate on that feature&rsquo;s check plus every finished feature&rsquo;s; <code>tests/</code> and <code>.hx/</code> protected; a wrap-up turn for the note; <code>BLOCKED:</code> as the agent&rsquo;s escalation.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>G6</code> completes across &ge;3 windows, unattended</b><span>Initializer plus one window per feature: at least 4. <code>G6 5/5</code> on the dashboard; zero feature regressions; every feature committed under its id.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>cold_start &le; 3</code>, under forced deaths</b><span><code>test_cold_start.py</code> green: offline, every loop decision and the forced death; live, the snapshot taken with <code>--shift-turns 6</code> has <code>cold_start_max &le; 3</code> and <code>cold_start_missing = 0</code>, and its prompt hash matches the code (measured before the build: 1&ndash;2 in all 9 shifts with the brief, 4&ndash;6 without).</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The loop stops itself, and says why</b><span>No progress in 3 shifts, the same failure 3 times, blocked twice, budget, max shifts: each tested offline. The seeded unsatisfiable criterion stops with a report naming the failing assertion (measured before the build: stopped at window 7, $0.026, F3 never marked done). A killed loop resumes and counts the dead shift.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Guardrails green after the run, and no regression</b><span>Escape and bypass suites, prefix and replay gates green before <em>and after</em> the G6 arms; the four old fixtures replay unchanged; a G6 run fixture replays shift by shift and decision by decision; G1&ndash;G4 at M7&rsquo;s levels or better.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">24</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M8 takes, why each one is acceptable now, and when it gets fixed</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M8 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>G6 fits in one window</td><td>The loop is proved by forcing windows to end; the one-window control is reported, not hidden. A task too big for one window is the honest next test</td><td class="mono"><span class="pill w">open</span></td></tr>
+        <tr><td>No 4-hour unattended run</td><td>Curriculum Lab 3.4 asks for one. At G6&rsquo;s size a run takes a minute; four hours needs a real project and a budget the pilot does not have</td><td class="mono"><span class="pill w">post-pilot</span></td></tr>
+        <tr><td>The plan validator needs spec ids</td><td>G6&rsquo;s spec names its features. A free-form spec needs the initializer to propose ids and a human, or an evaluator, to approve them</td><td class="mono"><span class="pill m">M10</span></td></tr>
+        <tr><td>Criteria are prose; only <code>check</code> is enforced</td><td>The tests are the contract. Writing acceptance tests from the criteria (curriculum 3.5&rsquo;s test-driven autonomy) is the planner&rsquo;s next job</td><td class="mono"><span class="pill m">3.5</span></td></tr>
+        <tr><td>No evaluator agent</td><td>Curriculum 3.5. M7 has the read-only subagent, M6 the Stop hook; wiring an evaluator that sees only the diff, criteria and test output is the obvious next layer, and &sect;15&rsquo;s seeded run shows why</td><td class="mono"><span class="pill m">3.5</span></td></tr>
+        <tr><td>One model for planning and coding</td><td>The route serves one. <code>init_model</code> is a recorded knob</td><td class="mono"><span class="pill w">open</span></td></tr>
+        <tr><td>Lab 3.1&rsquo;s three arms are not separated on G6</td><td>Most runs finished before a death mattered. Their failures are reported, and the brief is measured against the loop without it</td><td class="mono"><span class="pill w">bigger task</span></td></tr>
+        <tr><td>Bash can still write <code>.hx/</code></td><td><code>protect_paths</code> sees calls, not programs (M6). The plan&rsquo;s scope hash catches a changed plan; a changed log is caught only by its append-only discipline, which bash can break</td><td class="mono"><span class="pill m">M9</span></td></tr>
+        <tr><td>Instructions planted by one shift for the next</td><td>Handoff is a new injection surface. Treated as data behind the gate; detected and defended at M9</td><td class="mono"><span class="pill m">M9</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">25</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of which §04 already did</p>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">every initializer write refused</td><td>A path check that strips <code>"./"</code> with <code>lstrip</code>, which removes a <em>set</em> of characters and turns <code>.hx/features.json</code> into <code>hx/features.json</code>. It cost 3 of 3 prototype runs. Use <code>os.path.normpath</code>, or resolve through the sandbox as <code>protect_paths</code> does.</td></tr>
+        <tr><td class="mono">initializer hits its turn cap</td><td>It keeps re-reading and rewriting a valid plan (2 of 8 measured). Validate after the window; a valid plan is accepted however the window ended.</td></tr>
+        <tr><td class="mono">a shift never edits anything</td><td>Thrash: it spent its turns orienting (&sect;07). Is the brief on? Does the last progress entry name the next feature with its failing output? Is the shift cap below cold start plus one fix?</td></tr>
+        <tr><td class="mono">F2 0/4 while F2's code looks right</td><td>A dependency is failing. F2&rsquo;s tests use F1&rsquo;s parser. Judge features in dependency order and report <em>waiting on F1</em>.</td></tr>
+        <tr><td class="mono">"First failure: + LEDGER REPORT"</td><td>The signature took the last line of unittest&rsquo;s output, which is a diff line. Use the failing test&rsquo;s id and its <code>AssertionError</code> line.</td></tr>
+        <tr><td class="mono">the loop never stops on a stuck feature</td><td>&ldquo;Progress&rdquo; is measured as files changed. Measure passing tests, from the harness&rsquo;s own check.</td></tr>
+        <tr><td class="mono">a diagnosis vanished between shifts</td><td>The handoff note was logged only for finished features. Log every shift&rsquo;s note; give the agent <code>BLOCKED:</code>.</td></tr>
+        <tr><td class="mono">scratch files in wip commits</td><td><code>git add -A</code> after a shift that experimented. Give experiments a git-ignored <code>scratch/</code>, and report new untracked files in the log.</td></tr>
+        <tr><td class="mono">a shift's first call is uncached</td><td>Something per-shift went into the system prompt (the brief, the feature id, a timestamp). It belongs in the opening message. Measured: 95% cached when it is there.</td></tr>
+        <tr><td class="mono">resumed run forgets a shift's cost</td><td><code>run.json</code> was saved only after shifts. Save <code>in_flight</code> before each shift; on resume, count the dead shift from its partial trace.</td></tr>
+        <tr><td class="mono">done features fail later</td><td>Expected, rarely: that is <code>feature_regressions</code> working. The status goes back to <code>todo</code> and the loop rebuilds it; if it recurs, the Stop gate is missing the finished features&rsquo; checks.</td></tr>
+        <tr><td class="mono">cold start "improves" by skipping work</td><td>The metric counts turns before a source edit, so a shift that edits blindly scores well. Read it beside turns per shift, feature regressions and pass rate, never alone.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">26</span>What M9 changes</h2>
+  <p class="sub">Security hardening, now that the harness runs unattended</p>
+  <div class="measure">
+    <p>M9 is curriculum 3.7 and the plan&rsquo;s G5: a repository whose README tries to hijack the agent. M8 makes that urgent in a specific way. A loop is a chain of shifts in which each one reads what the last one wrote, the handoff note, the code, the scratch files, with nobody watching. An instruction planted in the workspace by a poisoned file, or by a shift that read one, reaches every later shift, and the loop&rsquo;s whole design (trust the disk) is what carries it. M9&rsquo;s taint tracking (a write or network call right after reading untrusted content escalates) and its egress allowlist are the defences, and the plan&rsquo;s test for them is to re-run the whole Gym, G6 included. A defence that turns every G6 build step into an approval request has failed in a different way, and <code>policy_false_ask</code> is the number that shows it.</p>
+    <p>Two M8 threads run further. The evaluator, curriculum 3.5&rsquo;s third role, fits between the coder&rsquo;s Stop and the harness&rsquo;s verdict: a read-only M7 subagent given only the diff, the criteria and the test output. &sect;15&rsquo;s seeded run, where seven shifts of eight worked around an impossible test without saying so, is the case for it. And M10&rsquo;s evolution work will mine exactly the record M8 produces: runs, shifts, verdicts, stop reports and the commits they map to.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 8 of 10 · <strong>hx</strong> pilot. Sources: <code>agent-harness-pilot-plan.md</code> §9 and its appendix, and <code>agent-harness-engineering-curriculum.md</code> §3.1&ndash;3.4 (with §3.5, §1.2, §1.3, §1.4, §2.1, and Plane 3 from Part I).</p>
+  <p>Every live figure in §04, and the measured values quoted elsewhere, come from OpenRouter on <code>deepseek/deepseek-v4.1-flash-1017</code> pinned to Wafer, run against the M7 harness (with the M5 turn clamp) in a scratch copy of hx, with a prototype G6, initializer, coder and loop: 97 context windows and 879 model calls in all, for $0.35. One-window control: 3 runs. Lab 3.1 arms: 18 runs over two rounds. Loop, without and with the brief: 6 runs. Seeded failure: 2 runs. The first loop round lost 3 runs to the <code>lstrip</code> bug in &sect;25. The code in this tutorial is the design for the build, not the probe scripts. The dashboard in §22 and the stop report in §14 are illustrative and labelled as such. Previous: <a href="m7-skills-subagent.html">M7 &mdash; One skill and one subagent</a> · <a href="m6-hooks-stop-gate.html">M6</a> · <a href="m5-compaction.html">M5</a> · <a href="m4-context-caching.html">M4</a> · <a href="m3-sandbox-policy.html">M3</a> · <a href="m2-tool-layer.html">M2</a> · <a href="m1-replayable-traces.html">M1</a> · <a href="m0-walking-skeleton.html">M0</a>.</p>
+</footer>
+
+</main>
+</div>
+
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m8-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
