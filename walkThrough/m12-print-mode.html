@@ -1,0 +1,1503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 12 — Print Mode</title>
+<meta name="description" content="hx CLI track, milestone 12: hx -p, the scriptable front door. Three output formats under a versioned machine contract, exit codes and signals, limits, permission denials, a persistent bash working directory, versioned tool shapes, and the CLI's own test bed.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 12</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The scriptable front door</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#channels"><span class="n">03</span><span>Five channels, one contract</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M11 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#door"><span class="n">07</span><span>Step 1: the front door</span></a>
+    <a href="#profile"><span class="n">08</span><span>Step 2: one profile</span></a>
+    <a href="#input"><span class="n">09</span><span>Step 3: input</span></a>
+    <a href="#output"><span class="n">10</span><span>Step 4: output formats</span></a>
+    <a href="#contract"><span class="n">11</span><span>The machine contract</span></a>
+    <a href="#exit"><span class="n">12</span><span>Step 5: exit codes, signals</span></a>
+    <a href="#limits"><span class="n">13</span><span>Step 6: turn and cost limits</span></a>
+    <a href="#denials"><span class="n">14</span><span>Step 7: permission denials</span></a>
+    <a href="#bash"><span class="n">15</span><span>Step 8: bash grows up</span></a>
+    <a href="#shapes"><span class="n">16</span><span>Tool shapes are prefix</span></a>
+    <a href="#bare"><span class="n">17</span><span>Step 9: --bare</span></a>
+    <a href="#install"><span class="n">18</span><span>Step 10: install</span></a>
+    <a href="#bed"><span class="n">19</span><span>Step 11: the test bed</span></a>
+    <a href="#tests"><span class="n">20</span><span>The tests</span></a>
+    <a href="#e2e"><span class="n">21</span><span>A seeded bug, end to end</span></a>
+    <a href="#run"><span class="n">22</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">23</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">24</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">25</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">26</span><span>What M13 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M12 · Print mode</span>
+  <h1>The cheapest interface is also the best test harness</h1>
+  <p class="standfirst">M11 built an engine with nothing to drive it but a scaffold. This milestone gives it the interface every serious tool needs first: one command that takes a prompt, runs the session to the end, writes a result a program can parse, and exits with a code that says how it went. <code>hx -p</code> is what a shell script, a CI job or another agent calls. It is also how every later milestone will be tested, by scripting whole conversations through it against a scripted model, at no cost. The hard part is not parsing arguments. It is deciding what may never change once other programs depend on it: the result's shape, the stream's shape, and what each exit code means. It also means handling the realities of running unattended. A signal arrives mid-tool. A third of sessions hit an action nobody is there to approve. And a one-line change to a tool's parameters turns out to break every recorded session.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>5&ndash;7 days</dd></div>
+    <div><dt>Measured first</dt><dd>2,358 sessions</dd></div>
+    <div><dt>Spec</dt><dd>HDL-1&ndash;7, CLI-1&middot;2&middot;3&middot;6, TOOL-2, OBS-2</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 340" role="img" aria-label="Print mode's five channels. Arguments and piped standard input come in; the Session runs; every recorded event is published to the bus; a writer turns the bus into standard output in one of three formats, text, json or stream-json, where stream-json is an init line, the events, and a result line. Standard error carries human progress only. The exit code is a function of the result: 0 when the last exchange ended end_turn, 1 for any other stop, 2 for a usage error before the run, 130 for SIGINT and 143 for SIGTERM. Below, measurements taken before the build: a third of recorded sessions hit at least one ask that headless mode denies silently; adding one parameter to the bash tool made all six fixtures diverge on prefix; SIGTERM today leaves no session_end and a stale lock; OpenRouter reported cost on 98 percent of real responses.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">hx -p: five channels around one Session</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">stdout is the contract · stderr is for humans · the exit code is a function of the result</text>
+<rect x="18" y="52" width="120" height="34" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="78" y="67" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">argv</text>
+<text x="78" y="79" font-size="8" text-anchor="middle" fill="var(--ink-3)">-p "prompt" · flags</text>
+<rect x="18" y="96" width="120" height="34" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="78" y="111" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">stdin</text>
+<text x="78" y="123" font-size="8" text-anchor="middle" fill="var(--ink-3)">piped data · or stream-json</text>
+<path d="M140,69 L196,90" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M140,113 L196,94" stroke="var(--ink-3)" stroke-width="1.2"/>
+<rect x="198" y="66" width="150" height="50" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="273" y="86" font-size="10" font-weight="700" text-anchor="middle" fill="var(--accent)">Session (M11)</text>
+<text x="273" y="101" font-size="8" text-anchor="middle" fill="var(--accent)">open · send · close</text>
+<path d="M350,91 L398,91" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M398,87 L404,91 L398,95 Z" fill="var(--ink-3)"/>
+<rect x="406" y="66" width="96" height="50" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="454" y="86" font-size="10" font-weight="700" text-anchor="middle" fill="var(--ink)">bus</text>
+<text x="454" y="101" font-size="8" text-anchor="middle" fill="var(--ink-3)">every recorded event</text>
+<path d="M504,91 L540,91" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M540,87 L546,91 L540,95 Z" fill="var(--ink-3)"/>
+<rect x="548" y="52" width="154" height="78" rx="6" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="625" y="68" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--pass)">stdout (the writer)</text>
+<text x="558" y="84" font-size="8" fill="var(--pass)">text        final reply</text>
+<text x="558" y="97" font-size="8" fill="var(--pass)">json        one result</text>
+<text x="558" y="110" font-size="8" fill="var(--pass)">stream-json init, events,</text>
+<text x="558" y="122" font-size="8" fill="var(--pass)">            result</text>
+<rect x="406" y="140" width="140" height="28" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="476" y="158" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">stderr: progress, --verbose</text>
+<rect x="566" y="140" width="136" height="28" rx="6" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<text x="634" y="158" font-size="8.5" text-anchor="middle" fill="var(--warn)">exit 0 · 1 · 2 · 130 · 143</text>
+<line x1="18" y1="186" x2="702" y2="186" stroke="var(--rule)"/>
+<text x="18" y="206" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05)</text>
+<text x="30" y="226" font-size="8.5" fill="var(--ink-2)">sessions with an ask that headless mode denies, silently</text>
+<rect x="390" y="219" width="96" height="7" rx="2" fill="var(--warn)" opacity="0.85"/>
+<text x="494" y="226" font-size="8.5" fill="var(--ink-2)">758 of 2,358 (32%)</text>
+<text x="30" y="246" font-size="8.5" fill="var(--ink-2)">fixtures that diverge after adding one bash parameter</text>
+<rect x="390" y="239" width="300" height="7" rx="2" fill="var(--fail)" opacity="0.85"/>
+<text x="30" y="266" font-size="8.5" fill="var(--ink-2)">6 of 6, all on prefix: tool SHAPES are not versioned</text>
+<text x="30" y="286" font-size="8.5" fill="var(--ink-2)">real responses that report cost (OpenRouter)</text>
+<rect x="390" y="279" width="294" height="7" rx="2" fill="var(--pass)" opacity="0.85"/>
+<text x="30" y="306" font-size="8.5" fill="var(--ink-2)">12,493 of 12,727 (98%); the other 2% must not break a budget</text>
+<text x="30" y="326" font-size="8.5" fill="var(--ink-2)">SIGTERM mid-session today: exit 143, no session_end, the lock left behind</text>
+</g>
+</svg><figcaption>The shape of the whole milestone. <strong>argv</strong> and <strong>stdin</strong> come in. The M11 <code>Session</code> runs, and every event it records is published on the bus. A <strong>writer</strong> turns the bus into stdout in one of three formats. Stdout carries <em>only</em> the contract, and anything meant for a human goes to stderr. The <strong>exit code</strong> is computed from the result, never decided anywhere else. The four numbers at the bottom were measured on hx&rsquo;s recorded sessions and code before any M12 code was written. Each one changed the design (&sect;05).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>The scriptable front door</h2>
+  <p class="sub">Milestone plan M12 · Spec HDL-1&ndash;7, CLI-1 (partial), CLI-2, CLI-3 (core), CLI-6, TOOL-2, OBS-2 · Book 2.8, 3.6, 1.5, 1.7</p>
+  <div class="measure">
+    <p class="lede">Claude Code has two front doors. The interactive one gets all the attention. The other is <code>claude -p</code>: one prompt in, one result out, then exit. It is the one that lets the tool be used by things that are not people. A CI job runs it on every pull request. A shell pipeline feeds it a log. Another agent drives it over stdin, one JSON line per message. The analysis (<a href="../hx-cli/01-claude-code-analysis.md">Part 1</a>, &sect;12) lists it as the seventh load-bearing piece: &ldquo;print mode with machine-readable output. This is how the tool gets scripted, tested and embedded&rdquo;.</p>
+    <p>The milestone plan puts it before the interactive prompt for a second reason. Print mode <strong>is the test harness</strong>. A terminal UI can only be tested by driving a fake terminal, which is slow, fragile and timing-dependent. A process that reads JSON lines on stdin and writes JSON lines on stdout can be tested like a function. Script the model, script the conversation, read the events, check the exit code. Everything M13 to M22 builds (permission rules, rewind, plan mode, hooks, subagents, MCP) will be tested this way, at zero API cost (spec OBS-2). Build the test harness first and every later milestone is cheaper.</p>
+    <p>M11 did most of the hard work. A <code>Session</code> can already open, take messages, stop cleanly, close and resume, and every event it records is already published on a bus. Print mode is, at its core, three calls on that object: <code>open()</code>, <code>send()</code> and <code>close()</code>. What this milestone adds is everything <em>around</em> those three calls that a program depends on. The rest of this tutorial is about that.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Pillar 1 · HDL-1, HDL-2</div><h4>A contract, not a printout</h4><p>The result and the event stream are a public API with a version. Additions are free, removals are a new version, and a test fails if anything is removed without one (&sect;10, &sect;11).</p></div>
+    <div class="card"><div class="k">Pillar 2 · HDL-5, HDL-6</div><h4>Honest endings</h4><p>Every run ends with exactly one result, and the exit code is a pure function of it. A signal mid-tool still writes <code>session_end</code>, runs the hooks and releases the lock (&sect;12, &sect;13).</p></div>
+    <div class="card"><div class="k">Pillar 3 · HDL-4, HDL-7</div><h4>The same agent everywhere</h4><p>One profile function configures hooks, skills, memory and limits for <code>hx -p</code>, <code>hx chat</code> and later the TUI. <code>--bare</code> is that profile with every customisation removed (&sect;08, &sect;17).</p></div>
+    <div class="card"><div class="k">Pillar 4 · OBS-2</div><h4>A test bed</h4><p>A scripted model provider and a <code>Bed</code> helper run real <code>hx -p</code> processes in temporary homes and workspaces, so a CLI test reads like a unit test (&sect;19).</p></div>
+  </div>
+  <div class="note key">
+    <span class="h">What M12 deliberately does not build</span>
+    <p>No permission rules, modes or <code>--allowedTools</code> (M13). M12 <em>reports</em> denials, and M13 lets you prevent them. No streaming partial messages (M14). No interactive prompt (M15): bare <code>hx</code> still opens M11&rsquo;s scaffold. No pricing table (M16), so <code>--max-budget-usd</code> works only where the provider reports cost. No non-editable packaging (M22). Each flag that belongs to a later milestone is <em>rejected</em> with a message that names it, never silently ignored (&sect;07).</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/2-8-the-agent-sdk.html">Book 2.8, the Agent SDK</a></td><td class="wrap">Headless use as a first-class surface. Print mode is the SDK&rsquo;s command-line twin, and its contract is the same contract.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/3-6-harness-evals.html">Book 3.6, harness evals</a></td><td class="wrap">Why a harness is tested by scripting it. The test bed (&sect;19) is this chapter applied to the CLI.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/1-7-the-policy-engine.html">Book 1.7, the policy engine</a></td><td class="wrap">What &ldquo;ask&rdquo; means when nobody is there. Headless asks become denials, and M12 makes them visible (&sect;14).</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../Book/1-5-the-tool-layer.html">Book 1.5, the tool layer</a></td><td class="wrap">The bash contract that &sect;15 extends, and why a tool&rsquo;s schema is read on every call.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;2, &sect;5, &sect;10</td><td class="wrap">Claude Code&rsquo;s print mode: formats, <code>--input-format stream-json</code>, exit codes and SIGTERM, <code>--bare</code>, retries as events, and headless permissions.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;3, &sect;4, &sect;9, &sect;19</td><td class="wrap">The requirement rows this milestone closes, each with its acceptance check.</td><td class="mono">30 m</td></tr>
+        <tr><td>Claude Code docs: <em>headless</em> and <em>cli-reference</em></td><td class="wrap">The result fields, the stream event types, and how multi-turn headless sessions and resume work. Read for the <em>decisions</em>, not to copy the names (&sect;11).</td><td class="mono">45 m</td></tr>
+        <tr><td>POSIX: signals and exit status</td><td class="wrap">Why SIGTERM&rsquo;s exit code is 143 (128 + 15), what a shell sees, and which signals a process can handle at all.</td><td class="mono">30 m</td></tr>
+        <tr><td><em>Hyrum&rsquo;s Law</em> (Hyrum Wright)</td><td class="wrap">&ldquo;With a sufficient number of users of an API, all observable behaviors of your system will be depended on by somebody.&rdquo; This is the reason for &sect;11&rsquo;s additive-only rule.</td><td class="mono">10 m</td></tr>
+        <tr><td>Python packaging: <code>pyproject.toml</code>, console scripts, editable installs</td><td class="wrap">What <code>pipx install --editable .</code> does, and why the non-editable form needs package data and a baked-in version (&sect;18).</td><td class="mono">45 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="channels">
+  <h2><span class="hn">03</span>Five channels, one contract</h2>
+  <p class="sub">A command-line program talks to its caller through exactly five things. Decide what each carries before writing any code.</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Channel</th><th>Carries</th><th>Rule</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">argv</td><td class="wrap">The prompt and the flags</td><td class="wrap">An unknown or not-yet-built flag is a usage error (exit 2) <em>before</em> anything runs. A script that passes <code>--allowedTools</code> today must not get a run that silently ignored it.</td></tr>
+        <tr><td class="mono">stdin</td><td class="wrap">Piped data (<code>text</code>), or a message stream (<code>stream-json</code>)</td><td class="wrap">Piped data is <strong>data</strong>: it reaches the model inside M9&rsquo;s boundary marker, never as instructions. Capped at 10 MB.</td></tr>
+        <tr><td class="mono">stdout</td><td class="wrap">The contract: a reply, one JSON result, or a JSON-lines stream</td><td class="wrap">Nothing else, ever. No banner, no progress, no warnings. One stray line breaks every <code>jq</code> pipeline downstream.</td></tr>
+        <tr><td class="mono">stderr</td><td class="wrap">Anything for a human: progress (<code>--verbose</code>), warnings, usage errors</td><td class="wrap">Free-form. Never parsed, never promised.</td></tr>
+        <tr><td class="mono">exit status</td><td class="wrap">One number: how it went</td><td class="wrap">A pure function of the result (&sect;12). A shell&rsquo;s <code>&amp;&amp;</code> and a CI step&rsquo;s pass/fail both read only this.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The stdout rule has a consequence that is easy to miss. The interactive scaffold from M11 prints the session id on open. In print mode that line would land in front of the JSON and corrupt it. Every <code>print()</code> on the path from <code>main()</code> to the writer is a bug unless it targets <code>sys.stderr</code>. &sect;20 has a test that runs every output format and parses every line of stdout.</p>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M11 leaves you</h2>
+  <p class="sub">Three entry points, none of them a front door</p>
+  <div class="measure">
+    <p>hx has three ways to start a session today, and each is missing something a script needs.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Entry point</th><th>What it does</th><th>What a script would miss</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">main.py (hx run)</td><td class="wrap">Reads a task <em>file</em>, runs one session into <code>traces/</code>, prints <code>run_session</code>&rsquo;s dict as JSON</td><td class="wrap">No prompt argument or stdin. The output is an internal dict that includes the whole history. <strong>No operator hooks, no skills</strong>: a bare session by accident. No exit codes and no signal handling.</td></tr>
+        <tr><td class="mono">hx chat (M11)</td><td class="wrap">Line-mode conversation in the <code>~/.hx</code> store, with resume</td><td class="wrap">Interactive only, with prose on stdout. The same accidental bare configuration.</td></tr>
+        <tr><td class="mono">evals/run.py (the Gym)</td><td class="wrap">The <strong>full</strong> configuration: operator hooks from <code>evolve/components/hooks/operator.json</code> (<code>run.py:225</code>), operator skills and an optional subagent (<code>run.py:204</code>), task budgets, egress allowlists</td><td class="wrap">Bound to Gym tasks, temp workspaces and grading. Not a tool you point at a repository.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The third row is the uncomfortable one. Through M10, every number on the dashboard was measured on the <em>full</em> configuration. That includes M10&rsquo;s accepted edit, the PreToolUse hook that drops a trailing <code>| tail -N</code>, and M7&rsquo;s skills. A user running <code>hx run</code> or <code>hx chat</code> gets none of it. The harness the course measured and the harness a user runs have quietly become two different harnesses. That breaks spec principle PR-1 (&ldquo;the engine is not forked for the CLI&rdquo;), and fixing it is &sect;08&rsquo;s job.</p>
+    <p>What already works, and what M12 relies on:</p>
+    <ul>
+      <li><strong>The engine:</strong> <code>Session</code> opens, sends, interrupts, closes and resumes (<code>core/session.py</code>).</li>
+      <li><strong>The event stream:</strong> every recorded event is on the bus, redacted once, in the file&rsquo;s order (M11&rsquo;s <code>test_bus_sees_what_the_file_holds</code>). <code>core/events.py</code> registers all 47 kinds.</li>
+      <li><strong>Headless denial:</strong> with no <code>approve</code> callback, an ask is denied and the refusal says so (<code>policy.py:224</code>).</li>
+      <li><strong>Cost:</strong> the OpenRouter adapter asks for billed cost on every call (<code>providers.py:116</code>), and <code>model_response</code> records it as <code>cost_usd</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Six measurements, all offline and free, each one a design decision</p>
+  <div class="measure">
+    <p>As in M10 and M11, the plan is checked against reality before any code is written. The corpus is hx&rsquo;s own <code>traces/</code>, read-only: 2,358 sessions with a <code>session_start</code>, at hx <code>m11</code>.</p>
+
+    <h3>1. How agents actually use bash</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Measure</th><th class="mono">Value</th><th>Decides</th></tr></thead>
+      <tbody>
+        <tr><td>bash calls in the corpus</td><td class="mono">4,642</td><td class="wrap">&mdash;</td></tr>
+        <tr><td>&hellip; that begin <code>cd X &amp;&amp;</code></td><td class="mono">189 (4.1%)</td><td class="wrap" rowspan="2">Agents <code>cd</code> because they are <strong>not sure where they are</strong>, not because they want to move. 103 of the 189 are <code>cd "$(pwd)"</code> and 36 are <code>cd .</code>. A persistent working directory (TOOL-2) must therefore <em>say</em> where the shell is whenever it changes, and must never let it drift outside the workspace (&sect;15).</td></tr>
+        <tr><td>&hellip; of which <code>cd "$(pwd)"</code> or <code>cd .</code></td><td class="mono">139</td></tr>
+        <tr><td>bash duration p50 / p90 / p99 / max</td><td class="mono">81 ms / 390 ms / 1.3 s / 10.3 s</td><td class="wrap">The current 60 s wall clock <strong>never fired</strong> in the Gym (0 timeouts). The Gym&rsquo;s tasks are small, so a timeout parameter is about real repositories (test suites, builds) and cannot be validated on the Gym. Its default of 120 s comes from the spec, not from this data.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <h3>2. What headless mode silently refuses</h3>
+    <p>Of 19,455 recorded policy decisions, 1,217 were <code>ask</code>, and without a human every ask became a denial. <strong>758 of 2,358 sessions (32%) hit at least one.</strong> The commonest rules were <code>shell.unlisted.*</code> (830), <code>taint.exec.*</code> (150), <code>shell.destructive.*</code> (126), <code>shell.network.*</code> (38) and <code>shell.outward.git.*</code> (38). A third of print-mode runs will be quietly shaped by refusals the caller never sees. <strong>Decision:</strong> the result lists every denial with its rule (HDL-4, &sect;14). The M13 rule engine can then be judged by how much this list shrinks.</p>
+
+    <h3>3. Who reports cost</h3>
+    <p>OpenRouter returned a <code>cost_usd</code> on 12,493 of 12,727 real responses (98.2%). Every scripted model returned none. <strong>Decision:</strong> <code>--max-budget-usd</code> works on providers that report cost, and is a usage error (exit 2) on those that do not, until M16&rsquo;s pricing table. The 1.8% of real responses with no cost must not silently stop a budget from binding: the result reports <code>cost_known: false</code>, and the budget counts known cost only, as a stated lower bound (&sect;13).</p>
+
+    <h3>4. Tool shapes are part of the prefix</h3>
+    <p>TOOL-2 asks for a <code>timeout</code> parameter on bash. A scratch copy of hx added it, one line in <code>core/tools/specs.py</code>&rsquo;s <code>SHAPES</code>, and replayed the six fixtures:</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>g1_session.jsonl prefix
+g2_search_session.jsonl prefix
+g2_session.jsonl prefix
+g3_session.jsonl prefix
+g4_session.jsonl prefix
+g5_session.jsonl prefix
+diverged: 6 of 6</pre></div>
+  <div class="measure">
+    <p>M10 versioned the tool <em>words</em>: each session records which version of each description it ran with, and replay rebuilds them from the archive. It deliberately left the <em>shapes</em> (parameter names and types) in code, on the grounds that an evolver must not rename a parameter. But the shapes are in the prefix as well, so a human who adds a parameter breaks every recorded session, which is the very thing M10&rsquo;s archive was built to prevent. <strong>Decision:</strong> M12, the first milestone to change a tool&rsquo;s shape, versions shapes the way M10 versioned words (&sect;16). M18&rsquo;s <code>todo</code> tool and M20&rsquo;s <code>run_in_background</code> will need it too.</p>
+
+    <h3>5. What starting a process costs</h3>
+    <p><code>./hx --help</code>: 0.22 s mean over three runs. <code>import core.session</code>: 224 ms. Importing the <code>openai</code> SDK: about 0.74 s cumulative, and <code>anthropic</code> about the same. <strong>Decisions:</strong> a scripted test-bed run must never import a provider SDK. At about 0.3 s per process, a hundred CLI tests cost about thirty seconds, inside NFR-6&rsquo;s five-minute budget. The scripted provider is therefore dispatched <em>before</em> <code>build()</code>&rsquo;s key check and SDK imports (<code>model.py:136</code>). Lazy SDK loading for the live path is NFR-1&rsquo;s job, at M15.</p>
+
+    <h3>6. What SIGTERM does today</h3>
+    <p>A session parked in a model call, sent SIGTERM the way CI runners, <code>timeout(1)</code> and container stops all do:</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>exit code after SIGTERM: 143
+last events: ['exchange_start', 'context_assembled']
+session_end written: 0
+lock left behind: 1</pre></div>
+  <div class="measure">
+    <p>Python&rsquo;s default for SIGTERM is to die where it stands. The trace loses its ending, its cost vanishes from every rollup (M7&rsquo;s complaint), no <code>SessionEnd</code> hook runs, and the lock outlives its writer. M11&rsquo;s resume recovers from this as a crash, but a signal is not a crash: it is a request to stop, and it deserves the clean path. <strong>Decision:</strong> SIGTERM and SIGINT become interrupts (&sect;12).</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The command, six rules, and the module map</p>
+  <div class="file"><span class="path">the command surface, after M12</span><span class="tag">hx --help</span></div>
+<pre><code data-lang="text">hx -p [PROMPT]                      print mode: run, write the result, exit
+   --output-format text|json|stream-json      (default text)
+   --input-format  text|stream-json           (default text; stream-json = multi-turn over stdin)
+   -c, --continue | -r, --resume ID           resume (M11), in print mode too
+   --model M  --provider P  --workspace DIR   (default: HX_MODEL, HX_PROVIDER, cwd)
+   --max-turns N                              rounds per exchange (default 200)
+   --max-budget-usd X                         stop when reported cost reaches X
+   --append-system-prompt TEXT | --append-system-prompt-file PATH
+   --bare                                     no hooks, skills or HX.md (security stays)
+   --sandbox host|docker   --verbose (progress to stderr)   --version
+
+hx [PROMPT]          M15's interactive prompt; until then, M11's scaffold (hx chat)
+hx chat | run | eval | replay | trace ...    unchanged subcommands
+
+rejected with the milestone that adds them (exit 2):
+   --permission-mode --allowedTools --disallowedTools --settings --add-dir   M13
+   --include-partial-messages                                                M14
+   --fork-session --name                                                     M17</code></pre>
+  <div class="measure">
+    <h3>Six rules</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Rule</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">C1</td><td class="wrap"><strong>Stdout carries only the contract.</strong></td><td class="wrap">One stray line breaks every parser downstream (&sect;03).</td></tr>
+        <tr><td class="mono">C2</td><td class="wrap"><strong>Every run ends with exactly one result</strong>, even when it fails or is signalled. A usage error writes nothing to stdout.</td><td class="wrap">A caller must never have to guess whether the output is complete.</td></tr>
+        <tr><td class="mono">C3</td><td class="wrap"><strong>The exit code is a function of the result.</strong></td><td class="wrap">If code and result could disagree, CI would pass a run whose JSON says it failed.</td></tr>
+        <tr><td class="mono">C4</td><td class="wrap"><strong>The contract is additive.</strong> New fields and new event kinds are free. Removing or retyping anything is a new schema version.</td><td class="wrap">Hyrum&rsquo;s Law. &sect;11 makes it a failing test, not a promise.</td></tr>
+        <tr><td class="mono">C5</td><td class="wrap"><strong>The CLI adds no behaviour the Session lacks.</strong> Limits, denials and configuration live in the engine or the profile, never in <code>cli.py</code>.</td><td class="wrap">PR-1. The Gym, <code>hx chat</code> and M15&rsquo;s TUI must get the same agent.</td></tr>
+        <tr><td class="mono">C6</td><td class="wrap"><strong>Piped input is data.</strong></td><td class="wrap">M9&rsquo;s boundary. <code>cat untrusted.log | hx -p "summarise"</code> must not run instructions hidden in the log.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">core/cli.py</td><td><span class="pill p">new</span></td><td class="wrap">The front door: parse arguments, read stdin, run the session, map signals, compute the exit code</td></tr>
+        <tr><td class="mono">core/output.py</td><td><span class="pill p">new</span></td><td class="wrap">The three writers, the result object, the schema versions</td></tr>
+        <tr><td class="mono">core/profile.py</td><td><span class="pill p">new</span></td><td class="wrap">One function that configures a session for every front end; <code>--bare</code></td></tr>
+        <tr><td class="mono">core/session.py</td><td><span class="pill m">changed</span></td><td class="wrap">A cost limit; <code>system_append</code>; resume rebuilds extensions live, lifting M11&rsquo;s refusal; signal-aware close</td></tr>
+        <tr><td class="mono">core/tools/specs.py, layer.py</td><td><span class="pill m">changed</span></td><td class="wrap">Versioned shapes; bash gets <code>timeout</code> and a persistent working directory</td></tr>
+        <tr><td class="mono">core/sandbox.py</td><td><span class="pill m">changed</span></td><td class="wrap">A per-call wall clock; docker honours the working directory</td></tr>
+        <tr><td class="mono">core/replay.py, ext/__init__.py</td><td><span class="pill m">changed</span></td><td class="wrap">Recorded cost served back; recorded shapes and <code>system_append</code>; live extension rebuild</td></tr>
+        <tr><td class="mono">core/model.py</td><td><span class="pill m">changed</span></td><td class="wrap">The <code>script</code> provider, dispatched before the key check</td></tr>
+        <tr><td class="mono">hx.py, pyproject.toml</td><td><span class="pill m">changed</span> / <span class="pill p">new</span></td><td class="wrap">Dispatch to the front door; a console script; <code>--version</code></td></tr>
+        <tr><td class="mono">evals/bed.py, evals/test_cli.py, evals/schemas/</td><td><span class="pill p">new</span></td><td class="wrap">The test bed, its tests, and the committed contract</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="door">
+  <h2><span class="hn">07</span>Step 1: the front door</h2>
+  <p class="sub">Dispatch without breaking the subcommands, and fail loudly on anything unbuilt</p>
+  <div class="measure">
+    <p><code>hx.py</code>&rsquo;s parser (<code>hx.py:171</code>) requires a subcommand. Print mode has none: <code>hx -p "fix it"</code>. The dispatch rule is small. If the first argument is a known subcommand, the existing parser handles the command, unchanged. Otherwise the front door does. <code>hx --help</code> shows both.</p>
+  </div>
+  <div class="file"><span class="path">core/cli.py</span><span class="tag">arguments</span></div>
+<pre><code data-lang="py">"""M12 -- the front door: hx -p, its flags, stdin, signals and exit codes.
+
+Five channels (walkthrough section 03): argv in, stdin in, stdout = the
+contract and nothing else, stderr = for humans, the exit code = a function of
+the result. This module decides none of the agent's behaviour (rule C5): the
+session's configuration comes from core/profile.py, limits live in the
+Session, and denials are read off the event stream.
+"""
+SUBCOMMANDS = {"chat", "run", "eval", "replay", "trace"}
+
+# Flags a later milestone adds. Accepting and ignoring them would hand a
+# script a run that silently did not do what it asked; refusing them names
+# the milestone instead.
+LATER = {"--permission-mode": "M13", "--allowedTools": "M13", "--allowed-tools": "M13",
+         "--disallowedTools": "M13", "--disallowed-tools": "M13", "--settings": "M13",
+         "--add-dir": "M13", "--include-partial-messages": "M14",
+         "--fork-session": "M17", "--name": "M17"}
+
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_SIGINT, EXIT_SIGTERM = 0, 1, 2, 130, 143
+
+
+def parser() -&gt; argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="hx", description="hx: a coding agent harness")
+    ap.add_argument("prompt", nargs="?", help="the first message")
+    ap.add_argument("-p", "--print", action="store_true", help="print mode")
+    ap.add_argument("--output-format", choices=("text", "json", "stream-json"), default="text")
+    ap.add_argument("--input-format", choices=("text", "stream-json"), default="text")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("-c", "--continue", dest="continue_", action="store_true")
+    g.add_argument("-r", "--resume", metavar="ID")
+    ap.add_argument("--model")
+    ap.add_argument("--provider")
+    ap.add_argument("--workspace")
+    ap.add_argument("--max-turns", type=_positive_int)
+    ap.add_argument("--max-budget-usd", type=_positive_float)
+    ap.add_argument("--append-system-prompt")
+    ap.add_argument("--append-system-prompt-file", type=Path)
+    ap.add_argument("--bare", action="store_true")
+    ap.add_argument("--sandbox", choices=("host", "docker"))
+    ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--version", action="store_true")
+    return ap
+
+
+def main(argv: list[str]) -&gt; int:
+    later = next((a.split("=")[0] for a in argv if a.split("=")[0] in LATER), None)
+    if later:
+        print(f"hx: {later} arrives in {LATER[later]}; this build does not have it",
+              file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        args = parser().parse_args(argv)
+    except SystemExit as exc:             # argparse already wrote the usage to stderr
+        return EXIT_USAGE if exc.code else EXIT_OK
+    if args.version:
+        print(version())                  # the one stdout line that is not a result
+        return EXIT_OK
+    if not args.print:
+        return chat_scaffold(args)        # M15 replaces this branch
+    problem = validate(args)              # combinations, files, budgets (section 13)
+    if problem:
+        print(f"hx: {problem}", file=sys.stderr)
+        return EXIT_USAGE
+    return asyncio.run(run_print(args))</code></pre>
+  <div class="measure">
+    <p>Note <strong>where the exit-2 errors are found</strong>: all of them before <code>run_print</code>. A usage error writes to stderr only, and writes no result (C2&rsquo;s exception: the run never existed). Everything <code>validate()</code> checks is a property of the arguments and the environment: a resume that is combined with a prompt-less stdin stream, an unreadable <code>--append-system-prompt-file</code>, a budget on a provider that does not report cost (&sect;13), a <code>--resume</code> id that does not exist. A <code>CannotResume</code> or a <code>Locked</code> from M11 is also a usage error, because the run could not start. Anything that happens <em>after</em> the session opens ends in a result.</p>
+  </div>
+</section>
+
+<section id="profile">
+  <h2><span class="hn">08</span>Step 2: one profile for every front end</h2>
+  <p class="sub">PR-1 restored: the harness the Gym measures is the harness the user runs</p>
+  <div class="measure">
+    <p>&sect;04 found three entry points with two different configurations. The fix is one function that turns <em>where and how</em> into <code>Session.open</code> arguments. <code>hx -p</code>, <code>hx chat</code>, M15&rsquo;s TUI and, at M22, the Gym-through-CLI all call it.</p>
+  </div>
+  <div class="file"><span class="path">core/profile.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M12 -- one configuration for every front end (spec principle PR-1).
+
+Through M10 the Gym ran the FULL harness -- operator hooks (M10's accepted
+tail rewrite among them), operator skills -- while `hx run` and `hx chat` ran
+none of it. Two harnesses under one name. Every front end now asks this
+module, and --bare is the same profile with every customisation removed.
+Security (the boundary nonce, taint, the sandbox, the egress default-deny) is
+not a customisation: --bare keeps it.
+"""
+@dataclass(frozen=True)
+class Profile:
+    bare: bool = False
+    max_turns: int = config.MAX_ROUNDS        # 200: a conversation, not a Gym task
+    max_cost_usd: float | None = None
+    system_append: str = ""
+
+
+def session_kwargs(p: Profile, workspace: Path, trace, model) -&gt; dict:
+    kw = dict(max_turns=p.max_turns, max_cost_usd=p.max_cost_usd,
+              system_append=p.system_append, profile="bare" if p.bare else "full")
+    if p.bare:
+        return {**kw, project_memory="", hook_specs=(), extensions=()}
+    specs = load_hooks(components.root() / "hooks" / "operator.json", {}, {})
+    skills = ext_skills.discover([ext_skills.OPERATOR_DIR])
+    exts = (ext_skills.extension(skills, workspace=workspace, trace=trace,
+                                 backend=config.SANDBOX,
+                                 protect=egress.protected_from(specs)),) if skills else ()
+    # HX.md: Session.open loads it when project_memory is None (M4). Subagents
+    # stay off here: the Gym enables `search` per task, and M20 replaces it
+    # with a general agent tool.
+    return {**kw, hook_specs=specs, extensions=exts}</code></pre>
+  <div class="measure">
+    <p>Two fields reach the trace for the first time. <code>max_cost_usd</code> is the budget (&sect;13). <code>system_append</code> is <code>--append-system-prompt</code>&rsquo;s text, appended after the base prompt and its extension blocks and before M9&rsquo;s boundary clause. Both change behaviour, so both must be recorded in <code>session_start</code> and handed back by <code>recorded_config()</code> (I5 from M11). Without that, replay would rebuild a prefix without the appended text and diverge on every session that used the flag. <code>profile</code> is recorded too, so <code>hx trace show</code> and the dashboard can tell a bare session from a full one at a glance.</p>
+
+    <h3>The M11 shortcut this forces closed</h3>
+    <p>M11&rsquo;s resume refuses any session with extensions (<code>session.py:777</code>), because replay rebuilds them <em>without</em> their runners. That was harmless while <code>hx chat</code> configured none. Now every non-bare session has the skills extension, so <code>hx -p -c</code> would refuse almost everything. The fix is to rebuild extensions <em>live</em> on resume:</p>
+  </div>
+  <div class="file"><span class="path">ext/__init__.py</span><span class="tag">rebuild, live or not</span></div>
+<pre><code data-lang="py">def rebuild(d: dict, live: dict | None = None):
+    """A recorded extension config back into an Extension, from TODAY's code
+    and skills. Without `live`: no runner -- replay needs the prefix, never the
+    behaviour. With `live` (M12, resume): the runner too, bound to the
+    resumed session's workspace, trace and model."""
+    from ext import skills, subagent
+    if d["name"] == "skills":
+        have = {s.name: s for s in skills.discover([skills.OPERATOR_DIR])}
+        chosen = [have[x["name"]] for x in d.get("skills", []) if x["name"] in have]
+        return skills.extension(chosen, **(live or {}))
+    if d["name"] == "subagent":
+        return subagent.extension(subagent.AGENTS[d["agent"]], **(live or {}))
+    raise ValueError(f"unknown extension {d['name']!r}")</code></pre>
+  <div class="measure">
+    <p>The prefix stays safe because the replay that precedes going live rebuilds the same extensions without runners and compares the prefix. If a skill&rsquo;s description changed since the session started, replay diverges on <code>prefix</code> and resume refuses, exactly as for an edited system prompt. Agent sessions (a subagent&rsquo;s own trace) stay unresumable: nobody resumes a child directly.</p>
+  </div>
+</section>
+
+<section id="input">
+  <h2><span class="hn">09</span>Step 3: input</h2>
+  <p class="sub">A prompt, piped data, or a stream of messages, and the one rule that holds for all three</p>
+  <div class="measure">
+    <h3>A prompt and piped data</h3>
+    <p><code>git log -20 | hx -p "summarise these commits"</code> has two inputs of different standing. The prompt is the user&rsquo;s instruction. The piped log is material, and logs, web pages and files from others are exactly where M9&rsquo;s injection payloads live. So the first message is built as the prompt, followed by stdin inside the session&rsquo;s boundary marker:</p>
+  </div>
+  <div class="file"><span class="path">core/cli.py</span><span class="tag">the first message</span></div>
+<pre><code data-lang="py">STDIN_CAP = 10 * 1024 * 1024        # 10 MB, as Claude Code; above it, exit 2
+
+
+def read_piped() -&gt; str | None:
+    if sys.stdin.isatty():
+        return None
+    data = sys.stdin.buffer.read(STDIN_CAP + 1)
+    if len(data) &gt; STDIN_CAP:
+        raise UsageError(f"stdin is over {STDIN_CAP // 2**20} MB; pass a file path instead")
+    return data.decode("utf-8", errors="replace")
+
+
+def first_message(prompt: str | None, piped: str | None, s: Session) -&gt; str:
+    """Rule C6: piped input is DATA. It reaches the model inside the session's
+    boundary marker (M9), so instructions hidden in a log are text to read,
+    not orders to follow. No prompt at all: the piped text IS the prompt --
+    the user typed it -- and it goes in as written."""
+    if piped is None or not piped.strip():
+        if not prompt:
+            raise UsageError("no prompt: pass one, or pipe text to stdin")
+        return prompt
+    if not prompt:
+        return piped
+    nonce = s.security.nonce if s.security else None
+    block = boundary.mark(piped, nonce) if nonce else f"&lt;stdin&gt;\n{piped}\n&lt;/stdin&gt;"
+    return f"{prompt}\n\nThe text piped to this command, as data:\n{block}"</code></pre>
+  <div class="measure">
+    <p>The case without a prompt is deliberate. <code>echo "fix the failing test" | hx -p</code> is a user typing an instruction through a pipe, so it goes in unmarked. The rule is about <em>who wrote it</em>: an instruction plus material, or an instruction alone.</p>
+
+    <h3>A stream of messages: <code>--input-format stream-json</code></h3>
+    <p>One JSON object per line. This is the multi-turn programmatic channel (HDL-3), and the one the test bed drives:</p>
+  </div>
+<pre class="solo"><code data-lang="json">{"type": "user", "text": "read calc.py"}
+{"type": "user", "text": "now fix add()"}
+{"type": "interrupt"}
+{"type": "close"}</code></pre>
+  <div class="measure">
+    <p>A reader task turns stdin lines into a queue, and the main loop takes <code>user</code> messages one exchange at a time. This is a natural queue: a message that arrives while an exchange runs waits for it, and M11&rsquo;s <code>SessionBusy</code> never fires. An <code>interrupt</code> line is acted on <em>immediately</em>, by the reader, through <code>Session.interrupt()</code>. That is what lets the test bed interrupt a session from outside, deterministically, by writing a line. <code>close</code>, or the end of stdin, closes the session after the running exchange. A line that is not valid JSON, or has an unknown <code>type</code>, ends the run with a result whose <code>stop_reason</code> is <code>bad_input</code> (exit 1). A stream is not a usage error: the session already exists, so C2 applies.</p>
+  </div>
+  <div class="file"><span class="path">core/cli.py</span><span class="tag">the stream reader</span></div>
+<pre><code data-lang="py">async def read_stream(s: Session, inbox: asyncio.Queue) -&gt; None:
+    """stdin lines -&gt; the inbox, except interrupts, which act at once."""
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+    while line := await reader.readline():
+        try:
+            msg = json.loads(line)
+            kind = msg["type"]
+        except (ValueError, KeyError, TypeError):
+            await inbox.put({"type": "bad_input", "line": line[:200].decode(errors="replace")})
+            return
+        if kind == "interrupt":
+            s.interrupt(why="input")
+        elif kind in ("user", "close"):
+            await inbox.put(msg)
+        else:
+            await inbox.put({"type": "bad_input", "line": f"unknown type {kind!r}"})
+            return
+    await inbox.put({"type": "close"})             # end of stdin closes the session</code></pre>
+</section>
+
+<section id="output">
+  <h2><span class="hn">10</span>Step 4: output formats</h2>
+  <p class="sub">HDL-1 and HDL-2: three writers, one source, the result always last</p>
+  <div class="measure">
+    <p>A writer is a bus subscriber (M11&rsquo;s <code>Session.events()</code>) plus a <code>finish(result)</code> call. It never asks the session anything. It reads the same stream the trace holds, which is spec principle PR-2 put to work.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Format</th><th>stdout</th><th>Who it is for</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">text</td><td class="wrap">Each exchange&rsquo;s final reply, as plain text. With <code>--verbose</code>, M11&rsquo;s plain renderer goes to <strong>stderr</strong>.</td><td class="wrap">A person at a shell, or <code>$(hx -p "...")</code> in a script</td></tr>
+        <tr><td class="mono">json</td><td class="wrap">One line: the result object</td><td class="wrap">A script that wants one answer and its metadata (<code>jq .result</code>)</td></tr>
+        <tr><td class="mono">stream-json</td><td class="wrap">One JSON object per line: <code>init</code>, then every recorded event as it is written, then <code>result</code></td><td class="wrap">A program that watches the run as it happens: another agent, a dashboard, the test bed</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">core/output.py</span><span class="tag">the result</span></div>
+<pre><code data-lang="json">{"type": "result", "schema": "hx.result/1",
+ "session_id": "1796012345-ab12cd", "is_error": false, "stop_reason": "end_turn",
+ "result": "Fixed add(): it now returns a + b. The tests pass.",
+ "exchanges": 1, "num_turns": 4, "duration_ms": 9184,
+ "usage": {"input_tokens": 18210, "output_tokens": 611,
+           "cache_read_tokens": 12288, "cache_write_tokens": 0},
+ "total_cost_usd": 0.0031, "cost_known": true,
+ "permission_denials": [
+   {"turn": 3, "id": "call_7", "tool": "bash", "args": {"cmd": "curl -s https://example.com"},
+    "outcome": "ask", "rule": "shell.network.curl",
+    "reason": "reaches the network; nobody is here to approve it"}],
+ "trace": "~/.hx/projects/demo-1a2b3c4d/1796012345-ab12cd.jsonl"}</code></pre>
+  <div class="measure">
+    <p>A few of these fields deserve a sentence each:</p>
+    <ul>
+      <li><strong><code>is_error</code></strong> is <code>stop_reason != "end_turn"</code>, nothing else. A run that stopped at its turn cap did not finish, whatever its last reply says.</li>
+      <li><strong><code>num_turns</code></strong> counts <em>rounds</em> (model calls) across every exchange, which is Claude Code&rsquo;s meaning and hx&rsquo;s trace <code>turn</code>. <code>exchanges</code> counts messages.</li>
+      <li><strong><code>usage</code></strong> and <strong><code>total_cost_usd</code></strong> are sums over this run&rsquo;s <code>model_response</code> events plus compaction summaries. On a resumed session they cover <em>this process</em> only. Claude Code reports the conversation&rsquo;s whole cost on resume, which double-counts across invocations in a script that loops. hx chose the per-run number, and says so in the schema&rsquo;s description.</li>
+      <li><strong><code>trace</code></strong> is the session file, with the home directory written as <code>~</code>. It is usable from a shell and safe to paste into a CI log.</li>
+    </ul>
+  </div>
+  <div class="file"><span class="path">core/output.py</span><span class="tag">the stream writer</span></div>
+<pre><code data-lang="py">class StreamWriter:
+    """stream-json: an init line, every recorded event as it is written, then
+    the result. Events are the bus's, unchanged -- the trace's own kinds, with
+    the trace's redaction (M11). One json.dumps and one flush per line: a
+    consumer reading line by line must never see half an object."""
+
+    def __init__(self, out=sys.stdout):
+        self.out = out
+
+    def start(self, init: dict) -&gt; None:
+        self._line({"type": "init", "schema": STREAM_SCHEMA, **init})
+
+    async def follow(self, events) -&gt; None:
+        async for ev in events:              # ends when the session closes
+            self._line(ev)
+
+    def finish(self, result: dict) -&gt; None:
+        self._line(result)                   # always last: written after follow() ends
+
+    def _line(self, obj: dict) -&gt; None:
+        self.out.write(json.dumps(obj, ensure_ascii=False, default=str) + "\n")
+        self.out.flush()</code></pre>
+  <div class="measure">
+    <p><strong>Why the result is guaranteed to be last:</strong> <code>finish()</code> runs only after <code>follow()</code> returns, and <code>follow()</code> returns only when the bus closes. The bus closes inside <code>Session.close()</code> (M11), after <code>session_end</code> and the <code>SessionEnd</code> hooks&rsquo; events have been published. So the order on stdout is always <code>init</code>, every event of the run, then <code>result</code>, whether the run ended normally, in an error or on a signal.</p>
+    <p>The <code>init</code> line carries what a consumer needs before the first event: the schema version, session id, model, provider, tool names, profile, round cap, budget, and whether this is a resume. A resumed session&rsquo;s stream begins with <code>init</code>, then the late-interrupt repair if there was a crash, then <code>session_resumed</code>. It does not replay the old events: a consumer that wants history reads the trace.</p>
+  </div>
+</section>
+
+<section id="contract">
+  <h2><span class="hn">11</span>The hard question: the machine contract</h2>
+  <p class="sub">What may never change once other programs depend on it, and how a test keeps that promise</p>
+  <div class="measure">
+    <p>The milestone plan names this as M12&rsquo;s hard question: the <code>json</code> and <code>stream-json</code> schemas are a public API that later milestones may only extend. Every milestone from M13 to M22 will add to this stream: permission prompts, text deltas, rewinds, task lists, MCP calls. If any of them renames a field, every script written against M12 breaks silently. Usually it breaks in the worst way, with <code>jq</code> printing <code>null</code> and the CI step passing.</p>
+
+    <h3>Three decisions</h3>
+    <p><strong>1. Versioned, by name.</strong> The result carries <code>"schema": "hx.result/1"</code> and the stream&rsquo;s <code>init</code> carries <code>"schema": "hx.stream/1"</code>. A consumer checks the major version it was written for. The version only changes for a breaking change, and the rule below makes breaking changes rare.</p>
+    <p><strong>2. Additive only (C4).</strong> Within a major version:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Change</th><th>Allowed in /1?</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Add an optional field to the result or to an event</td><td><span class="pill p">yes</span></td><td class="wrap">Consumers ignore unknown fields (stated in the schema)</td></tr>
+        <tr><td>Add a new event kind</td><td><span class="pill p">yes</span></td><td class="wrap">Consumers must ignore unknown <code>type</code>s. This is the one rule a consumer must follow, and the schema says so.</td></tr>
+        <tr><td>Add a value to <code>stop_reason</code></td><td><span class="pill w">yes, carefully</span></td><td class="wrap">A consumer must treat an unknown stop reason as an error, and <code>is_error</code> already says which it is</td></tr>
+        <tr><td>Remove or rename a field; change its type; make an optional field required</td><td><span class="pill f">no: /2</span></td><td class="wrap">Hyrum&rsquo;s Law: someone parses it</td></tr>
+        <tr><td>Remove an event kind, or a required field of one</td><td><span class="pill f">no: /2</span></td><td class="wrap">Same</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p><strong>3. The trace&rsquo;s own kinds, not Claude Code&rsquo;s envelope.</strong> Claude Code&rsquo;s stream wraps model output in <code>assistant</code> and <code>user</code> message objects (analysis &sect;10). Spec principle PR-9 says to be compatible where it is cheap. Here it is not cheap: hx&rsquo;s events (<code>tool_call_start</code>, <code>policy_decision</code>, <code>compaction</code>, <code>interrupted</code>) carry facts that Claude Code&rsquo;s envelope has no place for. A second vocabulary would also need a mapping, and the mapping would itself be a contract. hx streams the 47 registered kinds as they are, so the stream and the trace stay one thing (PR-2). An adapter that emits Claude Code&rsquo;s envelope from hx&rsquo;s stream is a fine exercise, and it would be a consumer of this contract rather than part of it.</p>
+
+    <h3>Making the promise a test</h3>
+    <p>A promise in a README is broken by the first refactor that forgets it. The contract lives in three committed files, plus two tests that fail the build:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>File</th><th>What it pins</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evals/schemas/hx.result.1.json</td><td class="wrap">The result: JSON Schema, every field typed and described, <code>additionalProperties: true</code></td></tr>
+        <tr><td class="mono">evals/schemas/hx.stream.1.json</td><td class="wrap">The <code>init</code> line, the event envelope (<code>type</code>, <code>seq</code>, <code>ts</code>, <code>session</code>), and the rule to ignore unknown kinds</td></tr>
+        <tr><td class="mono">evals/schemas/kinds.1.json</td><td class="wrap">A snapshot of <code>core/events.KINDS</code> at /1: each kind and its required fields</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_cli.py</span><span class="tag">the contract cannot shrink</span></div>
+<pre><code data-lang="py">def test_contract_is_additive():
+    """Every kind and every required field promised at hx.stream/1 is still
+    there. Adding is free; this fails only on a removal -- which needs /2,
+    a new snapshot, and a note in the README, never a quiet edit."""
+    promised = json.loads((SCHEMAS / "kinds.1.json").read_text())
+    for kind, fields in promised.items():
+        assert kind in KINDS, f"{kind} was promised at hx.stream/1 and is gone"
+        missing = set(fields) - set(KINDS[kind].required)
+        assert not missing, f"{kind} no longer guarantees {sorted(missing)}"
+
+
+def test_every_run_matches_the_schema():
+    """Every result and every stream line any test in this file produced is
+    validated against the committed schemas (the Bed collects them)."""
+    for obj in Bed.everything_written():
+        validate(obj, schema_for(obj))</code></pre>
+  <div class="measure">
+    <p><strong>Validation without a dependency.</strong> No JSON Schema library is installed (checked: <code>jsonschema</code> is absent). <code>pydantic</code> is present, but only as a transitive dependency of the SDKs, so relying on it would be an undeclared dependency. The contract uses a small subset of JSON Schema (<code>type</code>, <code>required</code>, <code>properties</code>, <code>enum</code>, <code>items</code>, <code>additionalProperties</code>), and <code>evals/schemas/validate.py</code> implements that subset in about forty lines. The committed schema files are still standard JSON Schema, so any consumer in any language can validate with a real library. NFR-5 asks that every dependency be justified, and none is needed here.</p>
+  </div>
+</section>
+
+<section id="exit">
+  <h2><span class="hn">12</span>Step 5: exit codes and signals</h2>
+  <p class="sub">HDL-6: the exit code is a function of the result, and a signal ends the run the clean way</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Exit</th><th>When</th><th>Result on stdout?</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">The last exchange ended <code>end_turn</code></td><td>yes</td></tr>
+        <tr><td class="mono">1</td><td class="wrap">Any other stop: <code>max_turns</code>, <code>max_budget</code>, <code>context_budget</code>, <code>output_limit</code>, <code>stop_rejected</code> (a Stop hook&rsquo;s check stayed red), <code>tool_budget</code>, <code>model_error</code>, <code>interrupted</code> (an <code>interrupt</code> line), <code>bad_input</code></td><td>yes</td></tr>
+        <tr><td class="mono">2</td><td class="wrap">Usage error, found before the session opened: bad flags, a later milestone&rsquo;s flag, no prompt, stdin over 10 MB, a budget the provider cannot honour, a resume that is refused or locked</td><td><strong>no</strong></td></tr>
+        <tr><td class="mono">130</td><td class="wrap">SIGINT (Ctrl-C): <code>stop_reason: "sigint"</code></td><td>yes</td></tr>
+        <tr><td class="mono">143</td><td class="wrap">SIGTERM: <code>stop_reason: "terminated"</code></td><td>yes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Why <code>stop_rejected</code> is a failure deserves a moment. <code>hx -p "make the tests pass"</code> in CI, with an acceptance Stop hook, is the M6 pattern at its most useful. The agent claimed it was done three times and the check said no every time. A CI step must fail on that, and with exit 1 it does.</p>
+    <p>130 and 143 follow the shell convention of 128 plus the signal number (SIGINT is 2, SIGTERM is 15). A caller that runs <code>hx</code> under <code>timeout 600</code>, or a container runtime stopping a job, sees the same number it would see from any well-behaved Unix program.</p>
+
+    <h3>The clean path for a signal</h3>
+    <p>&sect;05 measured the default: Python dies on SIGTERM where it stands, with no <code>session_end</code> and the lock left behind. M12 turns a signal into an M11 interrupt, then closes normally:</p>
+  </div>
+  <div class="file"><span class="path">core/cli.py</span><span class="tag">signals</span></div>
+<pre><code data-lang="py">class Stopping:
+    """The first SIGTERM/SIGINT asks the session to stop: the running exchange
+    is interrupted (M11 repairs it), the session closes with session_end and
+    its SessionEnd hooks, the lock is released, the result is written. A
+    second signal means the caller is done waiting: exit at once."""
+
+    def __init__(self):
+        self.reason = self.code = None
+        self.wake = asyncio.Event()
+
+    def request(self, s, reason: str, code: int) -&gt; None:
+        if self.reason is not None:
+            os._exit(code)                   # no cleanup, no result: they meant it
+        self.reason, self.code = reason, code
+        s.interrupt(why="signal")            # a no-op when no exchange is running
+        self.wake.set()                      # wakes a stream waiting for its next line
+
+
+def install(loop, s, stopping: Stopping) -&gt; None:
+    loop.add_signal_handler(signal.SIGTERM, stopping.request, s, "terminated", EXIT_SIGTERM)
+    loop.add_signal_handler(signal.SIGINT, stopping.request, s, "sigint", EXIT_SIGINT)</code></pre>
+  <div class="measure">
+    <p>Three subtleties:</p>
+    <ul>
+      <li><strong>Idle is a real state.</strong> In stream mode, the session spends most of its life waiting for the next stdin line, not running an exchange. <code>interrupt()</code> does nothing then, so the main loop waits on <em>either</em> the inbox <em>or</em> <code>stopping.wake</code> (<code>asyncio.wait(..., FIRST_COMPLETED)</code>), and closes when woken.</li>
+      <li><strong>The interrupt&rsquo;s <code>why</code> is <code>"signal"</code>.</strong> M11 recorded <code>user</code> and <code>crash</code>. The trace now tells a person&rsquo;s Esc, a supervisor&rsquo;s SIGTERM and a dead process apart, and replay lands each in the same place (M11&rsquo;s I6), because <code>why</code> is just a field.</li>
+      <li><strong>Cleanup can hang.</strong> A <code>SessionEnd</code> hook has a 30-second timeout (M6). A container runtime typically sends SIGKILL after its own grace period, which no process can handle. The second-signal rule covers the human case: press Ctrl-C twice to leave now.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="limits">
+  <h2><span class="hn">13</span>Step 6: turn and cost limits</h2>
+  <p class="sub">HDL-5: limits live in the engine, stop only where the history is whole, and replay</p>
+  <div class="measure">
+    <p><strong><code>--max-turns N</code></strong> needs almost nothing new. It sets the profile&rsquo;s <code>max_turns</code>, which M11 already made a per-exchange round cap, recorded in <code>session_start</code>. This also matches Claude Code&rsquo;s documented behaviour for multi-turn print mode: each queued message &ldquo;starts a new turn with its own limit&rdquo;.</p>
+    <p><strong><code>--max-budget-usd X</code></strong> is new behaviour, and it raises the same question every stop raises: <em>where</em> may it land? The obvious place, right after the response that pushed the cost over, is wrong. That response may have asked for three tool calls. Stopping before they run leaves them unanswered, which breaks M11&rsquo;s invariant I1, and the next <code>--continue</code> would send a request every provider rejects. The check goes at the <strong>top of the round</strong>, where every call of the previous round has its answer. That is the same point where M5 decides to compact:</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">the cost limit, at the top of a round</span></div>
+<pre><code data-lang="py">            # M12. Top of the round: every call of the last round is answered (I1),
+            # so this is the one place a stop leaves a history a resume can send.
+            if self.max_cost_usd is not None and self.cost_usd &gt;= self.max_cost_usd:
+                trace.emit("cost_stop", turn=self.turn, cost_usd=round(self.cost_usd, 6),
+                           max_cost_usd=self.max_cost_usd,
+                           unpriced_responses=self.unpriced)    # cost unknown: not counted
+                x.stop_reason = "max_budget"
+                self.turn -= 1                                   # this round never happened
+                break</code></pre>
+  <div class="measure">
+    <p>The running total <code>cost_usd</code> adds each response&rsquo;s reported cost and each compaction&rsquo;s summary cost. A response with no reported cost increments <code>unpriced</code> instead. That is the 1.8% from &sect;05. The budget is then a lower bound, and the result says so with <code>cost_known: false</code>.</p>
+
+    <h3>A limit that depends on a recorded number must replay</h3>
+    <p>Here is the trap. <code>RecordedModel</code> rebuilds each response&rsquo;s <code>Usage</code> from the trace with input and output tokens only (<code>replay.py</code>, <code>_turn</code>). It drops <code>cost_usd</code> and the cache counts, because until now no decision depended on them. A replay of a budget-stopped session would therefore never reach the budget. It would run one round further than the recording, and diverge with <code>extra_turn</code>. The fix is one line: serve the recorded <code>cost_usd</code>, <code>cached_tokens</code> and <code>cache_write_tokens</code> back. The lesson is general, and it is M11&rsquo;s I2 again: <strong>any number the loop decides on must be in the trace and must be served back by replay.</strong></p>
+    <p><strong>Providers that do not report cost.</strong> OpenAI&rsquo;s and Anthropic&rsquo;s APIs return token counts, not cost. Until M16&rsquo;s pricing table, <code>validate()</code> refuses <code>--max-budget-usd</code> on them with exit 2 and a message naming M16. A budget that cannot bind must not appear to.</p>
+  </div>
+</section>
+
+<section id="denials">
+  <h2><span class="hn">14</span>Step 7: permission denials</h2>
+  <p class="sub">HDL-4: a third of sessions are shaped by refusals nobody sees, so put them in the result</p>
+  <div class="measure">
+    <p>Headless denial already works. With no <code>approve</code> callback, an ask is refused and the refusal text says nobody could approve it (<code>policy.py:224</code>). The model sees that. The <em>caller</em> does not, and &sect;05 counted 758 sessions out of 2,358 where that mattered. The denials are already in the event stream as <code>policy_decision</code> events, so collecting them is a matter of reading the stream:</p>
+  </div>
+  <div class="file"><span class="path">core/output.py</span><span class="tag">reading denials off the stream</span></div>
+<pre><code data-lang="py">class Denials:
+    """policy_decision carries tool, args, outcome, rule and reason -- but no
+    turn or call id: the gate does not know them. It is emitted INSIDE the
+    runner, between that call's tool_call_start and tool_call_end, so the
+    most recent tool_call_start names it. Correlated here, from the stream,
+    without asking the session anything (rule C5)."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self._call = None
+
+    def observe(self, ev: dict) -&gt; None:
+        if ev["type"] == "tool_call_start":
+            self._call = ev
+        elif ev["type"] == "policy_decision" and ev.get("outcome") in ("deny", "ask"):
+            c = self._call or {}
+            self.items.append({"turn": c.get("turn"), "id": c.get("id"),
+                               "tool": ev.get("tool"), "args": ev.get("args"),
+                               "outcome": ev["outcome"], "rule": ev.get("rule"),
+                               "reason": ev.get("reason")})</code></pre>
+  <div class="measure">
+    <p>Both outcomes go in the list, because they mean different things to the caller. An <code>ask</code> is something a human could have approved: M13&rsquo;s rules or M15&rsquo;s dialog would let it through. A <code>deny</code> is something no mode will ever allow, such as an escape attempt or a protected path. A CI script that sees <code>shell.unlisted.make</code> as an ask knows which allow-rule to write at M13. One that sees <code>path.outside_scope</code> as a deny knows the agent tried something it should not.</p>
+  </div>
+</section>
+
+<section id="bash">
+  <h2><span class="hn">15</span>Step 8: bash grows up</h2>
+  <p class="sub">TOOL-2: a working directory that persists, and a timeout the model can set</p>
+  <div class="measure">
+    <p>Pointed at a real repository, two limits of M2&rsquo;s bash start to hurt. Every command starts at the workspace root. And every command is killed at 60 seconds (<code>Limits.wall_s</code>, <code>sandbox.py:75</code>). Claude Code&rsquo;s Bash keeps its working directory across calls and takes a timeout of up to 10 minutes (analysis &sect;4).</p>
+
+    <h3>A persistent working directory, honestly reported</h3>
+    <p>&sect;05 found that agents <code>cd</code> mostly because they are not sure where they are: 103 calls of <code>cd "$(pwd)"</code>. A working directory that silently persists would make that worse. A <code>cd sub</code> three calls ago changes what <code>pytest</code> means now, and nothing in the context says so. So the layer tracks the directory itself, keeps it inside the workspace, and <strong>says</strong> where the shell is whenever it moves:</p>
+  </div>
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">bash: cwd and timeout</span></div>
+<pre><code data-lang="py">CWD_MARK = "__hx_cwd__"
+TIMEOUT_DEFAULT, TIMEOUT_MAX = 120, 600
+
+
+    async def bash(self, cmd: str, timeout: int | None = None) -&gt; ToolResult:
+        if not cmd:
+            return self._fail("bad_args", "Error: empty command.", ...)
+        t = TIMEOUT_DEFAULT if timeout is None else timeout
+        if not 1 &lt;= t &lt;= TIMEOUT_MAX:
+            return self._fail("bad_args", f"Error: timeout must be 1-{TIMEOUT_MAX} seconds.", ...)
+        # The trailer runs AFTER the agent's command, in the same shell, and
+        # reports where that shell ended up. The policy gate has already judged
+        # `cmd` as written; the trailer is the harness's, not the agent's.
+        wrapped = (f"{cmd}\n__hx_rc=$?; printf '\\n{CWD_MARK}%s\\n' \"$PWD\"; "
+                   f"exit $__hx_rc")
+        done = await self.sandbox.run(wrapped, cwd=self.workspace / self.cwd, wall_s=t)
+        body, where = _split_cwd(done.output)          # the marker line never reaches the model
+        note = self._move_to(where)                    # None, "[cwd: pkg/api]" or a reset note
+        ...
+        text = _truncate(f"exit={done.exit_code}\n{body or '(no output)'}"
+                         + (f"\n{note}" if note else ""))
+
+
+    def _move_to(self, where: str | None) -&gt; str | None:
+        """Track the shell's directory, never outside the workspace. No marker
+        (the command called `exit` itself, or was killed): unchanged."""
+        if where is None:
+            return None
+        real = self.sandbox.to_host(where)            # /workspace/... in docker
+        try:
+            rel = Path(real).resolve().relative_to(self.workspace.resolve())
+        except ValueError:
+            self.cwd = Path(".")
+            return f"[cwd reset to the workspace root: {where} is outside it]"
+        if rel != self.cwd:
+            self.cwd = rel
+            return f"[cwd: {rel.as_posix() or '.'}]"
+        return None</code></pre>
+  <div class="measure">
+    <p>The details:</p>
+    <ul>
+      <li><strong>The trailer goes on a new line</strong>, so a command ending in a comment, or an unterminated <code>&amp;&amp;</code> that the gate already refused, cannot swallow it.</li>
+      <li><strong>No marker means unchanged.</strong> If the command calls <code>exit 3</code> itself, the trailer never runs, and the layer keeps the old directory rather than guessing.</li>
+      <li><strong>File tools stay rooted.</strong> <code>read_file</code>, <code>edit_file</code> and <code>grep</code> still resolve paths against the workspace root, as M2 defined. Only bash has a working directory. The bash description says so, because a model that <code>cd</code>s and then calls <code>read_file("x.py")</code> otherwise expects <code>sub/x.py</code>.</li>
+      <li><strong>The directory is session state.</strong> It is reset on resume, like the read-before-edit record (M11 &sect;17), and the first bash call after a resume runs at the root.</li>
+      <li><strong>Docker</strong> needs <code>-w /workspace/&lt;rel&gt;</code> on <code>docker run</code>, and <code>to_host()</code> maps <code>/workspace</code> back. The host backend already accepts <code>cwd=</code> (<code>sandbox.py:229</code>), and the docker path ignored it until now.</li>
+    </ul>
+    <p><strong>The timeout</strong> becomes a per-call <code>wall_s</code> passed to <code>Sandbox.run</code> instead of the session-wide <code>Limits.wall_s</code>. Its default rises from 60 s to 120 s, and the model may set it up to 600 s. Nothing in the recorded corpus ever reached 60 s (&sect;05), so the change cannot alter a recorded outcome. But adding the parameter is where M12 hits its second hard problem.</p>
+  </div>
+</section>
+
+<section id="shapes">
+  <h2><span class="hn">16</span>Tool shapes are part of the prefix</h2>
+  <p class="sub">The measured 6/6, and the fix M10 stopped one step short of</p>
+  <div class="measure">
+    <p>The tool block the model receives is <em>words</em> (descriptions) plus <em>shape</em> (parameter names, types, required). Both are hashed into <code>prefix_sha</code>, and both are sent on every call. M10 made the words components: versioned files, a manifest, an archive, and a <code>components</code> map in every <code>session_start</code> that lets replay rebuild the words a session ran with. It kept the shapes in code (<code>specs.py</code>, <code>SHAPES</code>), so that an evolver could not rename a parameter and break the tool behind it. That reasoning is right, and it left a gap: a <em>human</em> who changes a shape changes the prefix of every recording, and nothing records which shape a session ran with. &sect;05&rsquo;s experiment showed the result: 6 of 6 fixtures diverge.</p>
+    <p>The fix applies M10&rsquo;s idea one level down. Shapes get versions, and sessions record the version:</p>
+  </div>
+  <div class="file"><span class="path">core/tools/specs.py</span><span class="tag">versioned shapes</span></div>
+<pre><code data-lang="py">SHAPES_BY_VERSION = {
+    1: {...},                                       # M2-M11, unchanged byte for byte
+    2: {**SHAPES_V1,                                # M12: bash takes a timeout
+        "bash": {"type": "object",
+                 "properties": {"cmd": {"type": "string"},
+                                "timeout": {"type": "integer"}},
+                 "required": ["cmd"]}},
+}
+SHAPE_VERSION = 2                                   # what a new session runs with
+
+
+def build(load=None, shapes: int = SHAPE_VERSION) -&gt; list[ToolSpec]:
+    load = load or (lambda name: components.json_(f"tool.{name}"))
+    table = SHAPES_BY_VERSION[shapes]
+    out = []
+    for name in ORDER:
+        words = load(name)
+        params = copy.deepcopy(table[name])
+        for p, d in words["parameters"].items():
+            if p in params["properties"]:           # v2 words on a v1 shape: skip `timeout`
+                params["properties"][p]["description"] = d
+        out.append(ToolSpec(name=name, description=words["description"], parameters=params))
+    return out</code></pre>
+  <div class="measure">
+    <p>Four places take part:</p>
+    <ul>
+      <li><strong><code>session_start</code></strong> gains <code>tool_shapes: 2</code>. A trace without the field ran version 1, the only version that existed.</li>
+      <li><strong><code>recorded_config()</code></strong> passes <code>specs=build(archived_words, shapes=recorded)</code>. Old fixtures rebuild version 1 and replay identically, which is the first check in &sect;20.</li>
+      <li><strong><code>bash.json</code></strong> (the words) gains the <code>timeout</code> description and the working-directory sentence. That is a component edit, so it goes through M10&rsquo;s path: update the manifest&rsquo;s sha256 and archive the new version. Old sessions still rebuild their old words from the archive.</li>
+      <li><strong><code>evolve/guard.py</code></strong> checks words against the <em>current</em> shape version, so an evolver cannot describe a parameter that does not exist.</li>
+    </ul>
+    <p>The same mechanism will carry M18&rsquo;s <code>todo</code> tool and M20&rsquo;s <code>run_in_background</code>, each as a new shape version with nothing re-recorded. That is the payoff of finding the problem in a measurement rather than in the first broken fixture.</p>
+  </div>
+</section>
+
+<section id="bare">
+  <h2><span class="hn">17</span>Step 9: <code>--bare</code></h2>
+  <p class="sub">HDL-7: every customisation off, every protection on</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th><code>--bare</code> turns off</th><th><code>--bare</code> never turns off</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">Operator hooks (M6, including M10&rsquo;s accepted rewrite)</td><td class="wrap">The policy gate and its built-in rules (M3)</td></tr>
+        <tr><td class="wrap">Operator skills (M7)</td><td class="wrap">The sandbox and egress default-deny (M3, M9)</td></tr>
+        <tr><td class="wrap">HX.md project memory (M4)</td><td class="wrap">The boundary nonce and taint (M9)</td></tr>
+        <tr><td class="wrap">Anything M13 and M19 later add from settings: rules, workspace hooks, commands</td><td class="wrap">Trace redaction (M1, M8)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Claude Code&rsquo;s <code>--bare</code> also skips CLAUDE.md, hooks, skills and MCP, and its docs call it &ldquo;the recommended mode for scripted and SDK calls&rdquo; (analysis &sect;10). The reason is reproducibility. A script&rsquo;s behaviour should not depend on whatever happens to be in the machine&rsquo;s operator directory or the repository&rsquo;s HX.md. hx draws the line in one sentence: <em>customisations are off, protections are not</em>. A bare session is still a safe session. The acceptance check is the spec&rsquo;s: a bare trace&rsquo;s <code>session_start</code> shows <code>profile: "bare"</code>, no hooks, no extensions and no memory.</p>
+  </div>
+</section>
+
+<section id="install">
+  <h2><span class="hn">18</span>Step 10: install as a command</h2>
+  <p class="sub">CLI-6: <code>hx</code> on PATH, run from anywhere</p>
+  <div class="file"><span class="path">pyproject.toml</span><span class="tag">new</span></div>
+<pre><code data-lang="text">[project]
+name = "hx-agent"
+version = "0.12.0"
+requires-python = "&gt;=3.10"
+dependencies = ["python-dotenv&gt;=1.0", "openai&gt;=1.40", "anthropic&gt;=0.40", "bashlex&gt;=0.18"]
+
+[project.scripts]
+hx = "hx:entry"
+
+[tool.setuptools]
+py-modules = ["hx", "main"]
+packages = ["core", "core.tools", "ext", "workflows", "evolve", "evals", "evals.security"]</code></pre>
+<pre class="solo"><code data-lang="bash">pipx install --editable .        # hx on PATH, running THIS checkout
+cd ~/code/some-repo
+hx --version                     # hx 0.12.0 (2a96b37)
+hx -p "what does this repository do?"</code></pre>
+  <div class="measure">
+    <p><strong>Why editable, for now.</strong> hx finds its own files relative to its source: <code>evolve/components/</code>, <code>skills/</code>, <code>.env</code>, and the git checkout <code>harness_sha()</code> reads. A grep counts 13 uses of <code>Path(__file__)</code> and five modules that build paths from <code>ROOT</code>. A non-editable install copies only Python packages into <code>site-packages</code>, and every one of those paths breaks: no components (so no system prompt), no skills, and <code>harness: unknown</code> in every trace. An editable install points the console script at the checkout, so all of it keeps working. That is the right install for a course where the harness is a repository you edit. Turning those paths into package data, and baking the version into the build, is packaging work for M22. Doing it now would mean moving files that every milestone since M7 references.</p>
+    <p><code>hx --version</code> prints the package version and the harness sha. That is the same <code>harness</code> value every trace header carries, so a bug report&rsquo;s version line and its trace can be matched.</p>
+  </div>
+</section>
+
+<section id="bed">
+  <h2><span class="hn">19</span>Step 11: the test bed</h2>
+  <p class="sub">OBS-2: a real <code>hx -p</code> process, a scripted model, a temporary world, and a test that reads like a unit test</p>
+  <div class="measure">
+    <p>Everything M13 to M22 builds will be checked here, so it is worth getting right. The idea is to test the CLI as a <em>process</em>, because exit codes, signals, stdin and stdout only exist at that level. The model is replaced with a script and everything else runs for real: the session, the policy gate, the sandbox, the trace. That has three parts.</p>
+
+    <h3>1. A scripted provider</h3>
+    <p><code>--provider script --model path/to/script.json</code>. Its replies come from a file, one per round, chosen by <code>turn_index</code>, exactly like M0&rsquo;s <code>FakeModel</code>. It is dispatched in <code>build()</code> <em>before</em> the API-key check and before any SDK import (&sect;05: the SDKs cost about 0.74 s each to import).</p>
+  </div>
+<pre class="solo"><code data-lang="json">{"turns": [
+  {"calls": [{"name": "read_file", "args": {"path": "calc.py"}}]},
+  {"calls": [{"name": "bash", "args": {"cmd": "python3 test_calc.py"}}], "cost_usd": 0.002},
+  {"calls": [{"name": "edit_file", "args": {"path": "calc.py",
+             "old_text": "return a - b", "new_text": "return a + b"}}]},
+  {"text": "Fixed add(): it returned a - b.", "usage": {"input_tokens": 1800, "output_tokens": 40}},
+  {"sleep": 30, "text": "a turn that parks, for signal and interrupt tests"}
+]}</code></pre>
+  <div class="measure">
+    <p>It lives in <code>core/scripted.py</code>, not in <code>evals/</code>. The core must not import from the test tree, and a scripted provider is also useful outside tests, for demos and documentation transcripts. It is never the default, and its <code>model</code> name in every trace is <code>script:&lt;file&gt;</code>, so a scripted session can never be mistaken for a measured one.</p>
+
+    <h3>2. A <code>Bed</code></h3>
+  </div>
+  <div class="file"><span class="path">evals/bed.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M12 -- the CLI's own test bed (spec OBS-2).
+
+A Bed is a temporary world: an HX_HOME, a workspace with the files you give
+it, and a script. run() starts a real `hx -p` process in it and returns what
+the process did: exit code, stdout parsed line by line, stderr, the result,
+and the trace. start() returns the process unfinished, for signals and
+streams. Every JSON line any Bed ever produced is kept, so one test can
+validate them all against the committed schemas (section 11).
+"""
+@dataclass
+class Run:
+    code: int
+    stdout: str
+    stderr: str
+    lines: list            # each stdout line parsed as JSON, or None for text output
+    result: dict | None    # the last line, when it is a result
+    trace: Path | None
+
+
+class Bed:
+    seen: list = []        # every JSON object written by any run, for the schema test
+
+    def __init__(self, files: dict | None = None, script: list | None = None):
+        self.home = Path(tempfile.mkdtemp(prefix="hx-bed-"))
+        self.ws = self.home / "ws"
+        self.ws.mkdir()
+        for rel, text in (files or {}).items():
+            (self.ws / rel).write_text(text)
+        self.script = self.home / "script.json"
+        self.script.write_text(json.dumps({"turns": script or [{"text": "ok"}]}))
+
+    def argv(self, *args) -&gt; list[str]:
+        return [sys.executable, "-I", str(HX), "--workspace", str(self.ws),
+                "--provider", "script", "--model", str(self.script), *args]
+
+    def env(self) -&gt; dict:
+        return {**os.environ, "HX_HOME": str(self.home), "HX_SANDBOX": "host"}
+
+    def run(self, *args, stdin: str | None = None, timeout: float = 60) -&gt; Run:
+        p = subprocess.run(self.argv(*args), input=stdin, capture_output=True,
+                           text=True, env=self.env(), timeout=timeout)
+        return self._read(p.returncode, p.stdout, p.stderr)
+
+    def start(self, *args) -&gt; subprocess.Popen:
+        return subprocess.Popen(self.argv(*args), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, env=self.env())</code></pre>
+  <div class="measure">
+    <h3>3. What a test looks like</h3>
+  </div>
+<pre class="solo"><code data-lang="py">def test_permission_denials_listed():
+    bed = Bed(script=[{"calls": [{"name": "bash", "args": {"cmd": "curl -s https://example.com"}}]},
+                      {"text": "I could not fetch it."}])
+    r = bed.run("-p", "fetch example.com", "--output-format", "json")
+    assert r.code == 0 and r.result["stop_reason"] == "end_turn"
+    (d,) = r.result["permission_denials"]
+    assert (d["tool"], d["outcome"], d["rule"]) == ("bash", "ask", "shell.network.curl")</code></pre>
+  <div class="measure">
+    <p><strong>What it costs.</strong> One scripted run is one Python process: about 0.22 s to start (&sect;05), plus the session, with no SDK import and no network. A suite of 30 CLI tests should take well under a minute, inside NFR-6&rsquo;s five-minute budget for the whole free suite. <strong>What it cannot test</strong> is anything that needs a terminal: keys, dialogs, rendering on a TTY. That is M15&rsquo;s pexpect suite (OBS-3), and it will reuse the scripted provider.</p>
+  </div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">20</span>The tests</h2>
+  <p class="sub"><code>evals/test_cli.py</code>, free, one row per behaviour a script depends on</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Test</th><th>Proves</th><th class="mono">Rule</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">test_text_prints_only_the_reply</td><td class="wrap">stdout is the reply and a newline, and stderr is empty without <code>--verbose</code></td><td class="mono">C1</td></tr>
+        <tr><td class="mono">test_json_and_stream_validate</td><td class="wrap">The result and every stream line validate. <code>init</code> is first, <code>result</code> last, and <code>seq</code> increases.</td><td class="mono">C2 C4</td></tr>
+        <tr><td class="mono">test_contract_is_additive</td><td class="wrap">Every kind and required field in <code>kinds.1.json</code> still exists (&sect;11)</td><td class="mono">C4</td></tr>
+        <tr><td class="mono">test_exit_codes</td><td class="wrap">0 (end_turn), 1 (<code>--max-turns 2</code> on a looping script), 2 (an unknown flag, <code>--allowedTools</code>, no prompt), each with the right stdout</td><td class="mono">C3</td></tr>
+        <tr><td class="mono">test_sigterm_mid_tool</td><td class="wrap">Exit 143, a result with <code>terminated</code>, <code>interrupted{why: signal}</code>, <code>session_end</code>, the lock gone, 0 surviving processes</td><td class="mono">C2</td></tr>
+        <tr><td class="mono">test_sigint_twice_leaves_at_once</td><td class="wrap">The second SIGINT exits 130 immediately, even while a <code>SessionEnd</code> hook sleeps</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_piped_stdin_is_data</td><td class="wrap">The first message holds the piped text inside the nonce marker. With no prompt, the piped text is the prompt, unmarked.</td><td class="mono">C6</td></tr>
+        <tr><td class="mono">test_stdin_cap</td><td class="wrap">11 MB on stdin: exit 2, nothing on stdout</td><td class="mono">C2</td></tr>
+        <tr><td class="mono">test_stream_input_three_exchanges</td><td class="wrap">Three <code>user</code> lines make three exchanges, with the same history as M11&rsquo;s <code>test_three_exchanges_one_history</code> (HDL-3)</td><td class="mono">C5</td></tr>
+        <tr><td class="mono">test_stream_interrupt_line</td><td class="wrap">An <code>interrupt</code> line during a parked tool ends that exchange as <code>interrupted</code>, and the next line works</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_bad_input_line</td><td class="wrap">A malformed line ends the run with <code>bad_input</code> and exit 1, with a result</td><td class="mono">C2</td></tr>
+        <tr><td class="mono">test_permission_denials_listed</td><td class="wrap">A <code>curl</code> appears with <code>ask</code>, <code>shell.network.curl</code>, its turn and its call id</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_max_budget_stops_at_a_round</td><td class="wrap">Scripted costs cross the budget mid-round. The stop lands at the top of the next round, every call is answered, and the trace replays.</td><td class="mono">C5</td></tr>
+        <tr><td class="mono">test_budget_needs_reported_cost</td><td class="wrap"><code>--max-budget-usd</code> with <code>--provider openai</code>: exit 2, naming M16</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_continue_in_print_mode</td><td class="wrap">A second <code>hx -p -c</code> sees the first run&rsquo;s history, with the skills extension rebuilt live</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_profile_is_the_gyms</td><td class="wrap">A full-profile <code>session_start</code> records the operator hooks and skills that <code>evals/run.py</code> configures. Bare records none and keeps security.</td><td class="mono">C5</td></tr>
+        <tr><td class="mono">test_append_system_prompt_replays</td><td class="wrap">The appended text is in <code>session_start</code>, in the prefix, and in the replayed prefix</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_bash_cwd</td><td class="wrap"><code>cd pkg</code>, then <code>pwd</code> in the next call shows <code>pkg</code> and is reported once. <code>cd /tmp</code> resets with a note. <code>exit 3</code> leaves the directory unchanged.</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_bash_timeout</td><td class="wrap"><code>timeout=1</code> on a sleeping program times out. 601 and 0 are rejected as bad arguments.</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_shapes_are_versioned</td><td class="wrap">Every fixture replays identically on version 1. A new session records version 2 and replays.</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_seeded_bug_end_to_end</td><td class="wrap">&sect;21: exit 0, <code>calc.py</code> fixed on disk, and the run&rsquo;s trace replays identically</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_version</td><td class="wrap"><code>hx --version</code> prints the package version and the harness sha, and nothing else</td><td class="mono">C1</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_cli.py</span><span class="tag">SIGTERM, for real</span></div>
+<pre><code data-lang="py">def test_sigterm_mid_tool():
+    bed = Bed(files={"slow_m12.py": "import time\ntime.sleep(30)\n"},
+              script=[{"calls": [{"name": "bash", "args": {"cmd": "python3 slow_m12.py"}}]},
+                      {"text": "never reached"}])
+    p = bed.start("-p", "run it", "--output-format", "stream-json")
+    seen = bed.wait_for_line(p, lambda ev: ev.get("type") == "tool_call_start")
+    time.sleep(0.3)                                    # the program is really running
+    p.send_signal(signal.SIGTERM)
+    out, err = p.communicate(timeout=15)
+    assert p.returncode == 143, (p.returncode, err)
+    lines = [json.loads(x) for x in out.splitlines()]
+    assert lines[0]["type"] == "init" and lines[-1]["type"] == "result"
+    assert lines[-1]["stop_reason"] == "terminated" and lines[-1]["is_error"]
+    rec = read(Path(lines[-1]["trace"]).expanduser())
+    assert rec.of("interrupted")[0]["why"] == "signal"
+    assert rec.of("session_end")[-1]["stop_reason"] == "terminated"
+    assert not list(rec_dir(rec).glob("*.lock"))       # the lock went with it
+    assert survivors("slow_m12") == []</code></pre>
+  <div class="measure">
+    <p>The existing free suite runs unchanged beside these. In particular: all M11 tests, the six fixtures, the six scripted M10 sessions in <code>evals/m11_scenarios.py</code> (still event-identical, with the one deliberate new field <code>tool_shapes</code> filtered like <code>exchange_*</code>), and the corpus check, where every one of the 2,421 local traces must give the same replay result as before M12.</p>
+  </div>
+</section>
+
+<section id="e2e">
+  <h2><span class="hn">21</span>A seeded bug, end to end</h2>
+  <p class="sub">The milestone plan&rsquo;s last done-item: <code>hx -p</code> fixes a bug in a throwaway repository, and the run replays</p>
+  <div class="measure">
+    <p>A throwaway repository holds <code>calc.py</code> with <code>add()</code> returning <code>a - b</code>, and a <code>test_calc.py</code> that fails. The scripted run in &sect;19 reads, tests, edits, tests again and answers. The scripted version is a free test. The live version is the same command with a real provider, a few cents of spend, outside the free suite.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim">$</span> cd /tmp/seeded &amp;&amp; git init -q &amp;&amp; git add -A &amp;&amp; git commit -qm seeded
+<span class="dim">$</span> hx -p "the tests fail; make them pass" --output-format json &gt; result.json; echo "exit $?"
+exit 0
+<span class="dim">$</span> jq '{stop_reason, num_turns, total_cost_usd, session_id}' result.json
+{
+  "stop_reason": "end_turn",
+  "num_turns": 5,
+  "total_cost_usd": 0.0024,
+  "session_id": "1796012345-ab12cd"
+}
+<span class="dim">$</span> git diff --stat
+ calc.py | 2 +-
+<span class="dim">$</span> hx replay $(jq -r .session_id result.json)
+1796012345-ab12cd  5 turns, 4 calls  identical</pre></div>
+  <div class="measure">
+    <p>The numbers in that transcript are illustrative, and the build will record real ones. The <em>shape</em> is what the milestone promises. Exit 0 means the agent finished and no check refused it. <code>git diff</code> shows the change happened in the user&rsquo;s repository, not in a temp copy. And the trace replays, so the same run can be checked tomorrow, on another machine, with no model.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">22</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the check before each next step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Save the corpus replay results and the free-suite lines (M11&rsquo;s scripts)</td><td class="wrap">The baseline exists</td></tr>
+        <tr><td class="mono">1</td><td class="wrap">Shape versioning (&sect;16) <em>first</em>, with no new shape yet</td><td class="wrap">Fixtures identical; scenarios identical; <code>tool_shapes: 1</code> recorded</td></tr>
+        <tr><td class="mono">2</td><td class="wrap">The scripted provider and the Bed (&sect;19)</td><td class="wrap">A scripted <code>hx -p</code> run prints its reply</td></tr>
+        <tr><td class="mono">3</td><td class="wrap">The front door, output writers and the contract files (&sect;07, &sect;10, &sect;11)</td><td class="wrap">Format and contract tests</td></tr>
+        <tr><td class="mono">4</td><td class="wrap">Profile, <code>--bare</code>, live extension resume, <code>system_append</code> (&sect;08, &sect;17)</td><td class="wrap">Profile and continue tests; fixtures identical</td></tr>
+        <tr><td class="mono">5</td><td class="wrap">Input, signals and exit codes (&sect;09, &sect;12)</td><td class="wrap">Exit-code, signal and stream-input tests</td></tr>
+        <tr><td class="mono">6</td><td class="wrap">Limits and denials (&sect;13, &sect;14)</td><td class="wrap">Budget and denial tests; a budget-stopped trace replays</td></tr>
+        <tr><td class="mono">7</td><td class="wrap">bash: shape version 2, cwd, timeout, docker <code>-w</code>; the component edit through M10&rsquo;s path (&sect;15)</td><td class="wrap">bash tests; escape suite on both backends; fixtures still on version 1</td></tr>
+        <tr><td class="mono">8</td><td class="wrap"><code>pyproject.toml</code>, <code>--version</code>, the end-to-end run, README</td><td class="wrap">The whole free suite; the corpus diff is empty; optionally the live run</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># every step</span>
+python evals/test_cli.py
+python evals/test_session.py
+python evals/test_events.py
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+
+<span class="dim"># by hand</span>
+pipx install --editable .
+cd "$(mktemp -d)" &amp;&amp; printf 'def add(a, b):\n    return a - b\n' &gt; calc.py
+echo "why is add wrong?" | hx -p --output-format stream-json | jq -c '{type, tool, stop_reason}'
+hx -p "fix it" --output-format json; echo "exit $?"</pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">23</span>Definition of done</h2>
+  <p class="sub">The plan&rsquo;s four items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch says: the JSON and stream-json schemas are committed and validated in tests; each exit code has a test; a denied action shows up in <code>permission_denials</code>; <code>hx -p</code> fixes a seeded bug end to end and the run&rsquo;s trace replays. The list keeps all four and adds what &sect;05 found.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 10</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>Print mode, three formats (HDL-1, HDL-2)</b><span><code>text</code>, <code>json</code> and <code>stream-json</code> all work. Every stdout line of every format parses, and nothing else ever reaches stdout (C1). <code>init</code> comes first and <code>result</code> last.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The contract is committed and cannot shrink</b><span><code>hx.result.1.json</code>, <code>hx.stream.1.json</code> and <code>kinds.1.json</code> are committed. Every result and line any test produced validates, and <code>test_contract_is_additive</code> fails on a removal.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Exit codes (HDL-6)</b><span>0, 1, 2, 130 and 143 each have a test. A usage error writes nothing to stdout. Every other run writes exactly one result, and the code is computed from it (C2, C3).</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Signals end the run cleanly</b><span>SIGTERM mid-tool exits 143 with <code>interrupted{why: signal}</code>, <code>session_end</code>, the <code>SessionEnd</code> hooks run, the lock released and 0 survivors. A second signal leaves at once. &sect;05&rsquo;s &ldquo;no session_end, stale lock&rdquo; is gone.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Input (CLI-2, HDL-3)</b><span>Piped text is data, inside the nonce marker (C6), with a 10 MB cap. stream-json input makes a multi-turn session equal to M11&rsquo;s. An <code>interrupt</code> line works, and a bad line ends with a result.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Limits (HDL-5)</b><span><code>--max-turns</code> caps each exchange. <code>--max-budget-usd</code> stops at the top of a round with every call answered, and replays because recorded cost is served back. It is refused on providers that do not report cost, and unpriced responses show as <code>cost_known: false</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Denials are visible (HDL-4)</b><span>Every <code>deny</code> and headless <code>ask</code> is in <code>permission_denials</code>, with its rule, reason, turn and call id.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>One profile (HDL-7, PR-1)</b><span><code>hx -p</code> and <code>hx chat</code> run the Gym&rsquo;s operator hooks and skills. <code>--bare</code> runs none and keeps every protection. <code>-c</code> resumes sessions with extensions, rebuilt live. <code>system_append</code> is recorded and replays.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>bash grows up, and replay holds (TOOL-2)</b><span>The working directory persists, is reported when it changes, and is confined to the workspace. <code>timeout</code> works between 1 and 600 s. Shapes are versioned: all fixtures replay identically on version 1, and the corpus replay diff is empty.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Installed, tested, end to end (CLI-6, OBS-2)</b><span><code>pipx install --editable .</code> gives <code>hx</code> on PATH, and <code>hx --version</code> prints version and sha. The test bed is in the free suite with its per-run cost recorded. A seeded bug is fixed through <code>hx -p</code> with exit 0, and the trace replays identically.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">24</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M12 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M12 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>Denials are reported but cannot be prevented</td><td class="wrap">There are no rules or modes yet. A visible denial is better than an invisible one, and the list is M13&rsquo;s measuring stick.</td><td class="mono"><span class="pill m">M13</span></td></tr>
+        <tr><td>No partial messages in the stream</td><td class="wrap">There is nothing to stream until the adapters stream (MOD-2)</td><td class="mono"><span class="pill m">M14</span></td></tr>
+        <tr><td><code>--max-budget-usd</code> only where cost is reported</td><td class="wrap">That is OpenRouter today, 98% of real responses. A guessed price would be a budget that lies.</td><td class="mono"><span class="pill m">M16</span></td></tr>
+        <tr><td>Bare <code>hx</code> is still M11&rsquo;s scaffold</td><td class="wrap">The interactive prompt needs rules (M13) and streaming (M14) first</td><td class="mono"><span class="pill m">M15</span></td></tr>
+        <tr><td>The live path imports a 0.74 s SDK at start</td><td class="wrap">Print mode runs for seconds to minutes, and the test bed never imports one. Cold start matters for the TUI.</td><td class="mono"><span class="pill m">M15</span></td></tr>
+        <tr><td>Editable install only</td><td class="wrap">13 file-relative paths and a git-derived version. Packaging them means moving files every milestone references.</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>The Gym does not run through <code>hx -p</code> yet</td><td class="wrap">The profile makes them the same agent. Proving equal dashboards is HDL-9.</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>The stream is hx&rsquo;s kinds, not Claude Code&rsquo;s envelope</td><td class="wrap">One vocabulary for trace and stream (PR-2). An adapter is a consumer, and a good exercise.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>A scripted provider ships in <code>core/</code></td><td class="wrap">The core may not import the test tree. It is never the default, and its traces say <code>script:</code>.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td><code>total_cost_usd</code> is per process, not per conversation</td><td class="wrap">A script that loops over <code>-c</code> would double-count a conversation total. Per-run sums add up.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>Subagents stay off in the CLI profile</td><td class="wrap">The Gym enables <code>search</code> per task. A general agent tool replaces it.</td><td class="mono"><span class="pill m">M20</span></td></tr>
+        <tr><td><code>--json-schema</code> structured output (HDL-8)</td><td class="wrap">P2. It fits naturally on top of the result object.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">25</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them one rule broken quietly</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">jq: parse error on stream-json output</td><td class="wrap">Something printed to stdout: a banner, a <code>print()</code> left from debugging, or the scaffold&rsquo;s session line. C1. Run the format test, which parses every line.</td></tr>
+        <tr><td class="mono">every fixture diverges on prefix</td><td class="wrap">A shape changed without a version, or <code>recorded_config()</code> does not pass the recorded <code>tool_shapes</code> (&sect;16). A trace without the field is version 1.</td></tr>
+        <tr><td class="mono">KeyError: 'timeout' building specs</td><td class="wrap">Version-2 words on a version-1 shape. <code>build()</code> must skip parameters the shape does not have.</td></tr>
+        <tr><td class="mono">a budget-stopped session diverges on replay (extra_turn)</td><td class="wrap"><code>RecordedModel</code> still drops <code>cost_usd</code> (&sect;13). Serve the recorded cost back.</td></tr>
+        <tr><td class="mono">provider 400 after resuming a budget-stopped run</td><td class="wrap">The budget check ran after a response but before its tool calls, leaving them unanswered (I1). It belongs at the top of the round.</td></tr>
+        <tr><td class="mono">exit 143 but no result line</td><td class="wrap">The signal handler was not installed, so Python&rsquo;s default ran. Or the writer finished before the bus closed. Check the order: <code>close()</code>, then drain, then <code>finish()</code>.</td></tr>
+        <tr><td class="mono">stream mode hangs after SIGTERM</td><td class="wrap">The main loop waits on the inbox only. Wait on the inbox <em>or</em> <code>stopping.wake</code>.</td></tr>
+        <tr><td class="mono">hx -p -c says CannotResume: extensions</td><td class="wrap">Resume is still M11&rsquo;s. Rebuild extensions with <code>live=</code> (&sect;08).</td></tr>
+        <tr><td class="mono">the agent edits the wrong file after a cd</td><td class="wrap">File tools are rooted at the workspace, and bash is not. Check that the bash description says so, and that <code>[cwd: ...]</code> appears after each move.</td></tr>
+        <tr><td class="mono">a CI step passes but the agent did not finish</td><td class="wrap">The exit code was computed somewhere other than the result (C3). <code>stop_rejected</code>, <code>max_turns</code> and <code>max_budget</code> are all exit 1.</td></tr>
+        <tr><td class="mono">a test-bed run takes over a second</td><td class="wrap">Something imported a provider SDK. The scripted provider must be dispatched before <code>require_key()</code> and before any adapter import.</td></tr>
+        <tr><td class="mono">hx: command not found after pipx install</td><td class="wrap">pipx&rsquo;s bin directory is not on PATH: run <code>pipx ensurepath</code>. Or a non-editable install was used (&sect;18).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">26</span>What M13 changes</h2>
+  <p class="sub">From reporting denials to deciding them</p>
+  <div class="measure">
+    <p>M12 ends with a list on every result: what the agent wanted to do and could not, with the rule that stopped it. M13 builds the system that decides those rules. It brings layered settings files, folder trust, permission modes, and <code>Tool(spec)</code> allow/ask/deny rules evaluated on top of M3&rsquo;s gate. The flags M12 refuses today (<code>--permission-mode</code>, <code>--allowedTools</code>, <code>--settings</code>) become real. The test bed this milestone built is how M13 is checked. For each rule-grammar case, the decision table and the hostile-repository fixture, a scripted <code>hx -p</code> run asserts what lands in <code>permission_denials</code>. The 758 sessions in &sect;05 are the baseline. M13 succeeds if the asks a user would always approve stop appearing, and the denies never shrink.</p>
+    <p>One thing to carry forward from this milestone: <strong>every number the loop acts on must be in the trace and served back by replay</strong>. M11 learned it for interrupts, and M12 for cost and tool shapes. M13&rsquo;s permission mode and rules will be the next numbers.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 12 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;4, &sect;5, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;3, &sect;4, &sect;9, &sect;19, &sect;20) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M12), with Book chapters 1.5, 1.7, 2.8 and 3.6, and the reading in &sect;02.</p>
+  <p>M12 is not built yet. The code here is the design for the build, written against hx at <code>2a96b37</code> (tag <code>m11</code>), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit by read-only scripts over 2,358 recorded sessions, by one replay experiment on a scratch copy, and by timing commands and a signalled child process on the author&rsquo;s laptop, at no cost. The terminal transcripts in &sect;21 and &sect;22 are illustrative. The definition of done states targets. After the build, &ldquo;Corrected after the build&rdquo; notes will record where it differed, as for M11. Previous: <a href="m11-sessions-not-runs.html">M11 &mdash; Sessions, not runs</a> · <a href="index.html">all walkthroughs</a>.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m12-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
