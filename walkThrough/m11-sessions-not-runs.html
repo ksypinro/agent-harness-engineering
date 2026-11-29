@@ -688,6 +688,13 @@ class Session:
     <span class="h">The trap in this step</span>
     <p><code>run_session</code> uses local variables as state: <code>turn</code>, <code>tok_in</code>, <code>last</code>, <code>appended</code>, <code>since</code>, <code>n_compactions</code> and others, plus a closure, <code>do_compact</code>. When they become attributes, it is easy to turn one into an exchange-local variable by mistake, or the reverse. In a one-exchange session the mistake is invisible, and it only shows up in step 2. &sect;09 sorts every one of them before you need to know.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the constants stay in loop.py, and are read through it</span>
+      <p>Four existing tests are negative controls that monkeypatch the loop module: <code>loop.SYSTEM</code> and <code>loop.MAX_STOP_REJECTIONS</code> (M1, M6), <code>loop.rejection_message</code> (M6) and <code>loop.assemble</code> (M4), and one patches <code>loop.Ledger.observe_stop</code>. A <code>Session</code> holding its own copies would have made all of them pass while testing nothing. So <code>core/loop.py</code> keeps the constants and re-exports the two functions, and <code>Session</code> reads them as <code>_loop.SYSTEM</code> and so on, at the moment of use.</p>
+      <p>The identity check became <code>evals/m11_scenarios.py</code>: six scripted sessions (basic, bad arguments with a truncated reply, the round cap, a Stop rejection, three compactions, a model error), recorded from the M10 code into <code>evals/golden/m10_events.json</code> before any change. <code>test_move_is_event_identical</code> passes.</p>
+    </div>
+  </div>
 </section>
 
 <section id="exchanges">
@@ -871,6 +878,12 @@ def step_json(step: Step) -&gt; dict:
   <div class="note pass">
     <span class="h">The test that proves it</span>
     <p>Script three exchanges with <code>FakeModel</code>, set <code>Budget(force_turns=...)</code> to compact in the middle of exchange 3, and assert all three request texts appear verbatim in the <code>CompactedStep</code>. Then run every recorded session that compacted (G4&rsquo;s fixture and M5&rsquo;s stress arms) and assert every <code>block_sha</code> is unchanged. One exchange means an empty render, which means the same bytes.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the test needs more than six rounds</span>
+      <p>M5&rsquo;s cut always keeps up to six complete rounds (<code>keep_max</code>). A forced compaction with fewer rounds behind it raises <code>NothingToCompact</code>, and nothing is folded. <code>test_requests_survive_compaction</code> therefore runs eight rounds across three exchanges and forces compaction at turn 9. The block renders the requests inside <code>&lt;requests&gt;</code>, above <code>&lt;what-did-not-work&gt;</code>.</p>
+    </div>
   </div>
 </section>
 
@@ -1095,6 +1108,12 @@ def _alive(pid: int) -&gt; bool:
   <div class="measure">
     <p><code>O_CREAT | O_EXCL</code> is the atomic part. The kernel guarantees exactly one of two simultaneous creators wins. The stale-lock check matters because <code>kill -9</code> is the case resume exists for, and a killed writer never removes its lock. Without the check, every crash would leave a session nobody could resume. <code>Trace.reopen()</code> takes the lock, and <code>close()</code> and the M7 abort path release it. <code>Trace.__init__</code> takes it too for new store sessions, so a session is locked from its first byte.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the lock refuses a second writer in the same process too</span>
+      <p>The first version let the lock&rsquo;s own process take it again. <code>test_one_writer</code> caught that: two <code>Trace</code> objects appending to one file are the same bug whether they live in one process or two. New store sessions take the lock with <code>Trace(..., lock=True)</code>, and <code>close()</code> and the abort path release it.</p>
+    </div>
+  </div>
 </section>
 
 <section id="crash">
@@ -1238,6 +1257,12 @@ class Session:
     <span class="h">Python 3.10 and <code>uncancel()</code></span>
     <p><code>Task.uncancel()</code> arrived in 3.11. Without it, a task that caught its own cancellation still counts one pending cancel, and <code>asyncio.timeout()</code> or a <code>TaskGroup</code> wrapped around it would misread that count. hx never wraps the inner exchange task in either, so on 3.10 the <code>hasattr</code> guard simply skips the call. If you ever wrap it, require 3.11.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: measured as built</span>
+      <p>Five runs each. During a sandboxed tool: <strong>158 ms median</strong> from <code>interrupt()</code> to an idle session (max 160), which is SIGTERM&rsquo;s grace period, with 0 surviving processes. During a model call: <strong>0.2 ms</strong>. With the kill moved into a thread, the event loop&rsquo;s longest stall during an interrupt fell from <strong>157 ms to 7 ms</strong>, measured with a 5 ms ticker running beside the cancelled command.</p>
+    </div>
+  </div>
 </section>
 
 <section id="idata">
@@ -1341,6 +1366,13 @@ class RecordedInterrupts:
   <div class="note key">
     <span class="h">The date stays the session&rsquo;s start date</span>
     <p>A session opened on Monday and resumed on Wednesday still tells the model it is Monday. The env block sits in the opening message, inside the cached prefix, and I3 says nothing moves it. That trade is explicit: the cache over the calendar. M16 can add today&rsquo;s date as a reminder message at the <em>end</em> of the history, which is new bytes and leaves the prefix alone. Claude Code makes the same choice for its system prompt: <code>--system-prompt-snapshot on</code>, the default, &ldquo;reuses the prompt recorded on the first request&rdquo; (analysis &sect;3).</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: sessions with extensions are not resumable yet</span>
+      <p>Replay rebuilds extensions (the skills listing, the subagent tool) <em>without</em> their runners, because it only needs their prefix. Going live needs the runners, which depend on the workspace, the model and the trace. M11 refuses those sessions, and agent sessions, with a <code>CannotResume</code> that names M19 and M20. <code>hx chat</code> configures no extensions, so nothing it creates is affected.</p>
+      <p>Resume&rsquo;s divergence check is the same <code>compare()</code> replay uses, with <code>crashed=True</code>, so the repair events the rebuild itself generated are not counted against the recording.</p>
+    </div>
   </div>
 </section>
 
@@ -1484,6 +1516,13 @@ async def rebuild(rec, *, crash_ok: bool = False, bus=None):
   <div class="note pass">
     <span class="h">The regression test that matters most</span>
     <p>Every committed fixture and every trace in <code>traces/</code> that replayed identically before M11 must replay identically after it. The fixtures run in the free suite. For the corpus, run the replay script from &sect;05 before step 1 and after step 6, and diff the two result lists. &ldquo;Identical&rdquo; must stay identical. The two long sessions that already diverged should diverge at the same turn with the same kind. If one starts diverging somewhere else, something in M11 changed behaviour.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: a changed stop reason is still a <code>stop</code> divergence</span>
+      <p>The first build reported every <code>exchange_end</code> mismatch as kind <code>exchange</code>. <code>test_no_premature_stop</code>&rsquo;s control, which lowers <code>MAX_STOP_REJECTIONS</code> and expects a <code>stop</code> divergence, then failed. A different stop reason is M6&rsquo;s <code>stop</code> divergence whatever level it is read at. <code>exchange</code> now means only a different turn or reply.</p>
+      <p>Crash handling is narrower than first sketched. <code>crash_ok</code> takes effect only when the recording&rsquo;s <em>last</em> exchange has no <code>exchange_end</code> (or, before M11, no <code>session_end</code>). A pre-M11 trace that died on a model error is replayed as a model error, not as an interrupt. As built, the corpus check gave: <strong>all 2,421 local traces and fixtures replay with the same result before and after M11</strong>. 1,825 are identical, and every older divergence lands at the same turn with the same kind.</p>
+    </div>
   </div>
 </section>
 
@@ -1699,6 +1738,12 @@ def test_resume_request_is_byte_identical():
     <span class="h">The one check that costs money</span>
     <p><code>evals/live_resume_cache.py</code> (&sect;18) calls a real provider: about one cent. Like <code>test_error_recovery</code> and <code>test_post_compact</code>, it never goes in the README&rsquo;s free list, and the free suite must not import it.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tests as built</span>
+      <p><code>evals/test_session.py</code> has 21 tests. The interrupt test became four, one per phase (<code>test_interrupt_during_tools</code>, <code>_model</code>, <code>_compaction</code> and <code>_stop_hook</code>), and two were added: <code>test_send_while_busy_raises</code> and <code>test_project_key_is_private</code>. <code>evals/test_events.py</code> has 5. The interrupt tests run <code>python3 slow_&lt;tag&gt;.py</code> rather than <code>sleep</code>, because <code>sleep</code> is not on M3&rsquo;s escape hatch and would be denied. With both files added, the full free suite is 25 checks, all passing.</p>
+    </div>
+  </div>
 </section>
 
 <section id="run">
@@ -1756,6 +1801,12 @@ python evals/live_resume_cache.py</pre></div>
     <li><label><input type="checkbox"><span class="txt"><b>Limits are safety nets (SES-9)</b><span>Round caps are per exchange: 200 for <code>hx chat</code>, 25 recorded for the Gym. A 60-round exchange completes, and a runaway stops at the cap with the session still usable. Requests survive compaction verbatim.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>Observability holds (OBS-1, OBS-5)</b><span><code>hx trace show</code> and <code>stats</code> read multi-exchange, interrupted and resumed sessions, wherever they live. <code>test_trace_redaction</code> covers the new events and the <code>~/.hx</code> store, and no project key contains the home directory.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: nine of ten met</span>
+      <p>The hx README&rsquo;s M11 section checks nine items, with the numbers above. <strong>The live cache check is left unchecked.</strong> The offline proof passes (the first resumed request is byte-identical up to the new message), but <code>cached_tokens &gt; 0</code> on a real provider needs a paid call that has not been run.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -1777,6 +1828,7 @@ python evals/live_resume_cache.py</pre></div>
         <tr><td>Subscriber queues are unbounded</td><td class="wrap">No subscriber floods yet. Text deltas will, and only display-only kinds may ever be dropped.</td><td class="mono"><span class="pill m">M14</span></td></tr>
         <tr><td><code>fsync</code> once per exchange, not per event</td><td class="wrap">A power cut loses at most the running exchange, and resume already handles that as a crash.</td><td class="mono"><span class="pill w">by design</span></td></tr>
         <tr><td>Old traces that do not replay cannot be resumed</td><td class="wrap">2 of the 6 longest recorded sessions. Migrating traces across harness versions is its own problem, and a refusal is honest.</td><td class="mono"><span class="pill w">open</span></td></tr>
+        <tr><td>Sessions with extensions or agents cannot be resumed</td><td class="wrap">Replay rebuilds extensions without their runners. Going live needs the runners, and <code>hx chat</code> uses none.</td><td class="mono"><span class="pill m">M19 M20</span></td></tr>
         <tr><td>No progress detector inside an exchange</td><td class="wrap">The existing breakers plus a 200-round cap bound the damage. M18&rsquo;s task list gives a progress signal to build a detector on.</td><td class="mono"><span class="pill m">M18</span></td></tr>
       </tbody>
     </table>
@@ -1820,7 +1872,7 @@ python evals/live_resume_cache.py</pre></div>
 
 <footer class="measure">
   <p>Milestone 11 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;3, &sect;9, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0&ndash;&sect;2, &sect;19, &sect;20) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M11), with Book chapters 1.1, 1.3, 1.4, 1.8, 2.8 and 3.1, and the papers and docs in &sect;02.</p>
-  <p>M11 is not built yet. The code in this tutorial is the design for the build, written against hx at <code>1a67ab1</code> (M10 plus the publishing commit), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit, offline and at no cost, by read-only scripts over hx&rsquo;s 2,323 local trace files and by cancelling sandboxed commands on the author&rsquo;s laptop. The terminal transcript in &sect;21 is illustrative. The definition of done states targets. The README&rsquo;s M11 section will record what the build measured, and a &ldquo;notes from building&rdquo; section will be added here afterwards, as for M8&ndash;M10. Previous: <a href="m10-evolution-seed.html">M10 &mdash; Evolution seed</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>2a96b37</code>, tagged <code>m11</code>. The design sections were written against <code>1a67ab1</code> before the build, and their line numbers refer to that commit. Where the build differed, a &ldquo;Corrected after the build&rdquo; note in the section says how. The measurements in &sect;05 were taken before the build, and the notes in &sect;15, &sect;20 and &sect;24 after it. All were offline and cost nothing. The terminal transcript in &sect;21 is illustrative. The live cache check has not been run. Previous: <a href="m10-evolution-seed.html">M10 &mdash; Evolution seed</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
