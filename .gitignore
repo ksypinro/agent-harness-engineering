@@ -7,3 +7,6 @@ hx/
 .claude/settings.local.json
 
 .DS_Store
+
+# Claude Code worktrees: local checkouts, not content.
+.claude/worktrees/
