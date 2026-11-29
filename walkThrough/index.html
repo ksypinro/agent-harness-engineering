@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone Walkthroughs</title>
+<meta name="description" content="Eleven walkthroughs, M0 to M10, that build hx, the course's coding-agent harness, one milestone at a time.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+}
+code{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em}
+a{color:var(--accent)}
+.wrap{max-width:860px;margin:0 auto;padding:44px 28px 120px}
+@media (max-width:600px){.wrap{padding:28px 16px 80px}}
+.crumbs{font-size:13px;color:var(--ink-3)}
+.crumbs a{color:var(--ink-3);text-decoration:none}
+.crumbs a:hover{color:var(--ink)}
+.badge{display:inline-block;margin-top:22px;font:600 11px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:6px 9px;border-radius:5px}
+h1{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;font-size:clamp(30px,5vw,42px);line-height:1.12;letter-spacing:-.01em;margin:14px 0 0;text-wrap:balance}
+.standfirst{font-size:19px;line-height:1.56;color:var(--ink-2);margin:16px 0 0;max-width:62ch;text-wrap:pretty}
+.how{margin:30px 0 0;padding:16px 20px;border:1px solid var(--rule);border-radius:10px;background:var(--surface);font-size:15px;color:var(--ink-2)}
+.how pre{margin:10px 0 0;padding:12px 14px;background:var(--surface-2);border-radius:7px;overflow-x:auto;font-size:14px;color:var(--ink)}
+ol.ms{list-style:none;margin:36px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ms li{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:4px 18px;align-items:baseline;padding:18px 20px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;box-shadow:var(--shadow);transition:border-color .12s}
+.ms li:hover{border-color:var(--accent)}
+.ms .n{font:600 13px/1 ui-monospace,"SF Mono",Menlo,monospace;color:var(--accent)}
+.ms .t{font-weight:600;font-size:17px;color:var(--ink);text-decoration:none}
+.ms .t::after{content:"";position:absolute;inset:0;border-radius:10px}
+.ms .d{grid-column:2;font-size:15px;color:var(--ink-2);line-height:1.5}
+.ms .code{grid-column:3;grid-row:1 / span 2;align-self:center;position:relative;z-index:1;font:500 12.5px/1 ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink-3);text-decoration:none;padding:7px 9px;border:1px solid var(--rule-2);border-radius:6px;white-space:nowrap}
+.ms .code:hover{color:var(--accent);border-color:var(--accent)}
+@media (max-width:600px){
+  .ms li{grid-template-columns:44px minmax(0,1fr);padding:16px}
+  .ms .code{grid-column:2;grid-row:auto;justify-self:start;margin-top:8px}
+}
+footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--rule);font-size:14px;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="crumbs"><a href="../Book/index.html">Agent Harness Engineering</a> / Walkthroughs</div>
+  <span class="badge">M0 – M10</span>
+  <h1>Build hx, one milestone at a time</h1>
+  <p class="standfirst">Eleven walkthroughs, each written while building that milestone of <code>hx</code>, the course's coding-agent harness. Each one covers the reading, the build, the run, a definition of done, and what went wrong on the way. Read them in order. Every milestone builds on the one before.</p>
+
+  <div class="how">
+    Each walkthrough has a matching tag in the code repository, so you can read the code exactly as it stood when that milestone closed:
+    <pre><code>git clone https://github.com/ksypinro/hx.git
+cd hx
+git checkout m3</code></pre>
+  </div>
+
+  <ol class="ms">
+    <li><span class="n">M0</span><a class="t" href="m0-walking-skeleton.html">The Walking Skeleton</a><span class="d">The crudest harness that actually works: four files, one tool, one task.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m0">code @ m0</a></li>
+    <li><span class="n">M1</span><a class="t" href="m1-replayable-traces.html">Traces You Can Replay</a><span class="d">The milestone that pays for every milestone after it.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m1">code @ m1</a></li>
+    <li><span class="n">M2</span><a class="t" href="m2-tool-layer.html">A Real Tool Layer</a><span class="d">Give the agent an interface, not a terminal.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m2">code @ m2</a></li>
+    <li><span class="n">M3</span><a class="t" href="m3-sandbox-policy.html">Sandbox and Policy Gate</a><span class="d">Safe before it is autonomous.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m3">code @ m3</a></li>
+    <li><span class="n">M4</span><a class="t" href="m4-context-caching.html">Context Assembly and Caching</a><span class="d">Pay for the prefix once.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m4">code @ m4</a></li>
+    <li><span class="n">M5</span><a class="t" href="m5-compaction.html">Compaction</a><span class="d">Forget on purpose.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m5">code @ m5</a></li>
+    <li><span class="n">M6</span><a class="t" href="m6-hooks-stop-gate.html">Hooks and the Stop Gate</a><span class="d">Make &ldquo;done&rdquo; a check, not a claim.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m6">code @ m6</a></li>
+    <li><span class="n">M7</span><a class="t" href="m7-skills-subagent.html">One Skill and One Subagent</a><span class="d">Load less, read elsewhere, and measure both.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m7">code @ m7</a></li>
+    <li><span class="n">M8</span><a class="t" href="m8-autonomy-loop.html">Autonomy Across Context Windows</a><span class="d">Plan once, then work in shifts that remember nothing.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m8">code @ m8</a></li>
+    <li><span class="n">M9</span><a class="t" href="m9-security-hardening.html">Security Hardening</a><span class="d">Assume the model obeys the attacker, and contain it anyway.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m9">code @ m9</a></li>
+    <li><span class="n">M10</span><a class="t" href="m10-evolution-seed.html">Evolution Seed</a><span class="d">Let the harness propose its own edits, and trust none of them.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m10">code @ m10</a></li>
+  </ol>
+
+  <footer>Part of <a href="../Book/index.html">Agent Harness Engineering</a>. The theory behind each milestone is in the book's chapters; the code is at <a href="https://github.com/ksypinro/hx">ksypinro/hx</a>.</footer>
+</div>
+</body>
+</html>
