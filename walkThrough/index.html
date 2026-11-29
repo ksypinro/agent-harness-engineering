@@ -60,6 +60,9 @@ ol.ms{list-style:none;margin:36px 0 0;padding:0;display:flex;flex-direction:colu
   .ms li{grid-template-columns:44px minmax(0,1fr);padding:16px}
   .ms .code{grid-column:2;grid-row:auto;justify-self:start;margin-top:8px}
 }
+.ms .code.plan{border-style:dashed}
+h2.track{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;font-size:26px;line-height:1.2;margin:56px 0 0}
+.track-note{font-size:16px;line-height:1.56;color:var(--ink-2);margin:10px 0 0;max-width:62ch}
 footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--rule);font-size:14px;color:var(--ink-3)}
 </style>
 </head>
@@ -89,6 +92,12 @@ git checkout m3</code></pre>
     <li><span class="n">M8</span><a class="t" href="m8-autonomy-loop.html">Autonomy Across Context Windows</a><span class="d">Plan once, then work in shifts that remember nothing.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m8">code @ m8</a></li>
     <li><span class="n">M9</span><a class="t" href="m9-security-hardening.html">Security Hardening</a><span class="d">Assume the model obeys the attacker, and contain it anyway.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m9">code @ m9</a></li>
     <li><span class="n">M10</span><a class="t" href="m10-evolution-seed.html">Evolution Seed</a><span class="d">Let the harness propose its own edits, and trust none of them.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m10">code @ m10</a></li>
+  </ol>
+
+  <h2 class="track">The CLI track: M11 – M22</h2>
+  <p class="track-note">Turning the measured harness into a coding agent you use every day, in the way Claude Code is used. The track starts from an <a href="../hx-cli/01-claude-code-analysis.md">analysis of Claude Code</a>, a <a href="../hx-cli/02-spec.md">spec sheet</a> and a <a href="../hx-cli/03-milestones.md">milestone plan</a>. Each walkthrough is written as a design before its milestone is built, then corrected after the build. A milestone gets its code tag once it is built.</p>
+  <ol class="ms">
+    <li><span class="n">M11</span><a class="t" href="m11-sessions-not-runs.html">Sessions, Not Runs</a><span class="d">A conversation is a trace you keep appending to: many messages, a clean interrupt, and resume after a crash.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m11">code @ m11</a></li>
   </ol>
 
   <footer>Part of <a href="../Book/index.html">Agent Harness Engineering</a>. The theory behind each milestone is in the book's chapters; the code is at <a href="https://github.com/ksypinro/hx">ksypinro/hx</a>.</footer>
