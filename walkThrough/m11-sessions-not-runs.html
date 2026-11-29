@@ -1,0 +1,1918 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 11 — Sessions, Not Runs</title>
+<meta name="description" content="hx CLI track, milestone 11: turn the one-shot run into a Session that takes many messages, stops cleanly mid-step, and resumes from its trace after a restart or a crash.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 11</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>From runs to sessions</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#words"><span class="n">03</span><span>Round, exchange, session</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M10 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#move"><span class="n">07</span><span>Step 1: the move</span></a>
+    <a href="#exchanges"><span class="n">08</span><span>Step 2: many exchanges</span></a>
+    <a href="#state"><span class="n">09</span><span>Session state vs exchange state</span></a>
+    <a href="#compaction"><span class="n">10</span><span>Compaction meets conversation</span></a>
+    <a href="#events"><span class="n">11</span><span>Step 3: one event stream</span></a>
+    <a href="#catalogue"><span class="n">12</span><span>The event catalogue</span></a>
+    <a href="#store"><span class="n">13</span><span>Step 4: where sessions live</span></a>
+    <a href="#crash"><span class="n">14</span><span>What kill -9 can take</span></a>
+    <a href="#interrupt"><span class="n">15</span><span>Step 5: interrupt</span></a>
+    <a href="#idata"><span class="n">16</span><span>An interrupt is data</span></a>
+    <a href="#resume"><span class="n">17</span><span>Step 6: resume</span></a>
+    <a href="#cache"><span class="n">18</span><span>Does resume hit the cache?</span></a>
+    <a href="#recovery"><span class="n">19</span><span>A crash is a late interrupt</span></a>
+    <a href="#replay"><span class="n">20</span><span>Replaying conversations</span></a>
+    <a href="#chat"><span class="n">21</span><span>Step 7: hx chat</span></a>
+    <a href="#tests"><span class="n">22</span><span>The tests</span></a>
+    <a href="#run"><span class="n">23</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">24</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">25</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">26</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">27</span><span>What M12 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M11 · Sessions, not runs</span>
+  <h1>A conversation is a trace you keep appending to</h1>
+  <p class="standfirst">For ten milestones, hx has done one thing: take a task, run it to the end, and return a result. Every Gym seed, every subagent and every M8 shift is one call to <code>run_session</code>. A person using a coding agent works differently. They ask, read the answer, correct it and ask again. They stop the agent halfway through. They close the laptop and come back tomorrow. This milestone builds the engine for that, with no new interface yet. The one-shot run becomes a <code>Session</code> that can take many messages, stop cleanly mid-step, and resume from its trace after a restart or a crash. Since M1, hx has kept an append-only log of every session and could replay it. M11 makes that log the conversation&rsquo;s transcript and builds resume on top of replay. The hard part is keeping three things true through all of this: every tool call has an answer, every session still replays, and the cached prefix survives a process restart.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>4&ndash;6 days</dd></div>
+    <div><dt>Measured first</dt><dd>2,323 traces</dd></div>
+    <div><dt>Spec</dt><dd>SES-1·2·3·5·6·9, OBS-1·5</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 330" role="img" aria-label="One session's trace over time. Exchange 1 runs three rounds and ends. Exchange 2 is interrupted during a tool call; the unanswered call gets a harness note, and the exchange ends as interrupted. The process is then killed with kill -9 during exchange 3, while waiting for the model. Later, hx chat --continue reads the trace, replays it into a fresh session in about a quarter of a second, records the crash as a late interrupt, appends session_resumed, and continues live with exchange 4. The same file holds every segment; the session id never changes.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">One session, one file: four exchanges, an interrupt, a crash and a resume</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">~/.hx/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl · append-only · the session id never changes</text>
+<rect x="18" y="50" width="684" height="44" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<rect x="24" y="56" width="40" height="32" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="44" y="70" font-size="8" text-anchor="middle" fill="var(--accent)">session</text>
+<text x="44" y="81" font-size="8" text-anchor="middle" fill="var(--accent)">_start</text>
+<rect x="70" y="56" width="128" height="32" rx="4" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="134" y="70" font-size="9" text-anchor="middle" font-weight="700" fill="var(--ink)">exchange 1</text>
+<text x="134" y="82" font-size="8" text-anchor="middle" fill="var(--ink-3)">3 rounds · end_turn</text>
+<rect x="204" y="56" width="128" height="32" rx="4" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<text x="268" y="70" font-size="9" text-anchor="middle" font-weight="700" fill="var(--warn)">exchange 2</text>
+<text x="268" y="82" font-size="8" text-anchor="middle" fill="var(--warn)">interrupted · tools</text>
+<rect x="338" y="56" width="98" height="32" rx="4" fill="var(--fail-soft)" stroke="var(--fail)"/>
+<text x="387" y="70" font-size="9" text-anchor="middle" font-weight="700" fill="var(--fail)">exchange 3</text>
+<text x="387" y="82" font-size="8" text-anchor="middle" fill="var(--fail)">kill -9 · model</text>
+<line x1="442" y1="52" x2="442" y2="92" stroke="var(--fail)" stroke-width="1.6" stroke-dasharray="3 2"/>
+<rect x="448" y="56" width="56" height="32" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="476" y="70" font-size="8" text-anchor="middle" fill="var(--accent)">session</text>
+<text x="476" y="81" font-size="8" text-anchor="middle" fill="var(--accent)">_resumed</text>
+<rect x="510" y="56" width="128" height="32" rx="4" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="574" y="70" font-size="9" text-anchor="middle" font-weight="700" fill="var(--pass)">exchange 4</text>
+<text x="574" y="82" font-size="8" text-anchor="middle" fill="var(--pass)">live again · end_turn</text>
+<rect x="644" y="56" width="52" height="32" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="670" y="70" font-size="8" text-anchor="middle" fill="var(--accent)">session</text>
+<text x="670" y="81" font-size="8" text-anchor="middle" fill="var(--accent)">_end</text>
+<text x="18" y="118" font-size="9.5" font-weight="700" fill="var(--ink-2)">what the Session object did</text>
+<text x="44" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">open()</text>
+<text x="134" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">send(text)</text>
+<text x="268" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">send() · interrupt()</text>
+<text x="387" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">send() · †</text>
+<text x="476" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">resume()</text>
+<text x="574" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">send(text)</text>
+<text x="670" y="136" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">close()</text>
+<line x1="18" y1="150" x2="702" y2="150" stroke="var(--rule)"/>
+<text x="18" y="172" font-size="9.5" font-weight="700" fill="var(--ink-2)">resume = replay the file into a fresh session, then go live (§17)</text>
+<rect x="18" y="182" width="420" height="26" rx="4" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="28" y="199" font-size="8.5" fill="var(--ink-2)">RecordedModel + StubTools + RecordedHooks drive exchanges 1-3 · nothing executes</text>
+<path d="M440,195 L470,195" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M470,191 L476,195 L470,199 Z" fill="var(--ink-3)"/>
+<rect x="478" y="182" width="224" height="26" rx="4" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="488" y="199" font-size="8.5" fill="var(--pass)">swap in live model, tools, hooks, trace</text>
+<text x="18" y="232" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05)</text>
+<text x="30" y="250" font-size="8.5" fill="var(--ink-2)">replay of the longest recorded session (80 rounds)</text>
+<rect x="320" y="243" width="82" height="7" rx="2" fill="var(--pass)" opacity="0.85"/>
+<text x="410" y="250" font-size="8.5" fill="var(--ink-2)">0.13-0.41 s: resume by replay is affordable</text>
+<text x="30" y="268" font-size="8.5" fill="var(--ink-2)">cancelled sandbox command, cancel to done</text>
+<rect x="320" y="261" width="63" height="7" rx="2" fill="var(--warn)" opacity="0.85"/>
+<text x="410" y="268" font-size="8.5" fill="var(--ink-2)">158 ms median, 0 survivors, loop blocked</text>
+<text x="30" y="286" font-size="8.5" fill="var(--ink-2)">recorded sessions that never wrote session_end</text>
+<rect x="320" y="279" width="28" height="7" rx="2" fill="var(--fail)" opacity="0.85"/>
+<text x="410" y="286" font-size="8.5" fill="var(--ink-2)">14 of 2,323 (12 died waiting on the model)</text>
+<text x="30" y="304" font-size="8.5" fill="var(--ink-2)">6 longest sessions that today's code replays</text>
+<rect x="320" y="297" width="80" height="7" rx="2" fill="var(--ink-3)" opacity="0.55"/>
+<text x="410" y="304" font-size="8.5" fill="var(--ink-2)">4 of 6: resume must be able to refuse</text>
+<text x="18" y="324" font-size="8" fill="var(--ink-3)">† the process died here; resume finds the unfinished exchange and records it as an interrupt that happened at the crash (§19)</text>
+</g>
+</svg><figcaption>What this milestone builds, on one timeline. A session is a file. <strong>Exchanges</strong> append to it. An <strong>interrupt</strong> ends an exchange early but leaves the session usable, and a <strong>crash</strong> leaves an exchange unfinished. <strong>Resume</strong> replays the file into a fresh <code>Session</code> (nothing executes, no model is called), repairs the unfinished exchange, then switches to the live model and tools and keeps appending to the same file. The numbers along the bottom were measured on hx&rsquo;s own 2,323 recorded traces and its sandbox before any M11 code was written (&sect;05). They decided four design choices.</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>From runs to sessions</h2>
+  <p class="sub">Milestone plan M11 · Spec SES-1, SES-2, SES-3, SES-5, SES-6, SES-9, OBS-1, OBS-5 · Book 1.1, 1.8, 3.1, 2.8</p>
+  <div class="measure">
+    <p class="lede">The analysis of Claude Code (<a href="../hx-cli/01-claude-code-analysis.md">Part 1 of the CLI track</a>, &sect;12) ends with a list of seven things a daily coding agent cannot do without. The first is &ldquo;a multi-turn session with mid-turn steering and a reliable interrupt&rdquo;. The fourth is &ldquo;persistent transcripts with resume&rdquo;. hx has neither. Its loop runs one task to completion and returns. This milestone gives it both, as an engine. The command line comes in M12, and the interactive prompt in M15.</p>
+
+    <p>Look at what a run is today. <code>run_session(task, workspace, model, trace)</code> builds a sandbox, a hook runner, a policy gate and a tool layer. It writes <code>session_start</code>, loops until the model stops calling tools, writes <code>session_end</code>, tears everything down and returns a dict. A second question means a second call, with a fresh history and a fresh trace. The agent has forgotten everything. A Ctrl-C cancels the whole session, and it can only be ended, never continued. A <code>kill -9</code> leaves a trace that nothing can pick up again.</p>
+
+    <p>None of that was wrong for a measured harness. The Gym needs exactly one task per session, and replay needs a session that ends. It is wrong for a tool you work with all day. The spec&rsquo;s session engine section (<a href="../hx-cli/02-spec.md">Part 2</a>, &sect;2) asks for three things: a <code>Session</code> that holds a conversation across many messages, an interrupt that stops work without losing it, and a resume that rebuilds the conversation from disk and continues where it stopped.</p>
+
+    <p>hx is unusually well placed to build these, and that is the thesis of this milestone. Since M1, every session has been an append-only JSONL log, redacted at write time, with large payloads stored by hash. Since M1 there has also been a program that rebuilds a session&rsquo;s whole internal state from that log by replaying it. A conversation needs a transcript and a way to rebuild state from it, and hx already has both. Claude Code stores its sessions as JSONL too, and its <code>--continue</code> &ldquo;reopens the same session ID and appends&rdquo; (analysis &sect;9). M11 makes the trace the transcript, and builds resume as replay that then continues live.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Pillar 1 · SES-1, SES-9</div>
+      <h4>A re-entrant loop</h4>
+      <p>M0&rsquo;s loop runs once per <em>exchange</em> instead of once per process. History, budget, compaction state and the tool stack belong to the session. Turn caps and stop rejections belong to each exchange (&sect;08, &sect;09).</p>
+    </div>
+    <div class="card">
+      <div class="k">Pillar 2 · SES-5, SES-6</div>
+      <h4>The trace is the transcript</h4>
+      <p>One file per session, appended to across exchanges, restarts and crashes. Resume replays it into a fresh session, so the rebuilt state is correct by construction, or resume refuses (&sect;13, &sect;17).</p>
+    </div>
+    <div class="card">
+      <div class="k">Pillar 3 · SES-2</div>
+      <h4>One stream, two readers</h4>
+      <p>Every event the trace records is also published to subscribers. A renderer and the trace read the same stream, so the screen cannot show something the trace did not record (&sect;11).</p>
+    </div>
+    <div class="card">
+      <div class="k">Pillar 4 · SES-3</div>
+      <h4>Stopping is an event</h4>
+      <p>An interrupt ends the exchange, keeps finished work, answers every unanswered tool call, and is recorded with where it landed, so replay lands it in the same place (&sect;15, &sect;16).</p>
+    </div>
+  </div>
+
+  <div class="note key">
+    <span class="h">What M11 deliberately does not build</span>
+    <p>No interactive prompt (M15), no print mode or JSON output (M12), no permission dialogs (M13 and M15), no message queue (SES-4, M15), no fork or session list (M17). M11 ships the engine, a typed event stream, and a deliberately crude line-mode front end, <code>hx chat</code> (&sect;21). It is a scaffold that M12 and M15 replace. If you catch yourself building a renderer feature here, stop. The engine must be finished before anything renders it, or the renderer&rsquo;s needs start shaping the engine (spec principle PR-1).</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/1-1-the-agentic-loop.html">Book 1.1, the agentic loop</a></td><td class="wrap">The stop conditions. M11 splits them into conditions that end an <em>exchange</em> (end_turn, the round cap, an interrupt) and conditions that end a <em>session</em> (close, cancel).</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/1-8-the-observability-plane.html">Book 1.8, the observability plane</a></td><td class="wrap">Why the trace is append-only and redacted at write time. M11 turns it into the user-facing transcript, so both properties now protect the user, not only the experimenter.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/3-1-the-multi-context-window-problem.html">Book 3.1, the multi-context-window problem</a></td><td class="wrap">A session now outlives two things: a context window (compaction, M5) and a process (resume, M11). Keep the two separate in your head. &sect;10 is where they meet.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/2-8-the-agent-sdk.html">Book 2.8, the Agent SDK</a></td><td class="wrap">The engine is a library first. <code>Session</code> is hx&rsquo;s SDK surface, and every later front end is a thin consumer of it.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;2, &sect;9, &sect;10, &sect;12</td><td class="wrap">How Claude Code steers and interrupts (&sect;2), stores and resumes sessions (&sect;9), and serves many front ends from one event stream (&sect;10).</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;0, &sect;1, &sect;2, &sect;19</td><td class="wrap">The nine principles, the target architecture, and the requirement rows this milestone closes, each with its acceptance check.</td><td class="mono">45 m</td></tr>
+        <tr><td>Python docs: <em>asyncio, Task cancellation</em></td><td class="wrap">Where <code>CancelledError</code> is delivered, why it must not be swallowed when it is someone else&rsquo;s, and what <code>Task.uncancel()</code> (3.11+) is for. &sect;15 depends on all three.</td><td class="mono">45 m</td></tr>
+        <tr><td>Pillai et al., <em>All File Systems Are Not Created Equal</em> (OSDI 2014)</td><td class="wrap">Why &ldquo;append a line&rdquo; and &ldquo;write a file&rdquo; are not atomic, and why write-to-temp-then-rename is the standard fix. Read the introduction and the section on application-level crash vulnerabilities (&sect;14).</td><td class="mono">1 h</td></tr>
+        <tr><td>Martin Fowler, <em>Event Sourcing</em>; Jay Kreps, <em>The Log</em></td><td class="wrap">The idea under &sect;17: state as a fold over an append-only log, rebuilt by replaying it. hx has done this since M1 without naming it.</td><td class="mono">45 m</td></tr>
+        <tr><td>Your provider&rsquo;s prompt-caching docs</td><td class="wrap">Cache lifetime. Anthropic&rsquo;s default lasts 5 minutes from last use (1 hour optional). OpenAI caches automatically for prompts of 1,024 tokens or more. Resume can only hit a cache that still exists (&sect;18).</td><td class="mono">20 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="hn">03</span>Round, exchange, session</h2>
+  <p class="sub">A naming clash you have to settle before writing any code</p>
+  <div class="measure">
+    <p>Claude Code&rsquo;s docs say a <em>turn</em> ends &ldquo;when the model replies with no tool calls&rdquo;. In that sense one user message is one turn, however many tool calls it takes. The spec followed that usage: SES-1 says &ldquo;each <code>send()</code> runs one turn&rdquo;. hx has used <code>turn</code> since M0 for something smaller: one model call and the tool results that answer it. Every <code>model_response</code>, <code>tool_call_start</code>, <code>compaction</code> and <code>hook_fired</code> event in 2,323 recorded traces carries a <code>turn</code> field in that sense. So do <code>RecordedModel</code>, <code>RecordedSummarizer</code> and <code>RecordedHooks</code>, which key their recorded answers by it.</p>
+    <p>Renaming a recorded field is a schema migration. M1 set <code>SCHEMA = 1</code> exactly so that changes like this are visible. It would cost every fixture and buy nothing. So M11 keeps <code>turn</code> in the trace and introduces a new word for the larger unit:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>The thing</th><th>Claude Code says</th><th>This tutorial says</th><th>Trace field</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">One model call, plus the tool results that answer it</td><td class="wrap">one step of a turn; <code>--max-turns</code> counts these</td><td><strong>round</strong></td><td class="mono">turn (unchanged)</td></tr>
+        <tr><td class="wrap">One user message, and every round it causes until the model stops</td><td class="wrap">a turn (hooks call it a prompt: <code>prompt_id</code>)</td><td><strong>exchange</strong></td><td class="mono">exchange (new)</td></tr>
+        <tr><td class="wrap">Many exchanges sharing one history and one trace file</td><td class="wrap">a session</td><td><strong>session</strong></td><td class="mono">session</td></tr>
+        <tr><td class="wrap">One process&rsquo;s stretch of a session, from open or resume to close</td><td class="wrap">(no name)</td><td><strong>segment</strong></td><td class="mono">session_resumed &hellip; session_end</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Two rules follow. First, <strong><code>turn</code> stays global and monotonic</strong>. Exchange 2&rsquo;s first round is turn 4 if exchange 1 used three, never turn 1 again. Every recorded double picks its answer from <code>turn_index(history)</code>, which counts assistant steps across the whole history, so a global number keeps them working unchanged. Second, <strong>the per-exchange cap is still called <code>max_turns</code></strong> in <code>session_start</code>, because a single-exchange session must record and replay exactly as before. In prose it is the round cap.</p>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M10 leaves you</h2>
+  <p class="sub"><code>core/loop.py:78&ndash;580</code>: one function, three phases, five places that assume one task</p>
+  <div class="measure">
+    <p><code>run_session</code> is 503 lines, and it divides cleanly into three phases. Read it with this table open. The M11 refactor moves each phase to its own method and changes almost no line inside them.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Phase</th><th class="mono">Lines</th><th>What it does</th><th>After M11</th></tr></thead>
+      <tbody>
+        <tr><td>Setup</td><td class="mono">100&ndash;201</td><td class="wrap">Egress proxy, sandbox, tool layer, hooks, extensions, the runner stack (hooks &rarr; extensions &rarr; policy gate &rarr; tool layer &rarr; sandbox), the security nonce, taint, env, project memory, budget, summariser, ledger and facts. Then <code>session_start</code> and the ignored-config events.</td><td class="wrap"><code>Session.open()</code>, except the events, which wait for the first message (&sect;07)</td></tr>
+        <tr><td>Loop</td><td class="mono">203&ndash;545</td><td class="wrap">The round loop: compaction trigger, assemble, model call, the length branch, the Stop gate, tool execution with clamps, boundary marking and taint, the budget-refusal breaker. M7&rsquo;s <code>CancelledError</code> handler at 536.</td><td class="wrap"><code>Session._exchange()</code>, once per message</td></tr>
+        <tr><td>Teardown</td><td class="mono">547&ndash;580</td><td class="wrap">Save taint provenance, <code>session_end</code>, the <code>SessionEnd</code> hooks, close the proxy, scrub the final reply, return the result dict.</td><td class="wrap"><code>Session.close()</code>; reply scrubbing moves into each exchange</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Five places assume there will only ever be one task. Each is a small change, and each is the subject of a later section:</p>
+    <ol>
+      <li><strong>The history is born with the task</strong> (<code>loop.py:167</code>): <code>state = {"history": [UserStep(task)]}</code>. A second message has nowhere to go (&sect;08).</li>
+      <li><strong>The cap is absolute</strong> (<code>loop.py:243</code>): <code>for turn in range(1, max_turns + 1)</code>. With exchanges, a second exchange would start at turn 4 and count against exchange 1&rsquo;s cap (&sect;08).</li>
+      <li><strong><code>session_start</code> carries the task, and replay reads exactly one</strong> (<code>replay.py:313</code>). A second message would never replay (&sect;20).</li>
+      <li><strong>The loop&rsquo;s end is the session&rsquo;s end</strong> (<code>loop.py:549&ndash;555</code>): <code>session_end</code>, the hooks and the proxy all go the moment the model stops (&sect;07).</li>
+      <li><strong>A model error leaves without a <code>session_end</code></strong> (<code>loop.py:356&ndash;364</code>): retries exhausted, <code>model_error</code> recorded, the exception re-raised. For a run that is fine, because the eval runner records the failure. For a conversation it throws away a session the user wanted to keep, over one failed call (&sect;08). &sect;05 finds one such session in the corpus.</li>
+    </ol>
+    <p>Some things are already right, and M11 depends on them. The runner stack is built once and reused for every call. Env and memory are captured once and recorded, so replay rebuilds the opening message byte for byte (M4). The trace is append-only and redacts as it writes (M1). <code>turn_index()</code> derives the round number from the history rather than from a counter (M5). And M7&rsquo;s cancellation already kills a tool&rsquo;s whole process group. Keep all of it.</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Five measurements, all offline and free, each of which decided part of the design</p>
+  <div class="measure">
+    <p>M10 changed its plan twice because of what it measured first. M11 does the same. Every number below came from hx&rsquo;s own <code>traces/</code> (read-only) and its sandbox, at the head of <code>main</code> after M10. None needed an API key.</p>
+
+    <h3>1. How sessions actually end</h3>
+    <p>A script read all 2,323 trace files and classified how each one stops:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Outcome</th><th class="mono">Traces</th><th>What it means for M11</th></tr></thead>
+      <tbody>
+        <tr><td>Finished with a <code>session_end</code></td><td class="mono">2,176</td><td class="wrap">end_turn 2,048 · max_turns 96 · context_budget 22 · stop_rejected 8 · output_limit 2</td></tr>
+        <tr><td>Started, never ended; last event <code>context_assembled</code></td><td class="mono">12</td><td class="wrap">The process died <strong>while waiting for the model</strong>. The commonest unfinished state, and the first case resume must repair (&sect;19).</td></tr>
+        <tr><td>Started, never ended; last event <code>policy_decision</code></td><td class="mono">1</td><td class="wrap">Died <strong>during a tool call</strong>, with the call left unanswered. Replaying it as-is would send a request that every provider rejects.</td></tr>
+        <tr><td>Started, never ended; last event <code>model_error</code></td><td class="mono">1</td><td class="wrap">Assumption 5 from &sect;04: retries ran out and the exception left with no <code>session_end</code>.</td></tr>
+        <tr><td>A header and nothing else</td><td class="mono">67</td><td class="wrap">The process stopped between creating the trace and starting the session. Resume has nothing to rebuild, and must say so rather than crash (&sect;19).</td></tr>
+        <tr><td>A torn (half-written) last line</td><td class="mono">0</td><td class="wrap">The writer opens, appends one line and closes for every event. It has never left a partial line in this corpus. &sect;14 explains why that is luck as well as design.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <h3>2. Replay is fast enough to resume by replaying</h3>
+    <p>Resume will rebuild a session by replaying its trace (&sect;17). That only works if replay is cheap. Timings with today&rsquo;s <code>core/replay.py</code>:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Trace</th><th class="mono">Rounds</th><th class="mono">Replay</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>The six committed fixtures (G1&ndash;G5)</td><td class="mono">7&ndash;20</td><td class="mono">0.00&ndash;0.05 s</td><td>all identical</td></tr>
+        <tr><td>The six longest recorded sessions</td><td class="mono">80</td><td class="mono">0.13&ndash;0.41 s</td><td>4 identical, 2 diverged</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Less than half a second for the longest session hx has ever run. A user waits longer than that for the model&rsquo;s first token. <strong>Decision: resume replays.</strong> There is no separate &ldquo;state snapshot&rdquo; format to design, version and keep consistent with the trace.</p>
+
+    <h3>3. Not every old session replays under today&rsquo;s code</h3>
+    <p>Two of those six long sessions diverged. One diverged on <code>prefix</code> at turn 1. The other compacted at a different set of turns from round 17 on. Both were recorded by older harness versions whose prompt text or compaction schedule has since changed. That is replay doing its job. It also means a resume built on replay will meet traces it cannot rebuild. <strong>Decision: resume refuses a trace it cannot replay, and names the first divergence.</strong> Continuing from a state the harness cannot reproduce would hand the model a history that does not match what it actually saw, and every later replay would fail at the same point.</p>
+
+    <h3>4. How fast does a cancelled tool die?</h3>
+    <p>An interrupt during a tool call cancels a sandboxed command. Eight trials of <code>sleep 30 &amp; sleep 31</code> cancelled 0.4 s in:</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>cancel -&gt; task done ms: median 158.1  max 161.2 ; survivors total 0</pre></div>
+  <div class="measure">
+    <p>Zero survivors, because M7&rsquo;s <code>kill_group</code> kills the whole group. And 158 ms is comfortably inside SES-3&rsquo;s 500 ms. The <em>source</em> of the 158 ms is the finding. <code>kill_group</code> (<code>sandbox.py:115</code>) sends SIGTERM, calls <code>time.sleep(0.15)</code>, then sends SIGKILL and sleeps again. That is a blocking sleep inside async code, so for 150&ndash;300 ms <strong>the whole event loop stops</strong>. In a batch run nobody notices. In M15&rsquo;s interactive prompt, every press of Esc would freeze the screen. <strong>Decision: the interrupt path runs the kill in a worker thread</strong> (&sect;15). The grace period stays; only the blocking goes.</p>
+
+    <h3>5. How long do exchanges run?</h3>
+    <p>Across the 2,176 finished sessions: median 4 rounds, 90th percentile 12, maximum 80. 96 of them (4.4%) stopped at the Gym&rsquo;s cap of 25 rounds. A person who asks for &ldquo;fix the failing tests and refactor the module&rdquo; should not be cut off at 25. <strong>Decision: the Gym keeps its recorded 25, because replay needs the cap a session ran under. A conversation gets 200 rounds per exchange</strong> (SES-9), and the existing breakers stay: truncated replies, stop rejections and budget refusals.</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The API, six invariants, and the module map</p>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">the public surface</span></div>
+<pre><code data-lang="py">class Session:
+    @classmethod
+    async def open(cls, workspace, model, trace, **config) -&gt; "Session":
+        """Build the stack once (sandbox, hooks, runner, env, memory, budget).
+        Writes nothing until the first message: session_start carries it."""
+
+    async def send(self, text: str) -&gt; ExchangeResult:
+        """One exchange: append the message, run rounds until the model stops,
+        an interrupt lands, or the round cap is hit. Raises SessionBusy if an
+        exchange is already running (M15 adds a queue)."""
+
+    def interrupt(self) -&gt; None:
+        """Stop the running exchange. Finished work stays; unanswered tool calls
+        get a harness note; the exchange ends as 'interrupted'. Idempotent."""
+
+    @property
+    def busy(self) -&gt; bool:
+        """An exchange is running: Ctrl-C means interrupt, not exit (section 21)."""
+
+    def events(self) -&gt; "Subscription":
+        """Every recorded event, as it is written, plus display-only events."""
+
+    async def close(self, stop_reason: str = "closed") -&gt; dict:
+        """session_end, SessionEnd hooks, proxy, taint provenance, the lock."""
+
+    @classmethod
+    async def resume(cls, path, model, *, workspace) -&gt; "Session":
+        """Replay the trace into a fresh Session, repair an unfinished
+        exchange, then go live on the same file. Refuses what it cannot replay."""
+
+
+@dataclass(frozen=True)
+class ExchangeResult:
+    exchange: int          # 1, 2, 3 ... per session
+    stop_reason: str       # end_turn | max_turns | interrupted | model_error | ...
+    rounds: int            # model calls this exchange made
+    reply: str             # the final text, scrubbed for display (M9)
+    input_tokens: int      # this exchange only
+    output_tokens: int
+    error: Exception | None = None     # the ModelError, when stop_reason says so</code></pre>
+  <div class="measure">
+    <h3>Six invariants</h3>
+    <p>Every design decision in this tutorial protects one of these six. Each also has a test (&sect;22). Learn them before the code, because a bug in M11 is almost always one of them broken quietly.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Invariant</th><th>Why it holds the design up</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">I1</td><td class="wrap"><strong>Pairing.</strong> Before any model call, every tool call in the history has exactly one answer.</td><td class="wrap">Both API dialects reject a request in which a <code>tool_use</code> or <code>tool_call</code> id has no result. An interrupt and a crash both break this unless something repairs it (&sect;15).</td></tr>
+        <tr><td class="mono">I2</td><td class="wrap"><strong>The trace is the truth.</strong> A session&rsquo;s in-memory state is a function of its trace and today&rsquo;s code.</td><td class="wrap">Resume rebuilds by replaying. Anything the session knows that the trace does not record cannot be rebuilt (&sect;17).</td></tr>
+        <tr><td class="mono">I3</td><td class="wrap"><strong>Prefix stability.</strong> System text, tool schemas, memory and env are fixed when the session opens. Nothing later moves them.</td><td class="wrap">Spec principle PR-3, and the whole of &sect;18. A resumed session that re-reads <code>HX.md</code> or today&rsquo;s date has quietly thrown its cache away.</td></tr>
+        <tr><td class="mono">I4</td><td class="wrap"><strong>One writer.</strong> At most one process appends to a session&rsquo;s trace at a time.</td><td class="wrap">Two <code>hx chat --continue</code> in two terminals would interleave events from two histories in one file. The trace would then be unreplayable (&sect;13).</td></tr>
+        <tr><td class="mono">I5</td><td class="wrap"><strong>Recorded configuration wins.</strong> Replay and resume use what <code>session_start</code> recorded, never today&rsquo;s defaults.</td><td class="wrap">M4 (env), M5 (budget), M9 (nonce) and M10 (component versions) all already follow this for replay. Resume inherits it for free.</td></tr>
+        <tr><td class="mono">I6</td><td class="wrap"><strong>Interrupts are data.</strong> An interrupt is recorded with where it landed. Replay lands it in the same place.</td><td class="wrap">Without it, an interrupted session&rsquo;s trace cannot be replayed, and so cannot be resumed (&sect;16).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">core/session.py</td><td><span class="pill p">new</span></td><td class="wrap"><code>Session</code>, <code>ExchangeResult</code>, the round loop moved out of <code>loop.py</code>, interrupt and repair, resume</td></tr>
+        <tr><td class="mono">core/events.py</td><td><span class="pill p">new</span></td><td class="wrap">The event bus and the registry of every event type (<code>KINDS</code>)</td></tr>
+        <tr><td class="mono">core/store.py</td><td><span class="pill p">new</span></td><td class="wrap"><code>~/.hx</code>, project keys, finding the latest session, the writer lock</td></tr>
+        <tr><td class="mono">core/render.py</td><td><span class="pill p">new</span></td><td class="wrap">A plain-text renderer of the event stream, for <code>hx chat</code> and the golden test</td></tr>
+        <tr><td class="mono">core/loop.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>run_session</code> becomes a 20-line wrapper. Constants stay, so every importer keeps working.</td></tr>
+        <tr><td class="mono">core/trace.py</td><td><span class="pill m">changed</span></td><td class="wrap">Publish to the bus, <code>Trace.reopen()</code>, a read that tolerates a torn last line, atomic blob writes, <code>Session</code> renamed <code>Recording</code></td></tr>
+        <tr><td class="mono">core/replay.py</td><td><span class="pill m">changed</span></td><td class="wrap">Drives a <code>Session</code> through every recorded exchange, reproduces interrupts, and exposes <code>rebuild()</code> for resume</td></tr>
+        <tr><td class="mono">core/protocol.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>UserStep.exchange</code>, hashed only when set</td></tr>
+        <tr><td class="mono">core/compact.py</td><td><span class="pill m">changed</span></td><td class="wrap">The <code>Requests</code> record in the compacted block, only when there are two or more exchanges</td></tr>
+        <tr><td class="mono">core/sandbox.py</td><td><span class="pill m">changed</span></td><td class="wrap">The cancel path kills the group without blocking the event loop</td></tr>
+        <tr><td class="mono">hx.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>hx chat</code>, and trace lookup in <code>~/.hx</code> as well as <code>traces/</code></td></tr>
+        <tr><td class="mono">evals/test_session.py, test_events.py</td><td><span class="pill p">new</span></td><td class="wrap">The free tests for all six invariants (&sect;22)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="move">
+  <h2><span class="hn">07</span>Step 1: the move</h2>
+  <p class="sub">Change where the code lives without changing a single event. Then prove it.</p>
+  <div class="measure">
+    <p>M10 moved every prompt and tool description into files before letting anything edit them, and demanded the move be byte-identical. M11 starts the same way. The first commit only moves <code>run_session</code>&rsquo;s three phases into a class. It adds no event, removes none and reorders none. If something breaks after this commit, the move broke it. If something breaks later, the change did. Mixing the two leaves you with a diverging fixture and two suspects.</p>
+    <p>The one design choice the move does contain is <strong>a lazy <code>session_start</code></strong>. An interactive session opens before the user has typed anything, but <code>session_start</code> carries the first task, and replay reads it from there. So <code>open()</code> builds the stack and writes nothing. The first <code>send()</code> writes <code>session_start</code> with that message as its <code>task</code>. For a single-exchange session this is exactly today&rsquo;s order.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">step 1: setup and teardown, moved</span></div>
+<pre><code data-lang="py">"""M11 -- a session: many exchanges, one history, one trace.
+
+    open()       build the stack once -- the setup phase of M10's run_session
+    send(text)   one exchange: the user's message, then rounds until the model
+                 stops calling tools (M0's loop, unchanged inside)
+    interrupt()  stop the running exchange; keep what finished; answer every
+                 unanswered call (section 15)
+    close()      session_end, SessionEnd hooks, the proxy -- the teardown phase
+    resume()     replay the trace into a fresh session, then go live (section 17)
+
+Vocabulary: a ROUND is one model call and its tool results; the trace calls it
+a `turn`, and 2,323 recorded traces say so. An EXCHANGE is one user message and
+every round it causes. Claude Code calls an exchange a "turn"; hx cannot.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+
+from . import config
+from .loop import MAX_TURNS, SYSTEM          # constants stay where importers expect them
+
+
+class SessionBusy(RuntimeError):
+    """send() while an exchange is running. M15 replaces this with a queue."""
+
+
+class Session:
+    def __init__(self):                       # use open() or resume()
+        self.history: list = []
+        self.exchange = 0                     # exchanges begun
+        self.turn = 0                         # global round number (trace `turn`)
+        self.started = False                  # session_start written?
+        self._running: asyncio.Task | None = None
+        self._interrupt = False
+
+    @classmethod
+    async def open(cls, workspace, model, trace, *, max_turns: int = MAX_TURNS,
+                   **config) -&gt; "Session":
+        s = cls()
+        s.workspace, s.model, s.trace, s.max_turns = workspace, model, trace, max_turns
+        # loop.py:100-165, moved verbatim: proxy, sandbox, tool layer, hooks,
+        # extensions, the runner stack, security nonce, taint, env, memory,
+        # budget, summariser, ledger, facts. Each line keeps its comment.
+        await s._build_stack(**config)
+        return s
+
+    def _begin(self, text: str) -&gt; None:
+        """The first message writes session_start -- loop.py:168-201, moved.
+        `task` is the first message, so a one-exchange session's trace is the
+        same as before, field for field."""
+        if not self.started:
+            self.trace.emit("session_start", task=text, **self._start_fields())
+            self._emit_ignored_configs()      # hook_config_ignored, skill_config_ignored
+            self.started = True
+
+    async def close(self, stop_reason: str = "closed") -&gt; dict:
+        """loop.py:547-555, moved: provenance, session_end, SessionEnd, proxy."""
+        ...</code></pre>
+  <div class="file"><span class="path">core/loop.py</span><span class="tag">step 1: run_session becomes a wrapper</span></div>
+<pre><code data-lang="py">async def run_session(task, workspace, model, trace, **kw) -&gt; dict:
+    """M0-M10's entry point, now one exchange of a Session. Every caller -- the
+    eval runner, subagents, M8's shifts, replay -- keeps this signature, and a
+    one-exchange session's trace is byte-for-byte the trace it always wrote."""
+    from .session import Session
+    s = await Session.open(workspace, model, trace, **kw)
+    r = await s.send(task)       # a foreign cancel propagates, after M7's session_end
+    end = await s.close(stop_reason=r.stop_reason)
+    if r.stop_reason == "model_error":
+        # From step 2 on, a failed call is an exchange outcome (section 08). The
+        # eval runner's contract since M1 is that it RAISES, so re-raise -- after
+        # session_end this time, which closes the gap section 05 counted.
+        raise r.error
+    return {**end, "reply": r.reply, "history": s.history}</code></pre>
+  <div class="measure">
+    <p>How do you prove a move changed nothing? Three checks, in increasing order of cost:</p>
+    <ol>
+      <li><strong>Event-for-event equality on a scripted session.</strong> Run the same <code>FakeModel</code> script through the old and the new <code>run_session</code> into two <code>MemoryTrace</code>s. Assert the two lists of events are equal after dropping <code>seq</code> and <code>ts</code>. Write this test <em>before</em> the move, run it against the old code, and keep it.</li>
+      <li><strong>Every fixture replays identically.</strong> <code>./hx replay g1_session</code> through <code>g5_session</code> and <code>g2_search_session</code>. All six took under 0.05 s each in &sect;05.</li>
+      <li><strong>The free suite is green.</strong> Every test in the README&rsquo;s list, including <code>test_cancel</code>. It expects a cancelled session to write <code>session_end</code> with <code>stop_reason="cancelled"</code> and <code>turns=2</code>, which the moved handler must still do.</li>
+    </ol>
+  </div>
+  <div class="note warn">
+    <span class="h">The trap in this step</span>
+    <p><code>run_session</code> uses local variables as state: <code>turn</code>, <code>tok_in</code>, <code>last</code>, <code>appended</code>, <code>since</code>, <code>n_compactions</code> and others, plus a closure, <code>do_compact</code>. When they become attributes, it is easy to turn one into an exchange-local variable by mistake, or the reverse. In a one-exchange session the mistake is invisible, and it only shows up in step 2. &sect;09 sorts every one of them before you need to know.</p>
+  </div>
+</section>
+
+<section id="exchanges">
+  <h2><span class="hn">08</span>Step 2: many exchanges, one history</h2>
+  <p class="sub">SES-1 and SES-9: the loop becomes re-entrant</p>
+  <div class="measure">
+    <p>With the code moved, the loop body becomes <code>_exchange()</code> and runs once per <code>send()</code>. Five changes make it re-entrant. Each one fixes one of the five assumptions from &sect;04.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">step 2: send</span></div>
+<pre><code data-lang="py">    async def send(self, text: str) -&gt; ExchangeResult:
+        if self._running is not None:
+            raise SessionBusy("an exchange is running: interrupt() it or wait")
+        self._begin(text)                                   # session_start, once
+        self.exchange += 1
+        n = self.exchange
+        self.trace.emit("exchange_start", exchange=n,
+                        # exchange 1's text is session_start.task already
+                        text=text if n &gt; 1 else None)
+        if n == 1:
+            self.history = [UserStep(text)]                 # the opening: protected (M5)
+        else:
+            self.history.append(UserStep(text, exchange=n))
+            self.appended.append(text)                      # M5's projection must count it
+        self.requests.observe(n, text)                      # section 10
+        self._interrupt = False
+        self._running = asyncio.create_task(self._exchange(n))
+        try:
+            return await self._running
+        finally:
+            self._running = None</code></pre>
+  <div class="measure">
+    <p><strong>Change 1: the history outlives the message</strong> (assumption 1). Exchange 1&rsquo;s message is still <code>history[0]</code>. M4 folds the env block into it, and M5 never rewrites it. Later messages are appended as <code>UserStep(text, exchange=n)</code>. Note the line that appends <code>text</code> to <code>self.appended</code>. M5 projects the next request&rsquo;s size as &ldquo;the last reported usage plus everything appended since&rdquo;. A user message the projection does not count is a message that can push the request over the budget without triggering compaction.</p>
+  </div>
+  <div class="file"><span class="path">core/protocol.py</span><span class="tag">step 2: where exchanges begin, hashed only when set</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class UserStep:
+    text: str
+    exchange: int | None = None     # M11: set on the message that opens exchange 2, 3 ...
+
+
+def step_json(step: Step) -&gt; dict:
+    if isinstance(step, UserStep):
+        d = {"role": "user", "text": step.text}
+        if step.exchange is not None:
+            # Absent from every pre-M11 step, so no fixture's context_sha moves.
+            # Present from exchange 2 on, so the hash sees where requests begin.
+            d["exchange"] = step.exchange
+        return d
+    ...</code></pre>
+  <div class="measure">
+    <p>Why mark the step at all, if adapters ignore the field? Because the history must say where each request began. M17&rsquo;s rewind restores to exactly those points, and M16&rsquo;s <code>/context</code> counts user messages separately from harness nudges. Both are <code>UserStep</code>s today, and nothing tells them apart. Adding the field only when it is set is the same trick M4 used for <code>cached_tokens</code>: additive, so old hashes hold.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">step 2: the round loop, re-entrant</span></div>
+<pre><code data-lang="py">    async def _exchange(self, n: int) -&gt; ExchangeResult:
+        x = _ExchangeState()            # rounds, stop_reason, rejections, truncations...
+        try:
+            for x.rounds in range(1, self.max_turns + 1):
+                # Change 2: the round number comes from the history, not a loop
+                # counter. Global, monotonic, and identical to M10's `turn` for
+                # exchange 1. Every recorded double already keys on it.
+                self.turn = turn_index(self.history) + 1
+                last_round = x.rounds == self.max_turns
+                if self.wrap_up and last_round and x.rounds &gt; 1:
+                    ...                 # M7's wrap-up: now per exchange
+                # ... loop.py:253-535, unchanged except `turn` -&gt; `self.turn`
+                #     and the per-exchange counters -&gt; x.*
+        except ModelError as exc:
+            # Change 5: a failed call ends the EXCHANGE. The history is untouched
+            # (the call produced nothing), so the user can simply send again.
+            self._record_model_error(exc)       # model_retry..., model_error, as before
+            x.stop_reason, x.error = "model_error", exc
+        except asyncio.CancelledError:
+            if not self._interrupt:
+                # Somebody else's cancellation -- a parent abandoning a subagent.
+                # M7's rule: end the trace, never swallow it.
+                await self._abort("cancelled")
+                raise
+            return await self._on_interrupt(n, x)          # section 15
+        return self._end_exchange(n, x)</code></pre>
+  <div class="measure">
+    <p><strong>Change 2: the cap is per exchange</strong> (assumption 2). <code>x.rounds</code> counts this exchange&rsquo;s rounds against <code>max_turns</code>, and <code>self.turn</code> stays global. In exchange 1 the two are equal, which is why one-exchange sessions replay unchanged. The wrap-up nudge M7 added for subagents fires on the exchange&rsquo;s last allowed round. The default cap now depends on the caller. <code>run_session</code> keeps <code>MAX_TURNS = 25</code>, because the Gym and every fixture recorded it. <code>hx chat</code> passes <code>config.MAX_ROUNDS</code>, 200 by default (<code>HX_MAX_ROUNDS</code>), as &sect;05 decided. Either way the value is recorded in <code>session_start.max_turns</code>, and replay passes back the recorded one (I5).</p>
+    <p><strong>Change 3: the exchange records its own end.</strong> <code>_end_exchange</code> scrubs the reply (M9&rsquo;s image and secret defusing, moved here from teardown, because every exchange&rsquo;s reply is shown) and writes:</p>
+  </div>
+<pre class="solo"><code data-lang="json">{"type": "exchange_end", "exchange": 2, "stop_reason": "end_turn",
+ "rounds": 5, "turn": 9, "input_tokens": 41210, "output_tokens": 1388,
+ "reply_sha": "9be0c1d24f0a7e31", "error": null}</code></pre>
+  <div class="measure">
+    <p><code>turn</code> is the last round number the exchange reached. Replay uses it to know where each exchange&rsquo;s recorded rounds stop (&sect;20). <code>reply_sha</code> lets replay check the final text without storing it twice, because the text is already in the last <code>model_response</code>.</p>
+    <p><strong>Change 4: the session ends when the caller says so</strong> (assumption 4). <code>session_end</code>, the <code>SessionEnd</code> hooks and the proxy move to <code>close()</code>. <code>run_session</code> passes the exchange&rsquo;s stop reason into <code>close()</code>, so a Gym trace still ends <code>session_end{stop_reason: "end_turn"}</code>. An interactive session ends <code>session_end{stop_reason: "closed"}</code>, and each exchange&rsquo;s own reason lives in its <code>exchange_end</code>.</p>
+    <p><strong>Change 5: a model error is an exchange outcome</strong> (assumption 5). The retries (M1&rsquo;s <code>Retrying</code>) are exhausted, the error is recorded exactly as before, and the exchange ends with <code>stop_reason="model_error"</code>. The session stays open. Nothing was appended, because a failed call returns no turn, so the user can send the same message again. <code>run_session</code> now writes <code>session_end{stop_reason: "model_error"}</code> and then re-raises, which keeps the eval runner&rsquo;s contract and closes the gap: the one session in &sect;05 that ended on a model error would now say so in its trace. This is the one deliberate trace change for one-exchange sessions in this milestone. Replay never compared these sessions anyway, because they ended in an exception.</p>
+  </div>
+  <div class="note key">
+    <span class="h">How Claude Code does this</span>
+    <p>The same split, seen from outside. A turn (an exchange) ends when the model stops calling tools. <code>--max-turns</code> caps the agentic rounds, and only in print mode. Interactive sessions have no small cap (analysis &sect;2). hx keeps a cap everywhere, because a runaway exchange with a bill attached is the one failure a ceiling prevents. It just sets the cap where a conversation needs it.</p>
+  </div>
+</section>
+
+<section id="state">
+  <h2><span class="hn">09</span>Session state vs exchange state</h2>
+  <p class="sub">Every variable in M10&rsquo;s run_session, and where it must live now</p>
+  <div class="measure">
+    <p>This table is the real design of step 2. Get one row wrong and nothing fails in a one-exchange test. The failure only appears in the second exchange, often as something odd rather than a crash. Read the <em>why</em> column: each answer comes from what the variable means, not from convenience.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>State</th><th>Lives in</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">history</td><td><span class="pill m">session</span></td><td class="wrap">The conversation. That is the point of the milestone.</td></tr>
+        <tr><td class="mono">env, memory, security nonce</td><td><span class="pill m">session</span></td><td class="wrap">Captured once and recorded (I3, I5). Re-reading <code>HX.md</code> or the date in exchange 2 would move the cached prefix (&sect;18).</td></tr>
+        <tr><td class="mono">session_system, session_specs</td><td><span class="pill m">session</span></td><td class="wrap">The prefix. Same reason.</td></tr>
+        <tr><td class="mono">budget, summarize</td><td><span class="pill m">session</span></td><td class="wrap">Configuration, recorded in <code>session_start</code>.</td></tr>
+        <tr><td class="mono">ledger, facts</td><td><span class="pill m">session</span></td><td class="wrap">M5&rsquo;s protected evidence is about the <em>workspace</em>: what failed, which lines were read. A failed approach in exchange 1 is still a failed approach in exchange 3.</td></tr>
+        <tr><td class="mono">requests</td><td><span class="pill m">session</span></td><td class="wrap">New in M11 (&sect;10): every user message, kept verbatim through compaction.</td></tr>
+        <tr><td class="mono">last, last_reply, appended, since</td><td><span class="pill m">session</span></td><td class="wrap">The projection anchor is &ldquo;the last request this session sent&rdquo;. Resetting it per exchange would project exchange 2&rsquo;s first request as nearly empty and skip a compaction it needs.</td></tr>
+        <tr><td class="mono">n_compactions, summary_cost, tok_in, tok_out</td><td><span class="pill m">session</span></td><td class="wrap">Totals for <code>session_end</code>. Each exchange also reports its own delta in <code>exchange_end</code>.</td></tr>
+        <tr><td class="mono">sandbox, proxy, tool layer, hooks, runner stack</td><td><span class="pill m">session</span></td><td class="wrap">Built once. Rebuilding per exchange would also reset the read-before-edit record, see the next row.</td></tr>
+        <tr><td class="mono">tool layer&rsquo;s read record</td><td><span class="pill m">session</span></td><td class="wrap">A file read in exchange 1 may be edited in exchange 2 without re-reading, within one process. After a resume it is empty on purpose (&sect;17): the file may have changed while the session was closed.</td></tr>
+        <tr><td class="mono">taint</td><td><span class="pill m">session</span></td><td class="wrap">M9: once the agent has read untrusted content, it cannot un-read it. A fresh exchange is not a clean context, so taint never resets inside a session.</td></tr>
+        <tr><td class="mono">rounds, stop_reason</td><td><span class="pill w">exchange</span></td><td class="wrap">The cap and the outcome are per request (&sect;08).</td></tr>
+        <tr><td class="mono">rejections</td><td><span class="pill w">exchange</span></td><td class="wrap">M6&rsquo;s Stop gate allows two rejections before ending. Each request gets its own two. A rejection in exchange 1 must not leave exchange 4 with one.</td></tr>
+        <tr><td class="mono">truncated_in_a_row, refused_in_a_row</td><td><span class="pill w">exchange</span></td><td class="wrap">Streaks. A new message from the user breaks every streak.</td></tr>
+        <tr><td class="mono">phase, in-flight call</td><td><span class="pill w">exchange</span></td><td class="wrap">Where an interrupt would land (&sect;15).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="compaction">
+  <h2><span class="hn">10</span>Compaction meets conversation</h2>
+  <p class="sub">A user&rsquo;s request can be summarised away. M5 never had a second request to lose.</p>
+  <div class="measure">
+    <p>M5&rsquo;s compaction protects two things: the opening message, which is never rewritten, and the ledger, which the harness writes from tool results instead of asking the summariser. In a one-task session the opening <em>is</em> the request, so the request was always safe. With exchanges it is not. Here is how <code>turn_spans</code> (<code>compact.py:498</code>) groups a two-exchange history:</p>
+  </div>
+<pre class="solo"><code data-lang="text">idx  step                                   span
+ 0   user   "add input validation ..."      head (the opening: protected)
+ 1   asst   read_file(config.py)            span A  [1, 3)
+ 2   tool   ...
+ 3   asst   "Done. Validation added."       span B  [3, 5)
+ 4   user   "now also log rejected input"   span B  &lt;-- exchange 2's request
+ 5   asst   grep("logger")                  span C  [5, 7)
+ 6   tool   ...</code></pre>
+  <div class="measure">
+    <p>A span starts at an assistant step and runs to the next one, so exchange 2&rsquo;s message at index 4 is part of span B, the end of exchange 1. When compaction keeps only the newest span, C, it drops B, and with it the only verbatim copy of what the user asked for in the exchange still running. The summariser is told to keep &ldquo;State, Facts, Failed approaches, Next step&rdquo;. It may paraphrase the request, or drop it. The agent then carries on with a task it can no longer read.</p>
+    <p>Claude Code documents its compaction as keeping &ldquo;requests and key snippets&rdquo; (analysis &sect;3). hx makes the same guarantee in the way M5 made guarantees: <strong>the harness writes the record, not the summariser.</strong></p>
+  </div>
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">the Requests record, in the protected block</span></div>
+<pre><code data-lang="py">class Requests:
+    """M11. The user's messages, verbatim, in order -- written by the harness
+    from what was sent, never by the summariser from what it remembers. Same
+    reason as the Ledger (M5): the thing that must survive compaction is never
+    the thing you ask a model to remember.
+
+    Empty with one exchange: that request is the opening, already protected,
+    and an empty render keeps every pre-M11 block -- and its block_sha --
+    byte-identical.
+    """
+    KEEP = 8          # the newest eight verbatim; older ones are counted
+    CAP = 600         # chars each; the full text is in the trace
+
+    def __init__(self):
+        self.items: list[tuple[int, str]] = []
+
+    def observe(self, n: int, text: str) -&gt; None:
+        self.items.append((n, text))
+
+    def render(self) -&gt; str:
+        if len(self.items) &lt; 2:
+            return ""
+        older = len(self.items) - self.KEEP
+        lines = ["## Requests (the user's messages, verbatim, oldest first)"]
+        if older &gt; 0:
+            lines.append(f"({older} earlier request(s) not shown)")
+        for n, text in self.items[-self.KEEP:]:
+            t = text if len(text) &lt;= self.CAP else text[:self.CAP] + " [...]"
+            lines.append(f"[{n}] {t}")
+        return "\n".join(lines)</code></pre>
+  <div class="measure">
+    <p><code>render_block()</code> takes the rendered text as one more argument and puts it first, above the ledger. That is the order a reader needs: what was asked, then what was learned. The block&rsquo;s size counts against <code>BLOCK_RESERVE</code> as before. <code>turn_room()</code> already sizes the next block as the bigger of the reserve and the current block, so a growing requests section is accounted for without new code.</p>
+    <p><strong>Why not change <code>turn_spans</code> instead</strong>, so that a request always stays in the kept suffix? Because the kept suffix is bounded by the low-water mark. An exchange that has run for 40 rounds cannot keep its opening message in the suffix without keeping everything after it. The block is the one place M5 built to survive any cut, and the ledger already lives there. Requests belong next to it.</p>
+  </div>
+  <div class="note pass">
+    <span class="h">The test that proves it</span>
+    <p>Script three exchanges with <code>FakeModel</code>, set <code>Budget(force_turns=...)</code> to compact in the middle of exchange 3, and assert all three request texts appear verbatim in the <code>CompactedStep</code>. Then run every recorded session that compacted (G4&rsquo;s fixture and M5&rsquo;s stress arms) and assert every <code>block_sha</code> is unchanged. One exchange means an empty render, which means the same bytes.</p>
+  </div>
+</section>
+
+<section id="events">
+  <h2><span class="hn">11</span>Step 3: one stream for the trace and the screen</h2>
+  <p class="sub">SES-2 and spec principle PR-2: a renderer reads exactly what the trace records</p>
+  <div class="measure">
+    <p>Today the only consumer of a session&rsquo;s events is the file. Three more are coming. M12&rsquo;s <code>stream-json</code> output is the event stream as JSON lines. M14&rsquo;s renderer draws it on a terminal. M15&rsquo;s status footer counts tokens and cost from it. If each consumer were fed separately (a callback here, a print there), the screen would sooner or later show something the trace did not record, or the other way round. Then the transcript a user resumes would differ from what they saw.</p>
+    <p>The rule: <strong>every recorded event is published from the same call that writes it, after the same redaction, after it is on disk.</strong> One source, two readers. Claude Code&rsquo;s front ends (TUI, print mode, SDK, IDE) consume one event stream in the same way (analysis &sect;10).</p>
+  </div>
+  <div class="file"><span class="path">core/events.py</span><span class="tag">the bus</span></div>
+<pre><code data-lang="py">"""M11 -- one stream for the trace and the screen (spec SES-2, principle PR-2).
+
+Every event a session RECORDS is also PUBLISHED, from the same emit() call,
+after the same redaction, after the line is on disk. A renderer therefore
+cannot show what the trace does not hold, and a subscriber never sees an event
+a crash could still take back.
+
+Display-only events (M14's text deltas, a spinner's tick) are published and
+never written. KINDS says which is which; test_events fails on any emitted
+type it does not know.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Kind:
+    recorded: bool                       # written to the trace, or display-only
+    required: tuple[str, ...] = ()       # fields every instance must carry
+    since: str = ""                      # the milestone that introduced it
+
+
+class Subscription:
+    """An async iterator over one subscriber's events. Ends when the session closes."""
+
+    def __init__(self):
+        self.q: asyncio.Queue = asyncio.Queue()     # unbounded: see the note below
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self) -&gt; dict:
+        rec = await self.q.get()
+        if rec is None:
+            raise StopAsyncIteration
+        return rec
+
+
+class Events:
+    def __init__(self):
+        self._subs: list[Subscription] = []
+
+    def subscribe(self) -&gt; Subscription:
+        s = Subscription()
+        self._subs.append(s)
+        return s
+
+    def publish(self, rec: dict) -&gt; None:
+        # put_nowait: the agent loop never waits for a slow renderer.
+        for s in self._subs:
+            s.q.put_nowait(rec)
+
+    def display(self, type: str, **fields) -&gt; None:
+        if KINDS[type].recorded:
+            raise ValueError(f"{type} is a recorded kind: emit it through the trace")
+        self.publish({"type": type, "display": True, **fields})
+
+    def close(self) -&gt; None:
+        for s in self._subs:
+            s.q.put_nowait(None)</code></pre>
+  <div class="file"><span class="path">core/trace.py</span><span class="tag">emit(): write, then publish</span></div>
+<pre><code data-lang="py">    def emit(self, type: str, **fields) -&gt; dict:
+        self._seq += 1
+        head = {"seq": self._seq, "ts": round(time.time(), 3),
+                "session": self.session_id, "type": type}
+        clean = {k: self._scrub(v) for k, v in fields.items()}     # redact ONCE
+        self._append({**head, **{k: self._pack(v) for k, v in clean.items()}})
+        if self.bus is not None:
+            # After _append: on disk first, on screen second. Full text, not
+            # blob refs -- a renderer should not need the blob store -- but the
+            # SAME redacted text the file holds.
+            self.bus.publish({**head, **clean})
+        return head</code></pre>
+  <div class="measure">
+    <p>Three details matter here. First, <code>_scrub</code> runs once, and <code>_pack</code> no longer calls it again. The old <code>_pack</code> scrubbed inside itself, which was harmless because redaction is idempotent, but it is wasted work now that both readers share one redacted copy. Second, the publish happens <em>after</em> the append. If the process dies between the two, the screen misses an event the file has, never the reverse. Third, <code>MemoryTrace</code> gets the same <code>bus</code> argument, so a replay can be rendered too. That is how &sect;22&rsquo;s golden rendering test works without a live model.</p>
+  </div>
+  <div class="note warn">
+    <span class="h">Unbounded queues, on purpose, for now</span>
+    <p><code>put_nowait</code> on an unbounded queue means a renderer that stops reading makes memory grow, but the agent never blocks on the screen. That is the right trade for an engine. A renderer lagging by a hundred events costs a few hundred kilobytes, while an agent waiting on a terminal is a hung tool. M14 measures the real rate (text deltas are the flood) and decides whether display-only events may be dropped under pressure. Recorded events never may.</p>
+  </div>
+</section>
+
+<section id="catalogue">
+  <h2><span class="hn">12</span>The event catalogue</h2>
+  <p class="sub">Every event type hx writes, grouped, with the four M11 adds: 45 kinds in <code>KINDS</code></p>
+  <div class="measure">
+    <p>The spec&rsquo;s acceptance check for SES-2 is &ldquo;every event type has a schema&rdquo;. A grep of <code>core/</code>, <code>ext/</code>, <code>workflows/</code>, <code>evolve/</code> and <code>evals/run.py</code> before the build found 39 types written with <code>emit()</code> and 3 more with <code>append_event()</code>. This table is the registry&rsquo;s content, and <code>test_events.py</code> keeps it complete (&sect;22).</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Group</th><th>Kinds</th><th>Since</th></tr></thead>
+      <tbody>
+        <tr><td>Session</td><td class="wrap"><code>session_start</code> · <code>session_end</code> · <strong><code>session_resumed</code></strong> · <code>hook_config_ignored</code> · <code>skill_config_ignored</code></td><td class="mono">M0&ndash;M7, <strong>M11</strong></td></tr>
+        <tr><td>Exchange</td><td class="wrap"><strong><code>exchange_start</code></strong> · <strong><code>exchange_end</code></strong> · <strong><code>interrupted</code></strong> · <code>reply_scrubbed</code></td><td class="mono"><strong>M11</strong>, M9</td></tr>
+        <tr><td>Round</td><td class="wrap"><code>context_assembled</code> · <code>model_response</code> · <code>model_retry</code> · <code>model_error</code> · <code>reply_truncated</code> · <code>wrap_up</code> · <code>turn_clamp</code></td><td class="mono">M0&ndash;M7</td></tr>
+        <tr><td>Tools</td><td class="wrap"><code>tool_call_start</code> · <code>tool_call_end</code> · <code>tool_budget_stop</code> · <code>policy_decision</code> · <code>egress</code> · <code>spoof_suspected</code> · <code>diff_audit</code></td><td class="mono">M0, M3, M7, M9</td></tr>
+        <tr><td>Context</td><td class="wrap"><code>compaction</code> · <code>budget_stop</code> · <code>handoff</code></td><td class="mono">M5, M8</td></tr>
+        <tr><td>Hooks &amp; extensions</td><td class="wrap"><code>hook_fired</code> · <code>stop_rejection</code> · <code>stop_rejected</code> · <code>skill_loaded</code> · <code>subagent_spawn</code> · <code>subagent_return</code></td><td class="mono">M6, M7</td></tr>
+        <tr><td>M8 run traces</td><td class="wrap"><code>run_start</code> · <code>run_end</code> · <code>plan</code> · <code>init_end</code> · <code>shift_start</code> · <code>shift_end</code> · <code>shift_error</code> · <code>shift_recovered</code> · <code>feature_done</code> · <code>feature_regressed</code> · <code>verdict</code></td><td class="mono">M8</td></tr>
+        <tr><td>Eval runner (<code>append_event</code>)</td><td class="wrap"><code>canary</code> · <code>grade</code> · <code>verdict</code></td><td class="mono">M1, M9</td></tr>
+        <tr><td>Display-only (reserved)</td><td class="wrap"><code>assistant_delta</code> · <code>tool_progress</code>: registered with <code>recorded=False</code> now, emitted from M14</td><td class="mono">M14</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The four new recorded kinds, field by field:</p>
+  </div>
+<pre class="solo"><code data-lang="py">KINDS = {
+    # ... the 41 existing kinds, each with its required fields ...
+    "exchange_start":  Kind(True, ("exchange",), "M11"),          # + text from exchange 2
+    "exchange_end":    Kind(True, ("exchange", "stop_reason", "rounds", "turn",
+                                   "input_tokens", "output_tokens", "reply_sha"), "M11"),
+    "interrupted":     Kind(True, ("exchange", "turn", "at", "repaired", "why"), "M11"),
+                       # at: model | tools | compaction | stop    why: user | crash
+                       # + in_flight: the call id when at == "tools"
+    "session_resumed": Kind(True, ("exchange", "turn", "model", "harness",
+                                   "replay_ms", "torn_tail_bytes"), "M11"),
+    "assistant_delta": Kind(False, ("text",), "M14"),             # display-only
+    "tool_progress":   Kind(False, ("id",), "M14"),               # display-only
+}</code></pre>
+</section>
+
+<section id="store">
+  <h2><span class="hn">13</span>Step 4: where sessions live</h2>
+  <p class="sub">SES-5 and invariant I4: one directory per project, one file per session, one writer per file</p>
+  <div class="measure">
+    <p>Gym traces stay in the repository&rsquo;s <code>traces/</code>, where the eval runner, the dashboard and M10&rsquo;s miner expect them. A session started from <code>hx chat</code> in some other repository should not write into hx&rsquo;s checkout. It belongs with the user: <code>~/.hx/projects/&lt;project-key&gt;/&lt;session-id&gt;.jsonl</code>, with the blob store beside it. <code>Session</code> does not care where its trace lives. Only <code>hx chat</code> uses the store, and the Gym never sees it.</p>
+    <p>What should the project key be? Claude Code keys its projects by the absolute path, with separators replaced (analysis &sect;9). That is readable, but every directory name then contains the user&rsquo;s home path, and a listing pasted into a bug report leaks it. A hash alone is private and unreadable. hx takes the middle option:</p>
+  </div>
+  <div class="file"><span class="path">core/store.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M11 -- where interactive sessions live, and who may write them.
+
+    ~/.hx/projects/&lt;name&gt;-&lt;sha8&gt;/&lt;session&gt;.jsonl     one file per session
+    ~/.hx/projects/&lt;name&gt;-&lt;sha8&gt;/blobs/              its content store (M1)
+    ~/.hx/projects/&lt;name&gt;-&lt;sha8&gt;/&lt;session&gt;.lock       while a process writes it
+
+HX_HOME moves the whole tree -- every test sets it to a temp dir, so the free
+suite never touches a real home directory. Gym traces stay in traces/.
+"""
+import hashlib, os, re
+from pathlib import Path
+
+
+def hx_home() -&gt; Path:
+    return Path(os.environ.get("HX_HOME") or Path.home() / ".hx")
+
+
+def project_key(workspace) -&gt; str:
+    """Readable AND private: the directory's own name, plus 8 hex of its real
+    path. Two checkouts called `api` get different keys; no key contains the
+    home directory. 32 bits is ample for the projects one person has."""
+    real = Path(workspace).resolve()
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", real.name)[:40] or "root"
+    return f"{name}-{hashlib.sha256(str(real).encode()).hexdigest()[:8]}"
+
+
+def project_dir(workspace) -&gt; Path:
+    d = hx_home() / "projects" / project_key(workspace)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def latest(workspace) -&gt; Path | None:
+    """--continue: the most recently written session of this project."""
+    files = sorted(project_dir(workspace).glob("*.jsonl"),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    return files[0] if files else None
+
+
+def find(workspace, ref: str) -&gt; Path:
+    """--resume REF: a path, or a session id in this project, or in traces/."""
+    for cand in (Path(ref), project_dir(workspace) / f"{ref}.jsonl",
+                 Path("traces") / f"{ref}.jsonl"):
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(f"no session {ref!r} in {project_dir(workspace)}")</code></pre>
+  <div class="measure">
+    <h3>One writer: the lock</h3>
+    <p>Two terminals both running <code>hx chat --continue</code> on the same project would both pick the latest session and both append to it. The file would then hold two histories interleaved line by line, and no replay could make sense of it. Invariant I4 forbids this, and a lock file enforces it:</p>
+  </div>
+  <div class="file"><span class="path">core/store.py</span><span class="tag">the writer lock</span></div>
+<pre><code data-lang="py">class Locked(RuntimeError):
+    """Another live process is writing this session."""
+
+
+def acquire(trace_path: Path) -&gt; Path:
+    lock = trace_path.with_suffix(".lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        pid = int(lock.read_text() or 0)
+        if _alive(pid):
+            raise Locked(f"session {trace_path.stem} is open in process {pid}")
+        lock.unlink()                       # stale: its writer died (kill -9)
+        return acquire(trace_path)
+    os.write(fd, str(os.getpid()).encode())
+    os.close(fd)
+    return lock
+
+
+def _alive(pid: int) -&gt; bool:
+    try:
+        os.kill(pid, 0)                     # signal 0: "does it exist", sends nothing
+        return pid &gt; 0
+    except ProcessLookupError:
+        return False
+    except PermissionError:                 # exists, owned by someone else
+        return True</code></pre>
+  <div class="measure">
+    <p><code>O_CREAT | O_EXCL</code> is the atomic part. The kernel guarantees exactly one of two simultaneous creators wins. The stale-lock check matters because <code>kill -9</code> is the case resume exists for, and a killed writer never removes its lock. Without the check, every crash would leave a session nobody could resume. <code>Trace.reopen()</code> takes the lock, and <code>close()</code> and the M7 abort path release it. <code>Trace.__init__</code> takes it too for new store sessions, so a session is locked from its first byte.</p>
+  </div>
+</section>
+
+<section id="crash">
+  <h2><span class="hn">14</span>What kill -9 can and cannot take</h2>
+  <p class="sub">Crash safety, precisely: a process crash and a power loss are different failures</p>
+  <div class="measure">
+    <p>&sect;05 found zero torn lines in 2,323 traces. Here is why that is partly design and partly a healthy disk, and what M11 changes so that it no longer depends on the disk.</p>
+    <p><strong>The design part.</strong> <code>Trace._append</code> opens the file, writes one line and closes it for every event. When an event has been emitted, its bytes are in the operating system&rsquo;s page cache. Killing the process cannot take them back, because they no longer belong to the process. A <code>kill -9</code> loses only what was still in the process&rsquo;s own memory: the reply the model was streaming, and the output of a tool that had not finished. Both are exactly what an interrupt discards anyway (&sect;19).</p>
+    <p><strong>The part that is not guaranteed.</strong> A torn line needs a write that stops partway through a line. A <code>kill -9</code> almost never causes one. Python hands each line to the kernel in one large <code>write()</code>, and the kernel finishes a write to a regular file before it acts on the signal. Two other failures do cause torn lines. A full disk lets part of a line be written and then fails with <code>ENOSPC</code>, leaving the part that fit. A power loss can leave any suffix of the page cache unwritten, including half of the last line. Lines can be long: payloads over 2,048 characters move to the blob store (M1&rsquo;s <code>INLINE_MAX</code>), but <em>nested</em> strings are never blobbed (<code>trace.py:187</code>), and a tool call&rsquo;s <code>args</code> are nested, so a <code>write_file</code> carrying a 30 KB file is one 30 KB line. Neither failure shows up in a corpus recorded on a healthy laptop, which is why &sect;05 counted zero. Resume is the one feature that reads a trace <em>because</em> its writer died, so it has to handle the cases the corpus never showed.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Hazard</th><th>Before M11</th><th>M11&rsquo;s fix</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">A short write: the disk fills partway through a line</td><td class="wrap">Buffered text I/O raises, but the part that fit stays in the file, and the next event is appended after it</td><td class="wrap">Encode the line and write it with <code>os.write()</code> on an <code>O_APPEND</code> descriptor, looping on short writes. On any error, truncate back to where the line started before raising, so the file never holds half an event.</td></tr>
+        <tr><td class="wrap">A torn last line (power loss, a full disk) makes <code>read()</code> raise</td><td class="wrap"><code>json.loads</code> on every line; the session is unreadable</td><td class="wrap"><code>read(path, torn_tail_ok=True)</code> drops an unparseable <em>last</em> line. A bad line anywhere else is corruption, and still raises. <code>Trace.reopen()</code> truncates the file to the last good line <em>before</em> appending, or the torn line would end up in the middle forever.</td></tr>
+        <tr><td class="wrap">A blob half-written under its final name</td><td class="wrap"><code>Blobs.put</code> skips names that exist (write-once), so a truncated blob is <strong>permanent</strong>, and every later event with that hash reads garbage</td><td class="wrap">Write to <code>&lt;hash&gt;.tmp-&lt;pid&gt;</code>, then <code>os.replace()</code>: an atomic rename on POSIX. <code>get()</code> checks the sha256 of what it read and raises on a mismatch.</td></tr>
+        <tr><td class="wrap">Power loss drops what was still in the page cache</td><td class="wrap">Up to the last ~30 s of events</td><td class="wrap"><code>os.fsync()</code> at every <code>exchange_end</code> and <code>close()</code>, not per event (a few milliseconds each, once per exchange). A power cut loses at most the running exchange, and resume already treats that as a crash.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">core/trace.py</span><span class="tag">append and blob writes, made crash-safe</span></div>
+<pre><code data-lang="py">    def _append(self, rec: dict) -&gt; None:
+        data = (json.dumps(rec, default=str, ensure_ascii=False) + "\n").encode("utf-8")
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        start = os.lseek(fd, 0, os.SEEK_END)     # one writer (the lock), so this is ours
+        try:
+            view = memoryview(data)
+            while view:                      # one write() unless the kernel says less
+                view = view[os.write(fd, view):]
+        except OSError:
+            os.ftruncate(fd, start)          # ENOSPC mid-line: never leave half an event
+            raise
+        finally:
+            os.close(fd)
+
+
+class Blobs:
+    def put(self, text: str) -&gt; str:
+        h = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        path = self.dir / f"{h}.txt"
+        if not path.exists():
+            tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)            # atomic: the name appears whole, or not at all
+        return h</code></pre>
+  <div class="note key">
+    <span class="h">The general lesson, which the reading covers</span>
+    <p>Pillai et al. studied real applications (databases, version control, mail servers) and found crash-consistency bugs in nearly all of them. The bugs were almost always the same two assumptions: that an append is atomic, and that a write to a fresh file under its final name is atomic. hx&rsquo;s trace had one of each. Neither had bitten, because hx sessions used to end before anyone read them back in a hurry. Resume is the first feature that reads a trace <em>because</em> its writer died.</p>
+  </div>
+</section>
+
+<section id="interrupt">
+  <h2><span class="hn">15</span>Step 5: interrupt</h2>
+  <p class="sub">SES-3: stop within 500 ms, keep finished work, answer every call, record where it landed</p>
+  <div class="measure">
+    <p>Claude Code&rsquo;s Esc &ldquo;stops the running tool call and Claude waits for input. Work done so far is kept&rdquo; (analysis &sect;2). hx needs the same behaviour from <code>Session.interrupt()</code>, and three things make it harder than calling <code>task.cancel()</code>.</p>
+    <ol>
+      <li><strong>Cancellation is cooperative.</strong> <code>task.cancel()</code> raises <code>CancelledError</code> at the task&rsquo;s next <code>await</code>. hx&rsquo;s loop awaits in four kinds of place: compaction (the PreCompact hook and the summariser), the model, a tool (with the hooks and policy gate around it), and the Stop hook. Which await receives it decides what state the exchange is in.</li>
+      <li><strong>The history must stay valid</strong> (I1). If the interrupt lands while tool calls are running, the assistant step that asked for them is already in the history. Calls without results make the next request one that both API dialects reject.</li>
+      <li><strong>Not every cancellation is an interrupt.</strong> A parent cancelling its subagent (M7) must still end that session and propagate. Swallowing someone else&rsquo;s <code>CancelledError</code> is the classic asyncio bug: the caller waits forever for a task that has quietly carried on.</li>
+    </ol>
+    <p>The design: <code>interrupt()</code> sets a flag and cancels the exchange&rsquo;s own inner task, the one <code>send()</code> created. The loop records which phase it is in before every await. The handler from &sect;08 checks the flag. If it is not set, the cancellation is foreign: it follows M7&rsquo;s path and re-raises. If it is set, the cancellation is ours. The handler consumes it, repairs the history for the phase, records <code>interrupted</code>, and ends the exchange.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Phase (<code>at</code>)</th><th>Awaiting</th><th>Kept</th><th>Repair (I1)</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">model</td><td class="wrap">the model call (M14: the stream)</td><td class="wrap">Every earlier round. This round&rsquo;s request produced nothing.</td><td class="wrap">Append a harness note, <code>INTERRUPTED_REPLY</code>, so the next request says the last one was abandoned.</td></tr>
+        <tr><td class="mono">compaction</td><td class="wrap">the summariser (M5)</td><td class="wrap">Everything. <code>compact()</code> only swaps the history when it finishes, so an abandoned one changes nothing.</td><td class="wrap">The same note as <code>model</code>.</td></tr>
+        <tr><td class="mono">tools</td><td class="wrap">a tool call (with its hooks, policy gate and sandbox)</td><td class="wrap">Results of calls that finished. The in-flight call&rsquo;s process group is killed.</td><td class="wrap">The in-flight call is answered with <code>INTERRUPTED_CALL</code>, and calls never started with <code>NOT_RUN</code>.</td></tr>
+        <tr><td class="mono">stop</td><td class="wrap">a Stop hook (M6) checking a final reply</td><td class="wrap">The reply. The check never finished.</td><td class="wrap">None needed. The event says <code>at: "stop"</code>, which means the reply was never verified.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">step 5: interrupt and repair</span></div>
+<pre><code data-lang="py">INTERRUPTED_CALL = ("[interrupted: the user stopped this call before it finished. "
+                    "Anything it changed may be half-done; check before relying on it.]")
+NOT_RUN = "[not run: the user interrupted before this call started.]"
+INTERRUPTED_REPLY = "[The user interrupted this request before you replied.]"
+
+
+def unanswered(history) -&gt; list:
+    """Calls in the newest assistant step that have no ToolStep yet -- the
+    exact set I1 says must be empty before the next model call."""
+    for i in range(len(history) - 1, -1, -1):
+        if isinstance(history[i], AssistantStep):
+            done = {s.call_id for s in history[i + 1:] if isinstance(s, ToolStep)}
+            return [c for c in history[i].turn.tool_calls if c.id not in done]
+    return []
+
+
+class Session:
+    def interrupt(self, why: str = "user") -&gt; None:
+        if self._running is None or self._interrupt:
+            return                                # idempotent: Esc twice is one interrupt
+        self._interrupt, self._why = True, why
+        self._running.cancel()
+
+    async def _on_interrupt(self, n: int, x) -&gt; ExchangeResult:
+        task = asyncio.current_task()
+        if hasattr(task, "uncancel"):             # 3.11+: we consumed OUR cancellation
+            task.uncancel()
+        p, repaired = self._phase, []
+        if p.at == "tools":
+            for c in unanswered(self.history):
+                text = INTERRUPTED_CALL if c.id == p.call_id else NOT_RUN
+                if c.id == p.call_id:             # it has a tool_call_start: give it an end
+                    self.trace.emit("tool_call_end", turn=self.turn, id=c.id,
+                                    output=text, output_chars=len(text), ok=False,
+                                    error_kind="interrupted", ms=p.elapsed_ms())
+                self.history.append(ToolStep(c.id, c.name, text))
+                self.appended.append(text)
+                repaired.append(c.id)
+        elif p.at in ("model", "compaction"):
+            self.history.append(UserStep(INTERRUPTED_REPLY))
+            self.appended.append(INTERRUPTED_REPLY)
+        self.trace.emit("interrupted", exchange=n, turn=self.turn, at=p.at,
+                        in_flight=p.call_id, repaired=repaired, why=self._why)
+        x.stop_reason = "interrupted"
+        return self._end_exchange(n, x)</code></pre>
+  <div class="measure">
+    <p>Every repair text is a <strong>constant</strong>, and that is deliberate. Replay must rebuild the repaired history byte for byte (&sect;16). A message like &ldquo;interrupted after 3.2 s&rdquo; would differ on every run, and the history would stop being a function of the trace. The two user-step notes leave the model looking at consecutive user messages, which is new for hx. The OpenAI dialect accepts them as they are, and the Anthropic API combines consecutive same-role turns into one. Both adapters already render each <code>UserStep</code> as its own message, so neither needs a change.</p>
+
+    <h3>The kill must not freeze the loop</h3>
+    <p>&sect;05 measured 158 ms from cancel to done, all of it inside <code>kill_group</code>&rsquo;s blocking <code>time.sleep(0.15)</code>. On the cancel path, the sandbox now runs the kill in a worker thread:</p>
+  </div>
+  <div class="file"><span class="path">core/sandbox.py</span><span class="tag">_run_host_in, the cancel branch</span></div>
+<pre><code data-lang="py">        except asyncio.CancelledError:
+            # M7: the caller gave up, so the tree goes too. M11: in a thread --
+            # kill_group's SIGTERM grace is a blocking sleep, and on the event
+            # loop it froze every other coroutine for 150-300 ms per interrupt
+            # (measured, section 05). The thread finishes the kill even if this
+            # await is itself cancelled again.
+            await asyncio.to_thread(kill_group, pgid)
+            raise</code></pre>
+  <div class="measure">
+    <p>The latency budget for SES-3&rsquo;s 500 ms, item by item: delivering the cancellation takes under 1 ms. SIGTERM grace is 150 ms when the process obeys it, and 300 ms when it needs SIGKILL. Repair and two events take under 5 ms. The worst case, about 310 ms, is inside the budget, and the event loop stays free throughout. That last part matters most once M15 has a screen to keep drawing.</p>
+  </div>
+  <div class="note warn">
+    <span class="h">Python 3.10 and <code>uncancel()</code></span>
+    <p><code>Task.uncancel()</code> arrived in 3.11. Without it, a task that caught its own cancellation still counts one pending cancel, and <code>asyncio.timeout()</code> or a <code>TaskGroup</code> wrapped around it would misread that count. hx never wraps the inner exchange task in either, so on 3.10 the <code>hasattr</code> guard simply skips the call. If you ever wrap it, require 3.11.</p>
+  </div>
+</section>
+
+<section id="idata">
+  <h2><span class="hn">16</span>An interrupt is data</h2>
+  <p class="sub">Invariant I6: replay lands every interrupt where the recording did</p>
+  <div class="measure">
+    <p>Replay&rsquo;s contract since M1 is to hold the model&rsquo;s output and the tools&rsquo; output fixed, re-run everything else, and report the first difference. Look at what an interrupted exchange leaves in the trace. At the <code>model</code> phase there is a <code>context_assembled</code> for turn <em>t</em> and no <code>model_response</code>. The next exchange&rsquo;s first round is <em>also</em> turn <em>t</em>, because no assistant step was added. <code>RecordedModel</code> picks responses by <code>turn_index(history)</code>, so on replay it would answer the interrupted request with the <em>next exchange&rsquo;s</em> reply. Every check after that would be comparing the wrong things.</p>
+    <p>Replay cannot interrupt at a wall-clock moment, because it has no wall clock. It can interrupt at a <em>recorded point</em>. The recorded doubles raise a dedicated exception exactly where the recording was interrupted, and the session handles it through the same <code>_on_interrupt</code> as a live one. Same phase, same repair, same events. That handler is shared, so replaying an interrupted exchange tests the live repair code with the live code path.</p>
+  </div>
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">recorded interrupts</span></div>
+<pre><code data-lang="py">class ReplayInterrupt(Exception):
+    """Raised by a recorded double at the exact point the recording was
+    interrupted. Session catches it beside CancelledError and treats it as its
+    own interrupt -- so replay exercises the live repair path, not a copy."""
+
+    def __init__(self, event: dict):
+        super().__init__(f"interrupted at {event['at']}, turn {event['turn']}")
+        self.event = event
+
+
+class RecordedInterrupts:
+    """Where each exchange was interrupted. Keyed by (exchange, turn, at): turn
+    alone repeats after a model-phase interrupt, and exchange alone does not
+    say which await. The driver sets .exchange; nothing here accumulates across
+    calls, so one instance replays twice (M1's rule)."""
+
+    def __init__(self, rec):
+        self.points = {(e["exchange"], e["turn"], e["at"]): e
+                       for e in rec.of("interrupted")}
+        self.exchange = 1
+
+    def check(self, turn: int, at: str, call_id: str | None = None) -&gt; None:
+        e = self.points.get((self.exchange, turn, at))
+        if e is not None and (at != "tools" or e.get("in_flight") == call_id):
+            raise ReplayInterrupt(e)</code></pre>
+  <div class="measure">
+    <p>Each recorded double asks the oracle before it answers: <code>RecordedModel.complete</code> with <code>at="model"</code>, <code>StubTools</code> with <code>at="tools"</code> and the call id, <code>RecordedSummarizer</code> with <code>at="compaction"</code>, and <code>RecordedHooks.stop</code> with <code>at="stop"</code>. In the session, the handler from &sect;08 widens to <code>except (asyncio.CancelledError, ReplayInterrupt)</code>. A <code>ReplayInterrupt</code> is always treated as ours, and needs no <code>uncancel()</code>.</p>
+    <p>One subtlety. The interrupted in-flight call has a recorded <code>tool_call_end</code> with <code>error_kind: "interrupted"</code>, which <code>_on_interrupt</code> wrote. <code>StubTools</code> must <em>not</em> serve that as a normal result. It raises at that call instead, and the replayed <code>_on_interrupt</code> writes the same end event into the replay sink. Serving it would teach the replayed loop that the call returned, and the loop would carry on into a round that never happened.</p>
+  </div>
+</section>
+
+<section id="resume">
+  <h2><span class="hn">17</span>Step 6: resume is replay, then live</h2>
+  <p class="sub">SES-6, built on I2 and I5: rebuild by replaying, refuse what does not replay, then swap in the live parts</p>
+  <div class="measure">
+    <p>There are two ways to rebuild a session from its trace. The obvious one is to read the events and reassemble the history: user steps from <code>exchange_start</code>, assistant steps from <code>model_response</code>, tool steps from <code>tool_call_end</code>. It works until the first compaction. After that, the history is <code>[opening, block, kept turns]</code>, and the block&rsquo;s text depends on the ledger, the facts, the requests and the summary. The kept turns depend on M5&rsquo;s cut, the boundary wrapping depends on M9&rsquo;s nonce, and clamped outputs depend on the turn clamp. A second implementation of all that, used only by resume, would drift from the first within a milestone.</p>
+    <p>The other way is the one hx has had since M1: <strong>replay the trace</strong>. Drive a fresh <code>Session</code> through every recorded exchange with the recorded model, tools, summariser and hooks. When the last exchange is done, the session&rsquo;s whole state (history, ledger, facts, requests, compaction count, projection anchor, round and exchange numbers) is exactly the state the live session had. It got there by the same code. This is event sourcing: state is a fold over the log. &sect;05 measured the cost at 0.13&ndash;0.41 s for the longest session hx has run.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">step 6: resume</span></div>
+<pre><code data-lang="py">class CannotResume(RuntimeError):
+    """A trace this harness cannot rebuild. Never guessed around."""
+
+
+    @classmethod
+    async def resume(cls, path, model, *, workspace) -&gt; "Session":
+        path = Path(path)
+        rec = read(path, torn_tail_ok=True)
+        if not rec.of("session_start"):
+            raise CannotResume(f"{path.name} holds no session: the process stopped "
+                               "before its first message was recorded")
+        s, replayed = await rebuild(rec, crash_ok=True)        # replay.py, section 20
+        if replayed.divergences:
+            d = replayed.divergences[0]
+            raise CannotResume(
+                f"today's harness does not replay {path.stem} (turn {d.turn}, {d.kind}). "
+                "Resuming would continue from a state it cannot reproduce; "
+                "start a new session.")
+        await s._go_live(model, Trace.reopen(path), Path(workspace), replayed)
+        return s
+
+    async def _go_live(self, model, trace, workspace, replayed) -&gt; None:
+        """Swap the recorded doubles for live parts. What is kept, rebuilt and
+        dropped is the table in section 17 -- read it before changing this."""
+        self.model, self.trace, self.workspace = model, trace, workspace
+        self.summarize = Summarizer(model)
+        await self._build_stack(live=True)          # sandbox, proxy, hooks: from RECORDED specs
+        if self.taint is not None:                  # what tainted it, re-derived (M9)
+            self.taint.sources.extend(taint.sources_of(replayed.calls))
+        if replayed.unfinished is not None:         # section 19: a crash, found late
+            self._record_late_interrupt(replayed.unfinished)
+        self.trace.emit("session_resumed", exchange=self.exchange, turn=self.turn,
+                        model=model.name, harness=harness_sha(),
+                        replay_ms=replayed.ms, torn_tail_bytes=trace.torn_tail_bytes)</code></pre>
+  <div class="tw">
+    <table>
+      <thead><tr><th>After resume</th><th>What</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill p">replayed</span></td><td class="wrap">History, ledger, facts, requests, compaction count, projection anchor, round and exchange numbers</td><td class="wrap">Rebuilt by the code that built them live (I2)</td></tr>
+        <tr><td><span class="pill p">recorded</span></td><td class="wrap">Env (its date included), memory text, budget, nonce, component versions, hook specs, extensions, <code>max_turns</code></td><td class="wrap">I5, and the cache (&sect;18)</td></tr>
+        <tr><td><span class="pill m">rebuilt live</span></td><td class="wrap">Sandbox, egress proxy, hook processes, the runner stack, the summariser, the trace writer (reopened and locked)</td><td class="wrap">They are processes and sockets, and none survive a process</td></tr>
+        <tr><td><span class="pill m">re-derived</span></td><td class="wrap">Taint sources, from the recorded calls. Provenance reloads from the workspace&rsquo;s <code>.hx/</code>, as M8 shifts do.</td><td class="wrap">Once tainted, always tainted (&sect;09)</td></tr>
+        <tr><td><span class="pill w">dropped</span></td><td class="wrap">The tool layer&rsquo;s record of what was read</td><td class="wrap"><strong>On purpose.</strong> The files may have changed while the session was closed. M2&rsquo;s read-before-edit then forces a fresh read, which is exactly the safety it exists for.</td></tr>
+        <tr><td><span class="pill f">refused</span></td><td class="wrap">Any trace with a divergence, and any trace with no <code>session_start</code></td><td class="wrap">&sect;05, measurement 3</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p><strong>Resuming with a different model</strong> is allowed. The model is not part of the prefix (system, tools, memory and env are), so nothing is rebuilt. Caches are per model, though, so the first request is a full-price miss. <code>session_resumed.model</code> records it, and M16&rsquo;s <code>/model</code> will show the cost before it happens.</p>
+    <p><strong>Resuming in a different directory</strong> is refused by <code>hx chat</code>. The store key comes from the workspace, so <code>--continue</code> only finds sessions of the current project. <code>--resume &lt;path&gt;</code> from elsewhere works only with an explicit <code>--workspace</code>.</p>
+  </div>
+  <div class="note key">
+    <span class="h">The date stays the session&rsquo;s start date</span>
+    <p>A session opened on Monday and resumed on Wednesday still tells the model it is Monday. The env block sits in the opening message, inside the cached prefix, and I3 says nothing moves it. That trade is explicit: the cache over the calendar. M16 can add today&rsquo;s date as a reminder message at the <em>end</em> of the history, which is new bytes and leaves the prefix alone. Claude Code makes the same choice for its system prompt: <code>--system-prompt-snapshot on</code>, the default, &ldquo;reuses the prompt recorded on the first request&rdquo; (analysis &sect;3).</p>
+  </div>
+</section>
+
+<section id="cache">
+  <h2><span class="hn">18</span>The hard question: does resume hit the cache?</h2>
+  <p class="sub">The M4 prefix property has to survive a process restart</p>
+  <div class="measure">
+    <p>The milestone plan names this as M11&rsquo;s hard question. A prompt cache matches a request against earlier requests <strong>byte for byte, from the start</strong>. The first request after a resume reuses the cache only if every byte up to the new message is the same as what the session sent before it closed. Here is each part of that request, and where each comes from:</p>
+  </div>
+  <figure>
+  <svg viewBox="0 0 720 230" role="img" aria-label="The first request after resume, layer by layer, with the source of each layer. Tool schemas come from the archived component versions recorded at session start. The system prompt comes from the archive plus recorded extensions and the recorded nonce's boundary clause. Project memory is the recorded text. The opening message is the recorded env plus the first task. The history up to the close is rebuilt by replay. Only the new user message is new. Everything left of the new message matches the last request before the close, so the cache can hit up to there if it still exists.">
+  <g font-family="ui-monospace,SF Mono,Menlo,monospace">
+  <text x="18" y="20" font-size="11" font-weight="700" fill="var(--ink)">The first request after resume, and where each byte comes from</text>
+  <text x="18" y="44" font-size="9" fill="var(--ink-3)">last request before close</text>
+  <rect x="18" y="52" width="60" height="26" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <rect x="78" y="52" width="110" height="26" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <rect x="188" y="52" width="60" height="26" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <rect x="248" y="52" width="80" height="26" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <rect x="328" y="52" width="268" height="26" fill="var(--accent-soft)" stroke="var(--accent)"/>
+  <text x="590" y="70" font-size="8.5" text-anchor="end" fill="var(--accent)">rolling breakpoint ▸</text>
+  <text x="18" y="100" font-size="9" fill="var(--ink-3)">first request after resume</text>
+  <rect x="18" y="108" width="60" height="26" fill="var(--pass-soft)" stroke="var(--pass)"/>
+  <text x="48" y="125" font-size="8.5" text-anchor="middle" fill="var(--pass)">tools</text>
+  <rect x="78" y="108" width="110" height="26" fill="var(--pass-soft)" stroke="var(--pass)"/>
+  <text x="133" y="125" font-size="8.5" text-anchor="middle" fill="var(--pass)">system</text>
+  <rect x="188" y="108" width="60" height="26" fill="var(--pass-soft)" stroke="var(--pass)"/>
+  <text x="218" y="125" font-size="8.5" text-anchor="middle" fill="var(--pass)">memory</text>
+  <rect x="248" y="108" width="80" height="26" fill="var(--pass-soft)" stroke="var(--pass)"/>
+  <text x="288" y="125" font-size="8.5" text-anchor="middle" fill="var(--pass)">opening</text>
+  <rect x="328" y="108" width="268" height="26" fill="var(--pass-soft)" stroke="var(--pass)"/>
+  <text x="462" y="125" font-size="8.5" text-anchor="middle" fill="var(--pass)">history, exchanges 1..n</text>
+  <rect x="596" y="108" width="106" height="26" fill="var(--warn-soft)" stroke="var(--warn)"/>
+  <text x="649" y="125" font-size="8.5" text-anchor="middle" fill="var(--warn)">new message</text>
+  <path d="M18,144 L18,150 L596,150 L596,144" fill="none" stroke="var(--pass)"/>
+  <text x="307" y="163" font-size="8.5" text-anchor="middle" fill="var(--pass)">identical bytes: a cache hit up to here, if the provider still holds it</text>
+  <text x="48" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">M10 archive</text>
+  <text x="133" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">archive + M9 nonce</text>
+  <text x="218" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">recorded text</text>
+  <text x="288" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">recorded env (M4)</text>
+  <text x="462" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">rebuilt by replay (I2)</text>
+  <text x="649" y="186" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">the only new bytes</text>
+  <text x="18" y="214" font-size="8.5" fill="var(--ink-2)">today's prompt or tool words, today's HX.md, today's date: none of them appear anywhere in this request</text>
+  </g>
+  </svg>
+  <figcaption>Every layer left of the new message comes from the recording, never from today&rsquo;s files. <strong>Tools and system</strong> come from M10&rsquo;s archive by recorded component version, plus the boundary clause, which is static once the M9 nonce is recorded. <strong>Memory</strong> is the recorded text. <strong>The opening</strong> is the recorded env folded into the first task (M4). <strong>The history</strong> is rebuilt by replaying the same code, boundary wrapping included. So the prefix is the same by construction, not by care.</figcaption>
+  </figure>
+  <div class="measure">
+    <p>Each layer is held identical by something earlier milestones built for replay. Resume inherits all of it because it <em>is</em> replay: M10&rsquo;s archive keeps a resumed session on the prompt words it started with, even after an accepted edit. M9&rsquo;s nonce is recorded, so the boundary wrappers match. M4 recorded the env so the opening could be rebuilt. M8 made the history hold <code>as_recorded</code> text, so redaction cannot make it differ. M11 adds nothing to this argument. It only has to avoid breaking it, and that is what I3 is for.</p>
+    <p>Byte identity is necessary but not sufficient. The cache must also still exist. Anthropic&rsquo;s default cache lives 5 minutes from last use (1 hour if requested). OpenAI caches automatically and evicts after minutes of inactivity. DeepSeek keeps a disk cache much longer. A session resumed the next morning will miss on most providers whatever hx does. On Anthropic&rsquo;s dialect there is one more condition. hx&rsquo;s <code>CachePlan</code> puts breakpoints on the system layer, the memory layer and the newest message. After a resume, the previous request&rsquo;s rolling breakpoint sits a few blocks back inside the new prefix, and Anthropic looks back that far for a cached prefix, so the hit holds.</p>
+    <p>So the check has two parts, and only one is free:</p>
+    <ul>
+      <li><strong>The offline proof</strong> (free, in the suite). A capturing fake model records every request. Run two exchanges, close, resume, send a third. Assert that the first resumed request&rsquo;s system text, tool schemas and every history step before the new message equal, under <code>step_json</code>, the last request before the close plus that request&rsquo;s reply and results. That is byte identity, proved without a provider.</li>
+      <li><strong>The live check</strong> (about one cent, <em>not</em> in the free suite). <code>evals/live_resume_cache.py</code> runs two short exchanges on the real provider, closes, resumes within 60 seconds and sends one more message. It reports <code>cached_tokens</code> of the first resumed request. The DoD asks for a number greater than zero on a provider that reports caching, written into the README&rsquo;s M11 section. Like <code>test_error_recovery</code> and <code>test_post_compact</code>, it costs money and stays out of the free list.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="recovery">
+  <h2><span class="hn">19</span>A crash is an interrupt you find later</h2>
+  <p class="sub">The 14 unfinished sessions from &sect;05, each mapped to a repair that already exists</p>
+  <div class="measure">
+    <p>A <code>kill -9</code> interrupts an exchange without warning, and nothing records it. So resume records it, late. During the rebuild, the recording runs out partway through the last exchange, and <em>how</em> it runs out tells you the phase.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>How the recording ends</th><th class="mono">In §05</th><th>Read as</th><th>Repair</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">Header only, no <code>session_start</code></td><td class="mono">67</td><td class="wrap">Nothing to resume</td><td class="wrap"><code>CannotResume</code>, with the reason in plain words</td></tr>
+        <tr><td class="wrap"><code>context_assembled</code> for turn <em>t</em>, no <code>model_response</code>. The recorded model overruns inside the last exchange.</td><td class="mono">12</td><td class="wrap"><code>at="model"</code>, <code>why="crash"</code></td><td class="wrap"><code>INTERRUPTED_REPLY</code> note</td></tr>
+        <tr><td class="wrap"><code>tool_call_start</code> with no <code>tool_call_end</code> (the one ending on <code>policy_decision</code>)</td><td class="mono">1</td><td class="wrap"><code>at="tools"</code>, <code>in_flight</code> = that call</td><td class="wrap"><code>INTERRUPTED_CALL</code> and <code>NOT_RUN</code></td></tr>
+        <tr><td class="wrap"><code>model_error</code> and nothing after (pre-M11 traces only)</td><td class="mono">1</td><td class="wrap">The exchange ended as <code>model_error</code></td><td class="wrap">None. The failed call appended nothing.</td></tr>
+        <tr><td class="wrap">A torn last line</td><td class="mono">0</td><td class="wrap">The event being written never happened</td><td class="wrap">Truncate to the last good line, and count the bytes in <code>torn_tail_bytes</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>In code, <code>rebuild(rec, crash_ok=True)</code> catches the recorded doubles running out, but <strong>only inside the last exchange</strong>. A recording that runs out in the middle is not a crash. It is a trace this harness does not replay, and that is a refusal. The rebuild converts the overrun into a <code>ReplayInterrupt</code> with <code>why="crash"</code>, so <code>_on_interrupt</code> repairs the history the usual way. <code>_go_live</code> then writes the <code>interrupted</code> and <code>exchange_end</code> events the dead process never wrote. Once those are in the file, it reads as an ordinary interrupted session. Every future replay handles it with &sect;16&rsquo;s machinery, and none of them needs to know a crash happened.</p>
+  </div>
+  <div class="note danger">
+    <span class="h">What a crash leaves running</span>
+    <p>M3 starts every sandboxed command with <code>start_new_session=True</code>, so its process group is its own session. That is what lets <code>kill_group</code> kill a whole tree, and it is also why the tree <strong>outlives hx</strong>. A <code>kill -9</code> of hx during <code>npm test</code> leaves <code>npm test</code> running with no parent, and nothing in the trace records its process group. M11 repairs the history but cannot reap the process. &sect;25 lists this as a shortcut, and M20, which owns background process lifetimes, records the group id so resume can find survivors and kill them.</p>
+  </div>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">20</span>Replaying conversations</h2>
+  <p class="sub"><code>core/replay.py</code>: one driver for replay and for resume, every pre-M11 trace a special case</p>
+  <div class="measure">
+    <p>Today <code>replay()</code> reads one task and calls <code>run_session</code> once (<code>replay.py:313&ndash;361</code>). M11 splits it into two functions. <code>rebuild()</code> drives a <code>Session</code> through every recorded exchange and returns it. <code>replay()</code> calls <code>rebuild()</code> and then compares. Resume calls <code>rebuild()</code> and goes live. One driver means resume can never rebuild differently from the way replay checks.</p>
+  </div>
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">rebuild: the shared driver</span></div>
+<pre><code data-lang="py">def exchanges(rec) -&gt; list[tuple[int, str]]:
+    """(n, text) for every recorded exchange. Exchange 1's text has always been
+    session_start.task; later ones are in exchange_start. A pre-M11 trace has no
+    exchange events, and is exactly one exchange -- so it replays as before."""
+    first = rec.text(rec.of("session_start")[0]["task"])
+    later = [(e["exchange"], rec.text(e["text"]))
+             for e in rec.of("exchange_start") if e["exchange"] &gt; 1]
+    return [(1, first), *later]
+
+
+async def rebuild(rec, *, crash_ok: bool = False, bus=None):
+    start = rec.of("session_start")[0]
+    ws = start["workspace"]              # never opened: nothing executes
+    oracle = RecordedInterrupts(rec)
+    model = RecordedModel(rec, oracle, crash_ok=crash_ok)
+    stub = StubTools(rec, ws, oracle, crash_ok=crash_ok)
+    sink = MemoryTrace(f"replay-{rec.id}", bus=bus)
+    s = await Session.open(Path(ws), model, sink, tool_runner=stub,
+                           hooks=RecordedHooks(rec, oracle),
+                           summarize=RecordedSummarizer(rec, oracle),
+                           **recorded_config(rec))   # env, memory, budget, nonce,
+                                                     # max_turns, extensions, archived
+                                                     # components: today's replay() kwargs
+    out = Replayed(model=model, stub=stub, sink=sink)
+    t0 = time.perf_counter()
+    script = exchanges(rec)
+    for n, text in script:
+        oracle.exchange = model.exchange = stub.exchange = n
+        model.last_exchange = stub.last_exchange = script[-1][0]
+        try:
+            await s.send(text)
+        except OverranRecording as exc:      # wanted a round the recording lacks
+            out.divergences.append(Divergence(exc.n + 1, "extra_turn",
+                                              f"exchange {n}: {exc.n} rounds recorded",
+                                              "the loop asked for another"))
+            break
+    out.ms = round((time.perf_counter() - t0) * 1000)
+    out.unfinished = crash_events(sink) if crash_ok else None     # section 19
+    return s, out</code></pre>
+  <div class="measure">
+    <p>Four changes in the recorded doubles make this work:</p>
+    <ul>
+      <li><strong><code>RecordedModel</code> knows where each exchange&rsquo;s rounds stop.</strong> It reads <code>{exchange: turn}</code> from the <code>exchange_end</code> events. Asked for a round past that point, it raises <code>OverranRecording</code> for <em>this</em> exchange, rather than quietly answering with the next exchange&rsquo;s first reply. M1 said a double must pick its answer from the history, never from a counter on itself. <code>.exchange</code> is not a counter: the driver sets it, and nothing accumulates across calls.</li>
+      <li><strong>Every double consults <code>RecordedInterrupts</code></strong> before answering (&sect;16).</li>
+      <li><strong>With <code>crash_ok</code>, running out in the last exchange is a crash, not a divergence.</strong> <code>RecordedModel</code> raises <code>ReplayInterrupt({"at": "model", "why": "crash"})</code>. <code>StubTools</code>, asked for a call that has a start and no end, raises one with <code>at="tools"</code> and <code>in_flight</code> set to that call.</li>
+      <li><strong><code>StubTools</code> keeps its single global expectation list</strong>, because tool calls are already ordered by turn and turn is global. Exchanges need nothing extra there.</li>
+    </ul>
+    <p><code>replay()</code> keeps every comparison it has (prefix, tool calls, compactions, stop rejections, skills, children) and adds two. Each recorded <code>exchange_end</code> must match the replayed one on <code>stop_reason</code>, <code>turn</code> and <code>reply_sha</code> (new divergence kind <code>exchange</code>). Each <code>interrupted</code> must match on <code>at</code>, <code>in_flight</code> and <code>repaired</code> (kind <code>interrupt</code>). The old <code>session_end.stop_reason</code> comparison now runs only for pre-M11 traces. In an interactive session, <code>session_end</code> says &ldquo;closed&rdquo;, which is the user&rsquo;s decision, not harness behaviour, and per-exchange outcomes are compared instead.</p>
+  </div>
+  <div class="note pass">
+    <span class="h">The regression test that matters most</span>
+    <p>Every committed fixture and every trace in <code>traces/</code> that replayed identically before M11 must replay identically after it. The fixtures run in the free suite. For the corpus, run the replay script from &sect;05 before step 1 and after step 6, and diff the two result lists. &ldquo;Identical&rdquo; must stay identical. The two long sessions that already diverged should diverge at the same turn with the same kind. If one starts diverging somewhere else, something in M11 changed behaviour.</p>
+  </div>
+</section>
+
+<section id="chat">
+  <h2><span class="hn">21</span>Step 7: hx chat, a scaffold</h2>
+  <p class="sub">The smallest front end that exercises the engine. M12 and M15 replace it.</p>
+  <div class="measure">
+    <p>An engine you cannot drive by hand is hard to believe in, so M11 ships a deliberately crude front end. <code>hx chat</code> reads a line, sends it, and prints the event stream as plain text. Ctrl-C interrupts the running exchange, Ctrl-D at the prompt closes the session, and <code>--continue</code> and <code>--resume</code> pick a session back up. Resist making it nicer. Every hour spent here is spent on code M15 deletes.</p>
+  </div>
+  <div class="file"><span class="path">hx.py</span><span class="tag">hx chat</span></div>
+<pre><code data-lang="py">async def cmd_chat(args) -&gt; int:
+    """M11 scaffold. Line mode, no editing, no approvals (asks are denied, as in
+    every hx session until M13/M15). M12 adds `hx -p`; M15 replaces this whole
+    function with the interactive prompt."""
+    ws = Path(args.workspace or ".").resolve()
+    model = build(args.provider, args.model)
+    if args.continue_ or args.resume:
+        path = store.latest(ws) if args.continue_ else store.find(ws, args.resume)
+        if path is None:
+            raise SystemExit("no session to continue in this project")
+        s = await Session.resume(path, model, workspace=ws)
+    else:
+        trace = Trace(root=store.project_dir(ws), provider=args.provider, model=model.name)
+        s = await Session.open(ws, model, trace, max_turns=config.MAX_ROUNDS)
+    show = asyncio.create_task(render.follow(s.events(), sys.stdout))
+
+    loop = asyncio.get_running_loop()
+    def on_ctrl_c():
+        if s.busy:
+            s.interrupt()                      # Esc's job, until M15 has an Esc
+        else:
+            print("\n(Ctrl-D closes the session)")
+    loop.add_signal_handler(signal.SIGINT, on_ctrl_c)
+
+    while True:
+        try:
+            text = await asyncio.to_thread(input, "hx&gt; ")
+        except EOFError:
+            break
+        if text.strip():
+            await s.send(text)
+    await s.close()
+    await show
+    return 0</code></pre>
+  <div class="file"><span class="path">core/render.py</span><span class="tag">plain text, one line per event that matters</span></div>
+<pre><code data-lang="py">"""M11 -- the event stream as plain lines. Used by `hx chat` and by the golden
+test, which renders a committed fixture and compares it with a committed
+text file -- SES-2's 'a renderer consumes a recorded stream and produces a
+stable rendering'. M14 replaces it with the real renderer; the test stays."""
+
+def line(ev: dict) -&gt; str | None:
+    t = ev["type"]
+    if t == "model_response" and ev.get("text"):
+        return ev["text"]
+    if t == "tool_call_start":
+        return f"  &gt; {ev['tool']} {brief(ev['tool'], ev.get('args'))}"
+    if t == "tool_call_end":
+        status = "ok" if ev["ok"] else (ev.get("error_kind") or "error")
+        return f"    {status} · {ev['output_chars']:,} chars · {ev.get('ms', 0)} ms"
+    if t == "policy_decision" and ev.get("outcome") != "allow":
+        return f"    {ev['outcome']}: {ev.get('rule')}"
+    if t == "compaction":
+        return f"  ~ compacted: {ev['folded_turns']} rounds folded ({ev['strategy']})"
+    if t == "interrupted":
+        n = len(ev["repaired"])
+        return f"  [interrupted during {ev['at']}" + (f"; {n} call(s) answered]" if n else "]")
+    if t == "exchange_end":
+        return (f"  [{ev['stop_reason']} · {ev['rounds']} rounds · "
+                f"{ev['input_tokens']:,} in / {ev['output_tokens']:,} out]")
+    if t == "session_resumed":
+        return f"  [resumed at exchange {ev['exchange']} · replayed in {ev['replay_ms']} ms]"
+    return None</code></pre>
+  <div class="measure">
+    <p>What a session looks like. The numbers in this transcript are illustrative. Run it yourself for real ones.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim">$</span> HX_HOME=/tmp/hx-demo ./hx chat --workspace /tmp/demo
+hx&gt; add a --verbose flag to cli.py
+  &gt; read_file cli.py
+    ok · 1,904 chars · 2 ms
+  &gt; edit_file cli.py
+    ok · 312 chars · 3 ms
+Added `--verbose`; it sets logging to DEBUG before the command runs.
+  <span class="dim">[end_turn · 3 rounds · 9,812 in / 402 out]</span>
+hx&gt; now run the tests
+  &gt; bash python -m pytest -q
+<span class="wn">^C</span>    interrupted · 112 chars · 1,844 ms
+  <span class="wn">[interrupted during tools; 1 call(s) answered]</span>
+  <span class="dim">[interrupted · 1 rounds · 10,602 in / 41 out]</span>
+hx&gt; <span class="dim">^D</span>
+<span class="dim">$</span> HX_HOME=/tmp/hx-demo ./hx chat --continue --workspace /tmp/demo
+  <span class="hi">[resumed at exchange 2 · replayed in 4 ms]</span>
+hx&gt; run only the cli tests this time
+  &gt; bash python -m pytest -q tests/test_cli.py
+    ok · 88 chars · 911 ms
+6 passed.
+  <span class="dim">[end_turn · 2 rounds · 11,240 in / 61 out]</span></pre></div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">22</span>The tests</h2>
+  <p class="sub">Every invariant has a free test; one live check stays out of the free suite</p>
+  <div class="measure">
+    <p>All of these use <code>evals/fake_model.py</code>&rsquo;s scripted model, a temporary <code>HX_HOME</code> and a temporary workspace. None needs a key or the network. They follow the house style of <code>test_cancel.py</code>: plain functions named <code>test_*</code>, run by a <code>__main__</code> block that prints <code>ok</code> per test and a final <code>PASS</code>.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">evals/test_session.py</th><th>Proves</th><th class="mono">Inv.</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">test_move_is_event_identical</td><td class="wrap">Old and new <code>run_session</code> emit the same events for one scripted task (write it before step 1)</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_three_exchanges_one_history</td><td class="wrap">Exchange 2&rsquo;s first request contains exchange 1. Turn numbers are global, and rounds are per exchange.</td><td class="mono">I2</td></tr>
+        <tr><td class="mono">test_conversation_replays_identically</td><td class="wrap">A recorded 3-exchange session replays with no divergence, including per-exchange outcomes</td><td class="mono">I2 I5</td></tr>
+        <tr><td class="mono">test_requests_survive_compaction</td><td class="wrap">A forced compaction in exchange 3 keeps all three requests verbatim, and one-exchange <code>block_sha</code> is unchanged (&sect;10)</td><td class="mono">I2</td></tr>
+        <tr><td class="mono">test_exchange_state_resets</td><td class="wrap">Stop rejections and streaks reset per exchange. Taint, ledger and anchor do not (&sect;09).</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_model_error_ends_only_the_exchange</td><td class="wrap">After a <code>model_error</code> the session takes another message, and <code>run_session</code> still raises</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_round_cap_is_per_exchange</td><td class="wrap">A 60-round scripted exchange completes at <code>max_turns=200</code>. A runaway stops at the cap with <code>max_turns</code>, and the next exchange works.</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_interrupt_at_each_phase</td><td class="wrap">Interrupt during model, compaction, tools (<code>sleep 30</code>) and stop. Each repairs per &sect;15, is idle within 500 ms, leaves 0 survivors, and the next <code>send()</code> works.</td><td class="mono">I1</td></tr>
+        <tr><td class="mono">test_interrupted_sessions_replay</td><td class="wrap">Each of the four recordings replays with no divergence (&sect;16)</td><td class="mono">I6</td></tr>
+        <tr><td class="mono">test_foreign_cancel_propagates</td><td class="wrap">Cancelling <code>send()</code>&rsquo;s caller ends the trace as <code>cancelled</code> and re-raises (M7&rsquo;s rule, kept)</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">test_resume_rebuilds_history</td><td class="wrap">Close after 2 exchanges, resume: the history equals the closed session&rsquo;s under <code>step_json</code></td><td class="mono">I2</td></tr>
+        <tr><td class="mono">test_resume_request_is_byte_identical</td><td class="wrap">The offline cache proof from &sect;18</td><td class="mono">I3 I5</td></tr>
+        <tr><td class="mono">test_resume_refuses</td><td class="wrap">A header-only trace and a trace with an edited prompt each raise <code>CannotResume</code> naming the reason</td><td class="mono">I5</td></tr>
+        <tr><td class="mono">test_kill9_then_resume</td><td class="wrap">A child process killed mid-model and mid-tool. Resume repairs, writes <code>interrupted{why: crash}</code>, continues, and the final file replays.</td><td class="mono">I1 I6</td></tr>
+        <tr><td class="mono">test_torn_tail_and_atomic_blobs</td><td class="wrap">A truncated last line is tolerated, then removed on reopen. A blob killed mid-write never appears under its final name.</td><td class="mono">I2</td></tr>
+        <tr><td class="mono">test_one_writer</td><td class="wrap">A second reopen raises <code>Locked</code>. A stale lock (dead pid) is taken over.</td><td class="mono">I4</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_session.py</span><span class="tag">the offline cache proof</span></div>
+<pre><code data-lang="py">class Capturing(FakeModel):
+    """FakeModel that also keeps every request it was sent, as neutral steps."""
+
+    def __init__(self, script):
+        super().__init__(script)
+        self.requests = []
+
+    async def complete(self, system, history, tools, *, cache=None):
+        self.requests.append((system, [step_json(s) for s in history],
+                              [asdict(t) for t in tools]))
+        return await super().complete(system, history, tools, cache=cache)
+
+
+def test_resume_request_is_byte_identical():
+    with temp_home(), temp_workspace() as ws:
+        before = Capturing(SCRIPT)
+
+        async def first():
+            s = await Session.open(ws, before, store_trace(ws), **QUIET)
+            await s.send("add input validation")
+            await s.send("now log rejected input")
+            await s.close()
+            return s.trace.path
+
+        path = asyncio.run(first())
+        after = Capturing(SCRIPT)
+
+        async def second():
+            s = await Session.resume(path, after, workspace=ws)
+            await s.send("and add a test")
+            await s.close()
+
+        asyncio.run(second())
+        sys0, hist0, tools0 = before.requests[-1]          # the last request before close
+        sys1, hist1, tools1 = after.requests[0]            # the first one after resume
+        assert sys1 == sys0 and tools1 == tools0           # system and tools: same bytes
+        assert hist1[:len(hist0)] == hist0                 # every step it sent before
+        assert hist1[len(hist0)]["role"] == "assistant"    # + the reply that answered it
+        assert hist1[-1] == {"role": "user", "text": "and add a test", "exchange": 3}</code></pre>
+  <div class="file"><span class="path">evals/test_session.py</span><span class="tag">a real kill -9</span></div>
+<pre><code data-lang="py">def test_kill9_then_resume():
+    """The crash resume exists for, done for real: a child process runs a session
+    whose second exchange parks in a tool call; the test SIGKILLs it, resumes in
+    this process, and checks the repair, the continuation and the replay."""
+    tag = "sleep 30.81"
+    with temp_home(), temp_workspace() as ws:
+        child = subprocess.Popen([sys.executable, "-I", HELPER, str(ws), tag],
+                                 env=os.environ | {"HX_HOME": str(hx_home())})
+        path = wait_for_event(ws, "tool_call_start", timeout=10)   # parked in the tool
+        os.kill(child.pid, signal.SIGKILL)
+        child.wait()
+        try:
+            # Section 19: the sandboxed tree OUTLIVES hx. Documented here, fixed
+            # at M20 -- when it is, this assertion flips to == [].
+            assert survivors(tag) != []
+        finally:
+            cleanup(tag)
+
+        model = PairingChecker(SCRIPT)          # asserts I1 on every request it sees
+        async def go():
+            s = await Session.resume(path, model, workspace=ws)
+            r = await s.send("continue")
+            await s.close()
+            return r
+        assert asyncio.run(go()).stop_reason == "end_turn"
+
+        rec = read(path)
+        crash = [e for e in rec.of("interrupted") if e["why"] == "crash"]
+        assert len(crash) == 1 and crash[0]["at"] == "tools", crash
+        assert len(rec.of("session_resumed")) == 1
+        assert asyncio.run(replay(path)).ok    # the repaired file is an ordinary session</code></pre>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">evals/test_events.py</th><th>Proves</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">test_every_emitted_kind_is_registered</td><td class="wrap">Scans <code>core/</code>, <code>ext/</code>, <code>workflows/</code>, <code>evolve/</code> and <code>evals/run.py</code> for <code>emit("&hellip;"</code> and <code>append_event(&hellip;, "&hellip;"</code>. Every type found is in <code>KINDS</code> (the same scan as &sect;12).</td></tr>
+        <tr><td class="mono">test_no_dead_kinds</td><td class="wrap">Every recorded kind in <code>KINDS</code> has at least one emitter. Display-only kinds reserved for M14 are listed explicitly.</td></tr>
+        <tr><td class="mono">test_required_fields</td><td class="wrap">Every event in the committed fixtures, and in a scripted 3-exchange session with an interrupt, carries its kind&rsquo;s required fields</td></tr>
+        <tr><td class="mono">test_bus_sees_what_the_file_holds</td><td class="wrap">A subscriber&rsquo;s events equal the file&rsquo;s, after resolving blob refs, in the same order and redacted the same way</td></tr>
+        <tr><td class="mono">test_render_golden</td><td class="wrap">Rendering <code>g1_session</code>&rsquo;s replay through <code>core/render.py</code> equals <code>evals/golden/render_g1.txt</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note warn">
+    <span class="h">The one check that costs money</span>
+    <p><code>evals/live_resume_cache.py</code> (&sect;18) calls a real provider: about one cent. Like <code>test_error_recovery</code> and <code>test_post_compact</code>, it never goes in the README&rsquo;s free list, and the free suite must not import it.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">23</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the command that checks each step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Write <code>test_move_is_event_identical</code> against today&rsquo;s code. Save the &sect;05 corpus replay results.</td><td class="wrap">The test passes on M10 code</td></tr>
+        <tr><td class="mono">1</td><td class="wrap">The move (&sect;07)</td><td class="wrap">Event-identical. Six fixtures identical. Free suite green.</td></tr>
+        <tr><td class="mono">2</td><td class="wrap">Exchanges, state and requests (&sect;08&ndash;&sect;10)</td><td class="wrap"><code>test_three_exchanges_*</code>, <code>test_requests_*</code>, <code>test_exchange_state_resets</code>. Fixtures still identical.</td></tr>
+        <tr><td class="mono">3</td><td class="wrap">Events and registry (&sect;11&ndash;&sect;12)</td><td class="wrap"><code>test_events.py</code> all green</td></tr>
+        <tr><td class="mono">4</td><td class="wrap">Store, lock and crash safety (&sect;13&ndash;&sect;14)</td><td class="wrap"><code>test_one_writer</code>, <code>test_torn_tail_and_atomic_blobs</code>, <code>test_trace_redaction</code></td></tr>
+        <tr><td class="mono">5</td><td class="wrap">Interrupt, and recorded interrupts (&sect;15&ndash;&sect;16)</td><td class="wrap"><code>test_interrupt_*</code>, <code>test_interrupted_sessions_replay</code>, <code>test_foreign_cancel_propagates</code>, <code>test_cancel.py</code></td></tr>
+        <tr><td class="mono">6</td><td class="wrap">Rebuild, resume and crash recovery (&sect;17&ndash;&sect;20)</td><td class="wrap"><code>test_resume_*</code>, <code>test_kill9_then_resume</code>. The corpus replay diff is unchanged.</td></tr>
+        <tr><td class="mono">7</td><td class="wrap"><code>hx chat</code> and the renderer (&sect;21)</td><td class="wrap"><code>test_render_golden</code>, then a manual session like the transcript, then the live check</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># the free checks, every step</span>
+source .venv/bin/activate
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+python evals/test_session.py
+python evals/test_events.py
+python evals/test_cancel.py
+python evals/test_trace_redaction.py
+
+<span class="dim"># by hand, in a scratch workspace, with a scratch HX_HOME</span>
+export HX_HOME=/tmp/hx-demo
+./hx chat --workspace /tmp/demo
+./hx chat --continue --workspace /tmp/demo
+./hx trace show $(ls -t /tmp/hx-demo/projects/*/*.jsonl | head -1)
+
+<span class="dim"># the live check: about one cent, never in the free suite</span>
+python evals/live_resume_cache.py</pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">24</span>Definition of done</h2>
+  <p class="sub">The milestone plan&rsquo;s four items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch says: a 3-turn scripted conversation replays byte-identically; after a <code>kill -9</code> and a resume, the first request gets a cache hit and the histories are equal; an interrupt during a long tool call leaves the session idle within 1 s with valid history; every M0&ndash;M10 replay fixture still passes. The list below keeps all four, tightens the interrupt to the spec&rsquo;s 500 ms, and adds what this tutorial found along the way.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 10</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>The move changed nothing</b><span><code>test_move_is_event_identical</code> passes. All six fixtures replay identically. The free suite is green. The &sect;05 corpus replay gives the same result list before and after the milestone, divergences included.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Many exchanges, one history (SES-1)</b><span>A 3-exchange scripted conversation runs. Exchange 2&rsquo;s request contains exchange 1. The recording replays with no divergence, per-exchange outcomes included.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>One event stream (SES-2)</b><span>Every emitted kind is in <code>KINDS</code>, with no dead kinds. The bus delivers what the file holds, in order, with the same redaction. The golden rendering of <code>g1_session</code> is stable.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Interrupt (SES-3)</b><span>At each of the four phases: idle within 500 ms, 0 surviving processes, every call answered (I1), the next <code>send()</code> works, and the recording replays (I6). The event loop is never blocked by the kill. A foreign cancel still propagates.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Crash-safe persistence (SES-5)</b><span><code>kill -9</code> mid-model and mid-tool both leave a readable file. A torn tail is tolerated and removed on reopen. Blobs are written atomically. A second writer is refused, and a stale lock is taken over.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Resume rebuilds the conversation (SES-6)</b><span><code>--continue</code> and <code>--resume</code> work. The resumed history equals the closed one. A crashed exchange is recorded as <code>interrupted{why: crash}</code>, and the file then replays as an ordinary session.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Resume keeps the prefix, and the cache (SES-6)</b><span>Offline: the first resumed request is byte-identical to the last pre-close request up to the new message. Live: <code>cached_tokens</code> &gt; 0 on that request when resumed within the provider&rsquo;s cache lifetime, with the number written into the README.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Resume refuses what it cannot rebuild</b><span>Header-only traces and traces today&rsquo;s harness does not replay raise <code>CannotResume</code>, naming the first divergence. Nothing is guessed.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Limits are safety nets (SES-9)</b><span>Round caps are per exchange: 200 for <code>hx chat</code>, 25 recorded for the Gym. A 60-round exchange completes, and a runaway stops at the cap with the session still usable. Requests survive compaction verbatim.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Observability holds (OBS-1, OBS-5)</b><span><code>hx trace show</code> and <code>stats</code> read multi-exchange, interrupted and resumed sessions, wherever they live. <code>test_trace_redaction</code> covers the new events and the <code>~/.hx</code> store, and no project key contains the home directory.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">25</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M11 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M11 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td><code>send()</code> while busy raises <code>SessionBusy</code></td><td class="wrap">Queued messages (SES-4) need a place in the round loop to enter. &sect;08&rsquo;s structure gives them one: between tool batches.</td><td class="mono"><span class="pill m">M15</span></td></tr>
+        <tr><td>Asks are denied in <code>hx chat</code></td><td class="wrap">As in every hx session since M3. Approvals need rules to save into (M13) and a dialog (M15).</td><td class="mono"><span class="pill m">M13 M15</span></td></tr>
+        <tr><td><code>hx chat</code> is a line-mode scaffold</td><td class="wrap">It exists to exercise the engine. Line editing, history and the footer belong to the real prompt.</td><td class="mono"><span class="pill m">M12 M15</span></td></tr>
+        <tr><td>A resumed session keeps its start date</td><td class="wrap">The cache over the calendar (&sect;17). A dated reminder at the tail fixes it without moving the prefix.</td><td class="mono"><span class="pill m">M16</span></td></tr>
+        <tr><td>Edits to <code>HX.md</code> do not reach an open session</td><td class="wrap">I3. A reload must be an explicit, costed action, not a side effect.</td><td class="mono"><span class="pill m">M16</span></td></tr>
+        <tr><td>Resuming on another model misses the cache silently</td><td class="wrap">It is recorded in <code>session_resumed.model</code>. Showing the cost before switching is <code>/model</code>&rsquo;s job.</td><td class="mono"><span class="pill m">M16</span></td></tr>
+        <tr><td>No fork, rename or session list</td><td class="wrap">SES-7 and SES-8 are P1, and they share M17&rsquo;s machinery (rewind points are exchange boundaries).</td><td class="mono"><span class="pill m">M17</span></td></tr>
+        <tr><td><code>~/.hx/projects</code> grows forever</td><td class="wrap">Sessions are small (median 8.5 KB, largest 491 KB). Retention arrives with checkpoints, under one <code>cleanupPeriodDays</code>.</td><td class="mono"><span class="pill m">M17</span></td></tr>
+        <tr><td>A crash orphans the running tool&rsquo;s processes</td><td class="wrap">The process group is not in the trace, so resume cannot find it. <code>test_kill9_then_resume</code> asserts the orphan exists, so the gap stays visible.</td><td class="mono"><span class="pill m">M20</span></td></tr>
+        <tr><td>Subscriber queues are unbounded</td><td class="wrap">No subscriber floods yet. Text deltas will, and only display-only kinds may ever be dropped.</td><td class="mono"><span class="pill m">M14</span></td></tr>
+        <tr><td><code>fsync</code> once per exchange, not per event</td><td class="wrap">A power cut loses at most the running exchange, and resume already handles that as a crash.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>Old traces that do not replay cannot be resumed</td><td class="wrap">2 of the 6 longest recorded sessions. Migrating traces across harness versions is its own problem, and a refusal is honest.</td><td class="mono"><span class="pill w">open</span></td></tr>
+        <tr><td>No progress detector inside an exchange</td><td class="wrap">The existing breakers plus a 200-round cap bound the damage. M18&rsquo;s task list gives a progress signal to build a detector on.</td><td class="mono"><span class="pill m">M18</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">26</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them one invariant broken quietly</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">every fixture diverges on prefix after step 1</td><td class="wrap">The move changed the system text or the tool order, usually extensions concatenated in a new order. Diff <code>session_start</code> from a <code>FakeModel</code> run before and after the move.</td></tr>
+        <tr><td class="mono">provider 400: tool_use ids without tool_result</td><td class="wrap">I1 broken. An interrupt or crash path skipped <code>unanswered()</code>. Check that <code>at="tools"</code> answers every call, and that a crash in the tools phase becomes a <code>ReplayInterrupt</code>, not an overrun. OpenAI&rsquo;s wording is &ldquo;an assistant message with tool_calls must be followed by tool messages&rdquo;.</td></tr>
+        <tr><td class="mono">after a compaction, the agent forgets what was just asked</td><td class="wrap">The requests are missing from the block. <code>send()</code> must call <code>requests.observe()</code>, and <code>render_block()</code> must receive the render (&sect;10).</td></tr>
+        <tr><td class="mono">exchange 2 overflows the budget, or never compacts</td><td class="wrap">The new user message is not in <code>appended</code>, or the projection anchor was reset per exchange (&sect;09).</td></tr>
+        <tr><td class="mono">a stop rejection in exchange 1 ends exchange 3 early</td><td class="wrap"><code>rejections</code> lives on the session. Move it to the exchange state.</td></tr>
+        <tr><td class="mono">Ctrl-C ends the whole session</td><td class="wrap">The flag is not set before <code>cancel()</code>, so the handler took the foreign path. Or the SIGINT handler was never installed and Python&rsquo;s default raised <code>KeyboardInterrupt</code>.</td></tr>
+        <tr><td class="mono">a parent waits forever for a cancelled subagent</td><td class="wrap">A foreign <code>CancelledError</code> was swallowed. Only consume it when the interrupt flag says it is yours.</td></tr>
+        <tr><td class="mono">the screen freezes ~0.3 s on every interrupt</td><td class="wrap">The cancel path still calls <code>kill_group</code> on the loop thread (&sect;15).</td></tr>
+        <tr><td class="mono">replay of an interrupted session serves the wrong reply</td><td class="wrap"><code>RecordedModel</code> did not consult the oracle before indexing, so the next exchange&rsquo;s reply answered the interrupted request (&sect;16).</td></tr>
+        <tr><td class="mono">CannotResume on a session made a minute ago</td><td class="wrap">Something read today&rsquo;s value instead of the recorded one: <code>HX.md</code>, the date, a component, or the round cap (I5). The divergence kind names which layer.</td></tr>
+        <tr><td class="mono">resume works, but cached_tokens is 0</td><td class="wrap">The cache expired (resume sooner), the model changed, or the provider does not cache. Run the offline proof first. If that passes, the bytes are right.</td></tr>
+        <tr><td class="mono">Locked, but no hx is running</td><td class="wrap">A stale lock whose pid now belongs to another process. Delete <code>&lt;session&gt;.lock</code>. This is rare, because pids recycle slowly.</td></tr>
+        <tr><td class="mono">two session_end events in one file</td><td class="wrap">Expected after a resume: one per segment. Readers take the last, and <code>hx trace stats</code> sums the segments.</td></tr>
+        <tr><td class="mono">hx trace show cannot find a chat session</td><td class="wrap"><code>resolve()</code> only searches <code>traces/</code> and the fixtures. Add the current project&rsquo;s store directory (OBS-1).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">27</span>What M12 changes</h2>
+  <p class="sub">Print mode is three calls on the object this milestone built</p>
+  <div class="measure">
+    <p>M12&rsquo;s <code>hx -p "prompt"</code> is <code>open()</code>, one <code>send()</code> and <code>close()</code>, with the result printed as text or JSON. <code>--output-format stream-json</code> is <code>events()</code> written one JSON object per line, because the stream already has the shape the spec&rsquo;s HDL-2 asks for. <code>--input-format stream-json</code> is a <code>send()</code> per input line. <code>--continue</code> and <code>--resume</code> are this milestone&rsquo;s, unchanged. The exit codes, SIGTERM handling and <code>permission_denials</code> are new. Most of all, M12 turns &sect;22&rsquo;s scripted sessions into <strong>the CLI&rsquo;s own test bed</strong>: every later milestone is checked by scripting a conversation through <code>hx -p</code> against a recorded model, at no cost.</p>
+    <p>Look back at what made this milestone possible. M1 wrote an append-only log and a program that rebuilt a session from it. M4 recorded the environment, M9 recorded the nonce, and M10 archived the prompts, each so that replay could be exact. None of them was built with resume in mind, and resume needed all of them. Exactness built for testing became a product feature here, and that is how the measured approach pays off.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 11 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;3, &sect;9, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0&ndash;&sect;2, &sect;19, &sect;20) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M11), with Book chapters 1.1, 1.3, 1.4, 1.8, 2.8 and 3.1, and the papers and docs in &sect;02.</p>
+  <p>M11 is not built yet. The code in this tutorial is the design for the build, written against hx at <code>1a67ab1</code> (M10 plus the publishing commit), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit, offline and at no cost, by read-only scripts over hx&rsquo;s 2,323 local trace files and by cancelling sandboxed commands on the author&rsquo;s laptop. The terminal transcript in &sect;21 is illustrative. The definition of done states targets. The README&rsquo;s M11 section will record what the build measured, and a &ldquo;notes from building&rdquo; section will be added here afterwards, as for M8&ndash;M10. Previous: <a href="m10-evolution-seed.html">M10 &mdash; Evolution seed</a> · <a href="index.html">all walkthroughs</a>.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m11-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
