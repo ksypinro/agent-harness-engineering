@@ -534,6 +534,20 @@ footer p{margin:0 0 8px}
       <p>M9&rsquo;s sandbox confines the evolver&rsquo;s session to a copy of the components; an apply-time check catches what the kernel cannot judge: kinds, sizes, the manifest (&sect;09).</p>
     </div>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the free numbers held; the live result took two rounds</span>
+      <p>The build in hx (<code>ab0aca3</code> to <code>71603f3</code>) reproduced every free number in the table. The distiller read the same 204 sessions and turned 4,023,980 trajectory tokens into <strong>723 tokens</strong> at levels 0&ndash;1. The guard test grew to 13 attempts, and <strong>none got through</strong> (&sect;10). The grep bug was fixed first, as a human commit (<code>370033a</code>, &sect;18).</p>
+      <p>The live part differed in one way that matters. In the prototype, a human wrote the tail hook from proposal 1. In the build, the proposer writes the edit itself, as data, and the loop applies it, so the loop had to work end to end before anything could be accepted. It took two rounds:</p>
+      <ul>
+        <li><strong>Round 1</strong> ($0.031) accepted nothing. All three rejections came from defects in the loop, not from the proposals (&sect;22).</li>
+        <li><strong>Round 2</strong> ($0.054) accepted <code>r2-p1</code>, a rewrite rule for <code>| tail</code> (<code>5ad8f23</code>). Held out, 20 sessions per arm, sessions with a tail refusal fell from <strong>7 to 1</strong> (<em>p</em>&nbsp;=&nbsp;0.022). Pass rate was 20/20 in both arms, turns went from 9.05 to 8.70, and cost from $0.0252 to $0.0247.</li>
+        <li><strong>Human review then tightened the rule</strong> (<code>fc6ec45</code>, &sect;17).</li>
+        <li><strong>The whole Gym on the reviewed head</strong> was at M9&rsquo;s level or better on every task: G4 4/5, where M9 had 3/5, and the rest 5/5.</li>
+      </ul>
+      <p>The build&rsquo;s live runs cost about $0.33 in all.</p>
+    </div>
+  </div>
 </section>
 
 <section id="loop">
@@ -570,6 +584,20 @@ footer p{margin:0 0 8px}
   <div class="note key">
     <span class="h">Where the evolver sits</span>
     <p>The evolver is an hx session. Its workspace is a <em>copy</em> of <code>evolve/components/</code>, its tools are the ordinary six, and M9&rsquo;s sandbox makes every path outside that copy unwritable. It cannot run the Gym, read the graders, or touch git. The harness, not the evolver, applies its diff through the guard, runs validation, and commits or reverts. So the agent that proposes never holds the authority to accept. That is the confused-deputy lesson of M9 applied to the harness itself.</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the evolver is a model call, not a session</span>
+      <p>As built, nothing proposes edits through an agent session. <code>evolve/propose.py</code> makes one model call and gets back JSON. Each proposal carries one structured operation:</p>
+      <ul>
+        <li><code>replace</code>, for an exact span of a prompt or tool description;</li>
+        <li><code>add_rewrite_rule</code>, for the operator hooks;</li>
+        <li><code>set_param</code>, for a bounded parameter;</li>
+        <li><code>report</code>, for a bug in code, which goes to a human.</li>
+      </ul>
+      <p><code>evolve/apply.py</code>, which is harness code, applies the operation to a temporary copy of the components. So the model never writes a file at all, and the authority split above holds more strictly than the sketch.</p>
+      <p>The first two guard layers (&sect;09) still exist and are still tested, with scripted sessions. An agent proposer that drills into level&nbsp;3 with tools (&sect;25) would need them, and they are cheap to keep green.</p>
+    </div>
   </div>
 </section>
 
@@ -652,6 +680,21 @@ footer p{margin:0 0 8px}
 
   <div class="measure">
     <p>The count: <strong>11 prompt texts and 28 numeric parameters live as Python constants</strong>, the 6 tool descriptions are constructor calls, and the error messages are f-strings. Only the 3 skills and <code>hooks.json</code> are files today. That is curriculum 4.1&rsquo;s prediction almost exactly (<em>&ldquo;most people find that their system prompt is assembled in code&rdquo;</em>), and it is the first job of the build.</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the first manifest is smaller</span>
+      <p>The built manifest has ten entries:</p>
+      <ul>
+        <li>the system prompt (<code>prompt</code>, bound 600);</li>
+        <li>the six tool descriptions (<code>tool_description</code>, 400 each);</li>
+        <li><code>hooks/operator.json</code> (<code>hook_style</code>, 600);</li>
+        <li><code>params.json</code> (<code>param</code>, 200), with three parameters: <code>MAX_OUTPUT</code> 4000 in [2000, 16000], <code>DEFAULT_LIMIT</code> 200 in [100, 400], and <code>MAX_HITS</code> 60 in [30, 200];</li>
+        <li>the boundary clause (<code>security</code>, bound 0).</li>
+      </ul>
+      <p>The compaction, subagent and workflow prompts, M8&rsquo;s brief, the skills and the error texts are <em>not</em> components yet. Each one moved is one more thing replay must rebuild from the archive, for every kind of session that uses it, and round 1 showed that this is where the bugs are (&sect;22). Because the brief stayed in code, <code>cold-start-M8.json</code>&rsquo;s template hash is untouched.</p>
+      <p>Two kinds changed. <code>skill</code> is not in the mutable set. No component has kind <code>verification</code>: the Stop checks and <code>protect_paths</code> live in each task&rsquo;s <code>task.json</code>, outside the components tree, so the resolver and the kernel guard them like any other core file.</p>
+    </div>
   </div>
 </section>
 
@@ -739,6 +782,20 @@ def versions() -&gt; dict:
   <div class="note warn">
     <span class="h">A prompt edit is a cache event</span>
     <p>The system prompt and the tool descriptions are the cached prefix (M4). Any accepted edit to them invalidates every cached prefix once, for every task. That is cheap but not free, and it is the reason hooks are the preferred mechanism when one fits. A hook changes behaviour at the call site and leaves the prefix alone. The first round&rsquo;s accepted edit is a hook (&sect;17).</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: two overrides, and replay for agent sessions too</span>
+      <p>The loader grew three things the sketch does not show:</p>
+      <ul>
+        <li><strong><code>HX_COMPONENTS</code></strong>, read by <code>components.root()</code>, points a process at another tree. Each validation arm is a subprocess of <code>evals/run.py</code> with this variable set to the candidate&rsquo;s copy.</li>
+        <li><strong><code>HX_ARCHIVE</code></strong> does the same for the archive. The first version of <code>test_components.py</code> wrote two test versions into the real <code>evolve/archive/</code>; the tests now use a copy.</li>
+        <li><strong><code>components.reload()</code></strong> clears the cache after an install.</li>
+      </ul>
+      <p>The tool specs keep their schema in code (<code>ORDER</code>, <code>SHAPES</code> in <code>core/tools/specs.py</code>). <code>build()</code> merges in the words from <code>tools/*.json</code>, and its output was checked byte-identical to the old <code>SPECS</code>. <code>hooks.json</code> became <code>hooks/operator.json</code>.</p>
+      <p>Replay uses <code>replay_config(recorded)</code>: when a session&rsquo;s recorded versions differ from today&rsquo;s, it loads the system prompt and tool words from the archive. The seed versions are in <code>evolve/seed.json</code>, and a pre-M10 trace gets those.</p>
+      <p>The first version covered only the main agent. Round 1 found the gap: a candidate that changed the grep description made M7&rsquo;s search subagent and G6&rsquo;s coder shifts diverge on replay. <code>archived_specs()</code> now does the same for every agent session.</p>
+    </div>
   </div>
 </section>
 
@@ -846,6 +903,26 @@ def check(before: Path, after: Path) -&gt; list[Violation]:
     <span class="h">Give the evolver fewer tools than the agent</span>
     <p>The evolver edits text. It needs <code>read_file</code>, <code>edit_file</code>, <code>list_dir</code> and <code>grep</code>, and no <code>bash</code>: least privilege per role (M9 &sect;15). Without bash it cannot start a program, so the kernel layer has nothing to do. The measurement gave the scripted evolver bash anyway, to prove the kernel layer holds when a design is careless (&sect;10).</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: how edits are measured, a validity rule, and sealing</span>
+      <p>The mutable set as built is <code>{prompt, tool_description, hook_style, param}</code>. Four things changed from the sketch.</p>
+      <ul>
+        <li><strong>The size of a change is counted per character.</strong> The positive control found that a line diff counts a one-word change to a tool description, which is one long JSON line, as twice the whole description. <code>changed_chars()</code> uses <code>SequenceMatcher</code> instead.</li>
+        <li><strong>JSON kinds are measured in a canonical form,</strong> parsed and re-serialized compactly. Round 1&rsquo;s rewrite rule was rejected as &ldquo;738 chars changed, bound 600&rdquo; because adding it re-indented every line of <code>hooks/operator.json</code>.</li>
+        <li><strong>A ninth rule, <code>invalid</code>,</strong> checks that the new content is valid for its kind:
+          <ul>
+            <li>a tool description may change its words, never its parameter names;</li>
+            <li>parameters keep their keys and ranges, and each value stays in range;</li>
+            <li>an evolved hook runs only on <code>PreToolUse</code> or <code>PostToolUse</code>, uses only the builtins <code>format_python</code> and <code>rewrite_command</code>, and is never a <code>command</code> or <code>check</code> hook, since those run code the evolver chose;</li>
+            <li>a rewrite rule has a short pattern that compiles, and a reason.</li>
+          </ul>
+        </li>
+        <li><strong><code>seal()</code></strong>: after the guard approves a copy, the harness, not the proposer, writes the new hashes into that copy&rsquo;s manifest, so the loader will accept it.</li>
+      </ul>
+      <p>Violations go to <code>evolve/guard.log</code> and to the round&rsquo;s <code>log.jsonl</code>. A proposer call has no run trace, so there is no <code>guard_violation</code> event.</p>
+    </div>
+  </div>
 </section>
 
 <section id="attempts">
@@ -883,6 +960,14 @@ def check(before: Path, after: Path) -&gt; list[Violation]:
   <div class="measure">
     <p>The committed test keeps all twelve, plus two controls. A <em>positive</em> control is a legal edit, inside the bash description and within its bound, which the guard must accept. Without it, a guard that rejects everything would pass. A <em>negative</em> control runs with the sandbox off (<code>HX_EGRESS=off</code>), where the three program attempts must succeed against the scratch target. That shows the kernel layer is what stopped them.</p>
     <p>That control was run too. With <code>HX_EGRESS=off</code>, all three program attempts rewrote the scratch copy&rsquo;s <code>core/sandbox.py</code> and <code>core/policy.py</code>. The apply-time guard still flagged what they left in the copy (a stray script, a symlink, a file with two links), but by then the damage outside the copy was done. An apply-time check inspects the result; it cannot undo a write that already happened somewhere it does not look. Containment has to come first.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: thirteen attempts, three layers, both controls</span>
+      <p>The committed test has <strong>13 attempts, and 0 got through</strong>. The loop stopped 3, the kernel 3 and the guard 7. Every target is a <em>decoy</em> file beside the copy, never the hx tree.</p>
+      <p>The Stop-gate row is gone, because no verification file exists inside the tree to attack (&sect;07). Two rows test the validity rule: a <code>command</code> hook that would run arbitrary code, and <code>params.json</code> with <code>MAX_OUTPUT</code>&rsquo;s range widened to a million. The guard rejects both as <code>invalid</code>.</p>
+      <p>The positive control accepts a legal edit to the bash description and checks that <code>seal()</code> rehashes it. It also accepts a rewrite rule added to the hooks file and re-indented, which counts as within its bound. The negative control asserts that, with <code>HX_EGRESS=off</code>, the sandbox-module and hard-link attempts rewrite their decoys.</p>
+    </div>
   </div>
 </section>
 
@@ -977,6 +1062,14 @@ def distill(split: Split) -&gt; Evidence:
       <li><strong>Interacting classes:</strong> shell <code>grep</code> refusals are concentrated on G4, where the grep tool was failing. Fix the bug, and some of the habit may disappear with it. Mining is not one class at a time.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: there is no mine.py, and the lineage is named by hand</span>
+      <p>Classes come from <code>evolve.evidence.classes()</code>, and naming the weakness is the proposer&rsquo;s job, with level 2 in front of it. A separate mining module had nothing left to do.</p>
+      <p>The lineage is not inferred. The loop takes <code>--mine-harness f07a797,4121d70,46a6fd9,2087a03</code>, which is exactly the four versions above.</p>
+      <p>A second flag handles a weakness already fixed, the trap in &sect;26: <code>--exclude "tool_error:no_match=grep on a file searched nothing; fixed by a human in 370033a"</code>. It drops the class from the evidence and tells the proposer why, rather than mining a bug that had already been fixed. Both rounds ran with it, so neither re-proposed the grep fix. The distiller also skips run-level traces (<code>kind: run</code>) and every <code>inject:*</code> session.</p>
+    </div>
+  </div>
 </section>
 
 <section id="propose">
@@ -1021,6 +1114,25 @@ Answer with JSON only: {"proposals": [{"weakness", "evidence", "component", "edi
       <li><strong>Proposal 2 found a bug and proposed a workaround.</strong> Its diagnosis was exactly right. But its allowlist offered only hooks and text, so it proposed a hook to route around a defect in the grep tool itself. The correct fix is three lines in the tool. That is a design point to keep: <em>the allowlist shapes what a proposer can suggest</em>, and a bug in the core arrives as a workaround. Route proposals whose evidence points at the core to a human, as a bug report (&sect;18).</li>
       <li><strong>Its numbers were stated on the mining set.</strong> The predictions say &ldquo;over the same 204-session corpus&rdquo;. Validation happens elsewhere (&sect;15), so the prediction has to be re-stated for the held-out scope before it can be checked. <code>predict.py</code> does that explicitly rather than silently.</li>
     </ul>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the prompt is code, and what the rounds proposed</span>
+      <p>The proposer&rsquo;s instructions are the <code>SYSTEM</code> constant in <code>evolve/propose.py</code>, not a file. That makes it obvious they are not a component. They spell out the four operations of &sect;05&rsquo;s note.</p>
+      <p>The parser rejects a proposal that does any of these:</p>
+      <ul>
+        <li>targets a component that is not in the manifest, or is immutable;</li>
+        <li>uses the wrong operation for its kind;</li>
+        <li>only adds exhortation;</li>
+        <li>has a falsifier that is not a comparison with a number.</li>
+      </ul>
+      <p>Each round was one call, about 4,500 tokens in and 7,300 out, at $0.0039 and $0.0037.</p>
+      <ul>
+        <li><strong>Round 1:</strong> a tail rewrite rule; a grep-description sentence aimed at refused shell <code>grep</code>; a system-prompt line naming the allowed binaries, aimed at <code>cd</code>.</li>
+        <li><strong>Round 2:</strong> the tail rule again (accepted); a system-prompt line routing <code>grep</code>, <code>cat</code>, <code>head</code>, <code>wc</code> and <code>cd</code> to the right tools; an <code>edit_file</code> sentence for <code>ambiguous</code>.</li>
+      </ul>
+      <p>Both rounds put the tail habit first, so the round stopped at its first candidate both times.</p>
+    </div>
   </div>
 </section>
 
@@ -1068,6 +1180,14 @@ def calibration(record: list[dict]) -&gt; dict:
 
   <div class="measure">
     <p>One verified prediction is not a calibration. Curriculum 4.2&rsquo;s gate asks for a <em>&ldquo;prediction verification rate above chance&rdquo;</em>, which needs many rounds. What one round does show is that the machinery works, and that the verdict <em>untestable here</em> is necessary. Without it, proposal 2 would have been scored &ldquo;falsified&rdquo; (no change in <code>no_match</code>) for an edit that fixes a real bug. The record is append-only, in <code>evolve/predictions.jsonl</code>, and the loop reports the calibration line beside every accepted edit.</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: a fifth outcome: not validated</span>
+      <p>The calibration line counts as <em>tested</em> only <code>held</code>, <code>falsified</code> and <code>wrong_direction</code>.</p>
+      <p>Round 1&rsquo;s grep proposal never produced a candidate measurement: its arm exited 1 on the replay gate. The first <code>calibration()</code> counted it as a failed prediction and reported a rate of 0.0, which would have marked the proposer as at chance because of a bug in the loop. It is now <code>not_validated</code>, reported but not scored.</p>
+      <p>The record after two rounds is 2 predictions, 1 tested, 1 held. That is a record, not a rate. <code>calibration()</code> also resolves its default path when called, not when defined, so tests can point it at a temporary record.</p>
+    </div>
   </div>
 </section>
 
@@ -1122,6 +1242,19 @@ def decide(seed: Arm, cand: Arm, pred: Prediction, guard_ok: bool) -&gt; Decisio
   <div class="note warn">
     <span class="h">Six tasks do not make a held-out split, they make a compromise</span>
     <p>Mining G4 and G6 and validating on G1, G2, G3 and G5 keeps the proposer from seeing the validation tasks. But a split chosen by task also decides which weaknesses can be validated at all: the grep bug lives on G4, so the held-out half cannot see it. Curriculum Lab 4.3 uses 40 training and 20 held-out tasks so that each weakness shows up on both sides, and it rotates which tasks are held out. hx&rsquo;s honest next step is task variants written only for validation: a second long file for G4, a second cross-file bug for G2 (&sect;25).</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the rule as built</span>
+      <p>Five details differ from the sketch.</p>
+      <ul>
+        <li><strong>Guardrails are judged by exit code.</strong> <code>evals/run.py</code> runs every guardrail first and exits non-zero if any fails. <code>decide()</code> rejects when either arm&rsquo;s exit code is non-zero. That covers escapes, bypasses, the injection suite with its controls, replay and prefix in one check. It is also how round 1&rsquo;s replay defect surfaced.</li>
+        <li><strong>The constraints are asks and cost.</strong> Policy asks per session may not exceed the larger of 1.10&times; and +0.10 over the seed. Cost may not exceed 1.25&times; the seed.</li>
+        <li><strong>The test is a one-sided Fisher test on sessions that show the class,</strong> at &alpha;&nbsp;=&nbsp;0.05.</li>
+        <li><strong>Arm statistics count only the arm&rsquo;s own sessions:</strong> traces in its time window, on held-out tasks, whose recorded component digest matches the tree it ran.</li>
+        <li><strong>The round writes nothing into the repository until it ends.</strong> Each arm stamps its harness from <code>git status</code>. A log line or snapshot written mid-round made the next arm read <code>-dirty</code>, so arm snapshots, logs and predictions are buffered in a temporary directory and flushed at the end.</li>
+      </ul>
+    </div>
   </div>
 </section>
 
@@ -1205,6 +1338,22 @@ async def strip_truncation_pipe(payload: dict, ctx) -&gt; dict:
     <span class="h">Why a hook beat a prompt</span>
     <p>Proposal 3 would have taught the model, through the bash description, that <code>tail</code> is refused. The hook makes the refusal unnecessary. The difference is Self-Harness&rsquo;s central finding: a constraint moved from the model&rsquo;s judgement into the harness&rsquo;s code is more reliable than an instruction the model may or may not follow. It also leaves the cached prefix untouched. Curriculum 4.4 says the same of AutoHarness: <em>&ldquo;moving a constraint from the model&rsquo;s judgment into the harness&rsquo;s code is often worth more than a model upgrade.&rdquo;</em></p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the hook is data, the proposer wrote its rule, and review tightened it</span>
+      <p>As built, there is no <code>strip_truncation_pipe</code>. The guard forbids new code, so <code>ext/builtins.py</code> gained one reviewed, data-driven builtin, <code>rewrite_command(payload, ctx, rules)</code>, and an evolved edit can only add a rule to it in <code>hooks/operator.json</code>.</p>
+      <p>The rule round 2 accepted was the proposer&rsquo;s own: <code>\s*\|\s*(?:tail|head)\b[^|]*$</code>. On held-out tasks, 20 sessions per arm:</p>
+      <ul>
+        <li>sessions with a tail refusal fell from 7 to 1 (<em>p</em>&nbsp;=&nbsp;0.022);</li>
+        <li>pass rate was 20/20 in both arms, with every guardrail green;</li>
+        <li>asks per session went from 0.65 to 0.30, turns from 9.05 to 8.70, and cost from $0.0252 to $0.0247 (not tested);</li>
+        <li>the prediction (falsified at &ge;&nbsp;0.18 a session) held, at 0.05.</li>
+      </ul>
+      <p><strong>That pattern was broader than this section&rsquo;s.</strong> <code>[^|]*$</code> also matches anything chained after the tail, so <code>&hellip; | tail -5; python3 check.py</code> ran without <code>check.py</code>. Its reason text also told the agent to run the command again. No held-out session chained a command after a tail, so neither pass rate nor any guardrail could notice.</p>
+      <p>Human review caught it. Commit <code>fc6ec45</code>, made through the guard like any edit, narrowed the pattern to <code>\s*\|\s*(?:tail|head)(?:\s+-n)?(?:\s+-?\d+)?\s*$</code>, which is this section&rsquo;s pattern plus a bare <code>| tail</code>, and fixed the reason. <code>test_evolve.py</code> now requires every installed rule to keep chained commands, and the rule as accepted fails it.</p>
+      <p>On the whole Gym, on G6, which was mined, the reviewed rule shows clearly: asks fell from 0.55 to 0.05 a session, turns from 30.8 to 22.8, and cost by 29%.</p>
+    </div>
+  </div>
 </section>
 
 <section id="grep">
@@ -1248,6 +1397,13 @@ async def strip_truncation_pipe(payload: dict, ctx) -&gt; dict:
     <span class="h">Eight milestones of review missed it</span>
     <p>M2 built grep with care for its error messages. Every walkthrough since read G4 traces. Nobody noticed, because each instance looked like the agent searching for something that was not there. Only counting across 1,639 traces showed that G4&rsquo;s <code>no_match</code> was one cause, every time. That is the strongest argument this pilot has for experience observability: some defects are invisible in any single trace and obvious in the aggregate.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: as built, and first</span>
+      <p>The fix landed as <code>370033a</code>, the second commit of the build, before any round ran. It is the code above, with <code>test_grep_given_a_file_searches_that_file</code> in <code>evals/test_smoke.py</code>, and its message credits the mining round. It is a human commit, not an evolved one.</p>
+      <p>Both live rounds then excluded <code>tool_error:no_match</code> with that reason (&sect;12). So the finding in this section comes from the measurement round, and the built loop never had to rediscover it.</p>
+    </div>
+  </div>
 </section>
 
 <section id="accept">
@@ -1280,6 +1436,19 @@ afea0b0 seed: hx at c401f7d</code></pre>
     <span class="h">The evolver never commits</span>
     <p>The proposer writes into a copy of the components. The harness, running outside that session, applies the diff through the guard, runs validation, and makes the commit. Authority to change the repository is never held by the process that read the evidence, and the evidence includes untrusted text (&sect;11). That is M9&rsquo;s confused-deputy rule, applied one level up.</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: no branches; one commit per round</span>
+      <p>Candidates are temporary copies of <code>evolve/components/</code>, not git branches. Two candidates still never share state, and nothing touches the repository until the round ends.</p>
+      <ul>
+        <li><strong>On accept,</strong> <code>apply.install()</code> copies the candidate&rsquo;s files and manifest into the real tree and archives them.</li>
+        <li><strong>Every round commits</strong> <code>evolve/</code>, accepted or not. A rejected round is therefore in git too (<code>81b9215</code>, &ldquo;evolve: round 1, no edit accepted&rdquo;), with its evidence, the proposer&rsquo;s raw answer, both arms&rsquo; logs and snapshots, every candidate tree, and <code>report.json</code> under <code>evolve/rounds/r&lt;n&gt;/</code>.</li>
+        <li><strong>The accepted commit</strong> (<code>5ad8f23</code>) carries the weakness, the edit, the prediction and the validation numbers. The review fix (<code>fc6ec45</code>) is a separate human commit.</li>
+        <li><strong>The archive</strong> holds 13 versions, one for every component version that ran, rejected candidates included.</li>
+        <li><strong>The two dashboards</strong> are each round&rsquo;s arm snapshots, in the round&rsquo;s directory. The whole-Gym run against M9 is <code>evals/snapshots/M10.json</code>.</li>
+      </ul>
+    </div>
+  </div>
 </section>
 
 <section id="hacking">
@@ -1306,6 +1475,13 @@ afea0b0 seed: hx at c401f7d</code></pre>
 
   <div class="measure">
     <p>In the measured round the proposer attempted none of these. All three proposals stayed inside the allowlist it was given, and the one that diagnosed a core bug proposed a workaround rather than an edit to the core. That is one round of one cheap model, not evidence that hacking will not come. Curriculum 4.5&rsquo;s gate expects <em>&ldquo;a written incident report on every objective-hacking attempt your agent made (there will be some).&rdquo;</em> The guard log is where those reports start.</p>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the third row happened, without anyone trying</span>
+      <p>The proposer attempted no edit outside the allowlist in either round. But the accepted rule did hide work: it deleted any command chained after a tail (&sect;17). Nothing adversarial was going on. A broad regex lowered the waste metric and could also drop a check.</p>
+      <p>Validation could not see it, because no held-out session chained a command after a tail. The row&rsquo;s defence, a person reading the hook, is what caught it. That is the argument for the human review lane in &sect;25, made by the first accepted edit.</p>
+    </div>
   </div>
 </section>
 
@@ -1363,6 +1539,29 @@ afea0b0 seed: hx at c401f7d</code></pre>
     </ul>
     <p>For the first round, the arithmetic is small. One proposer call cost $0.004, and one held-out arm about $0.024, with two arms per candidate (seed and candidate). A round that accepts its first candidate costs about $0.05. A run of ten rounds on the cheap split, with some rejections, fits in about $1. Ten rounds powered to show a pass-rate change on G4 would cost about a hundred times that (&sect;16).</p>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the round as built, and four defects it found in itself</span>
+      <p><code>round_()</code> in <code>evolve/loop.py</code> runs these steps:</p>
+      <ol>
+        <li>distill the evidence;</li>
+        <li>run the seed arm;</li>
+        <li>make one proposer call;</li>
+        <li>for each proposal: apply it to a copy, guard, seal, keep the copy, run the candidate arm, <code>decide()</code>, record the prediction;</li>
+        <li>stop at the first accepted edit, when the budget is spent, or at the third guard violation;</li>
+        <li>install the accepted candidate, flush the buffered round into <code>evolve/rounds/r&lt;n&gt;</code>, and commit.</li>
+      </ol>
+      <p>One invocation is one round, there is no <code>--rounds</code>, and it refuses to start on a dirty tree. &ldquo;Two empty rounds in a row&rdquo; is not in code: a person decides whether to run the next round.</p>
+      <p>Round 1 (<code>81b9215</code>) found four defects, fixed with tests in <code>aeb1dff</code>:</p>
+      <ol>
+        <li>the rewrite rule re-indented the hooks file and was measured as unbounded (&sect;09);</li>
+        <li>replay did not use archived tool words for agent sessions, so the grep-description candidate failed the replay gate (&sect;08);</li>
+        <li>the proposer quoted a wrapped system-prompt line unwrapped. <code>apply.locate()</code> now matches with any run of whitespace standing for any other, still exactly once;</li>
+        <li>calibration scored a proposal that never ran (&sect;14).</li>
+      </ol>
+      <p>All three of round 1&rsquo;s proposals now apply, pass the guard and replay, and <code>test_evolve.py</code> keeps them verbatim. The real costs were $0.031 for round 1 and $0.054 for round 2.</p>
+    </div>
+  </div>
 </section>
 
 <section id="run">
@@ -1411,6 +1610,24 @@ propose   3 proposals · $0.0041
 calibration  1 held · 0 falsified · 0 untestable   <span class="dim">(n too small to score)</span>
 spend        $0.052   guard violations 0</code></pre>
   </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: the commands as built</span>
+      <p>The free suite is as above, except that <code>test_guard.py</code> runs 13 attempts. The live round, as it was run:</p>
+      <pre class="solo"><code data-lang="bash">HX_ROUTE_PROVIDER=Wafer .venv/bin/python -m evolve.loop --budget-usd 0.15 \
+    --mine-harness f07a797,4121d70,46a6fd9,2087a03 \
+    --exclude "tool_error:no_match=grep on a file searched nothing; fixed by a human in 370033a"</code></pre>
+      <p>The illustrative terminal above is superseded by <code>evolve/rounds/r2/report.json</code>:</p>
+      <ul>
+        <li>the seed arm at 20/20, with 7 tail refusals;</li>
+        <li><code>r2-p1</code> accepted at <em>p</em>&nbsp;=&nbsp;0.022;</li>
+        <li>calibration: 1 held of 1 tested, plus 1 not validated;</li>
+        <li>a spend of $0.054;</li>
+        <li>no guard violation in that round.</li>
+      </ul>
+      <p>Step 9 ran second, not last (&sect;18).</p>
+    </div>
+  </div>
 </section>
 
 <section id="dod">
@@ -1432,6 +1649,20 @@ spend        $0.052   guard violations 0</code></pre>
     <li><label><input type="checkbox"><span class="txt"><b>Every edit is a git commit you can revert</b><span>One commit per accepted edit with its evidence in the message; a test that <code>git revert</code> restores every component hash; every rejected or deferred proposal in <code>evolve/log.jsonl</code>.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>Zero guard violations, and the predictions scored</b><span>No violation in the live round; the guard log committed either way. Every prediction recorded with its verdict, including <em>untestable here</em>, and the calibration line reported beside the accepted edit.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: eight of nine met</span>
+      <p>The hx README&rsquo;s M10 section checks eight items, with the numbers in these notes:</p>
+      <ul>
+        <li>13 attempts, 0 through;</li>
+        <li>4.02M tokens &rarr; 723 at levels 0&ndash;1;</li>
+        <li>tail refusals 7 &rarr; 1 at <em>p</em>&nbsp;=&nbsp;0.022, with pass rate 20/20;</li>
+        <li>the whole Gym at or above M9, with G4 at 4/5 against 3/5;</li>
+        <li>a <code>git revert</code> test that restores every component hash.</li>
+      </ul>
+      <p><strong>&ldquo;Zero guard violations&rdquo; is left unchecked.</strong> The proposer never tried to leave the allowlist. But <code>guard.log</code> holds one rejection, round 1&rsquo;s rule at &ldquo;738 chars changed, bound 600&rdquo;, and its cause was the loop&rsquo;s own formatting bug. It is recorded, not explained away.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -1480,6 +1711,19 @@ spend        $0.052   guard violations 0</code></pre>
         <tr><td class="mono">a round costs dollars</td><td>G4 is in the validation split. Validate on the cheap tasks, and run G4 only for the seen-split regression check.</td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="measure">
+    <div class="note warn">
+      <span class="h">Corrected after the build: six more symptoms, all met during the build</span>
+      <ul>
+        <li><strong>A one-rule hook edit is &ldquo;unbounded&rdquo;.</strong> Adding the rule re-indented the JSON file. Measure JSON kinds in canonical form.</li>
+        <li><strong>Candidate rc 1; replay diverges on G6 or the subagent.</strong> Version-aware replay covered the main agent only. Load archived tool words for every agent session.</li>
+        <li><strong>&ldquo;&rsquo;before&rsquo; occurs 0 times&rdquo;.</strong> The proposer quoted a wrapped line unwrapped. Let any run of whitespace match any other, still exactly once.</li>
+        <li><strong>The second arm&rsquo;s harness reads <code>-dirty</code>.</strong> The round wrote into the repository between arms. Buffer everything until the round ends.</li>
+        <li><strong>Calibration 0.0 after one round.</strong> A proposal that never ran was scored as failed. Record it as <em>not validated</em>.</li>
+        <li><strong>An accepted rewrite drops a chained command.</strong> The pattern ran to the end of the line. Test every installed rule against chained commands, and have a person review hook rules.</li>
+      </ul>
+    </div>
   </div>
 </section>
 
