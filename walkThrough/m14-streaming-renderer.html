@@ -1,0 +1,1667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 14 — Streaming and the Renderer</title>
+<meta name="description" content="hx CLI track, milestone 14: streaming in every provider adapter, one fold per dialect so a streamed reply equals a non-streamed one, display-only previews that never reach the trace, and a dependency-free terminal renderer for Markdown, tool lines, collapsed output and diffs.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+.flow{counter-reset:f;list-style:none;padding:0;margin:22px 0}
+.flow li{counter-increment:f;position:relative;padding:0 0 0 38px;margin:0 0 12px}
+.flow li::before{content:counter(f);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:100px;background:var(--accent-soft);color:var(--accent);font:700 12px/24px ui-monospace,"SF Mono",Menlo,monospace;text-align:center}
+.vt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px}
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 14</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Show the work as it happens</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#words"><span class="n">03</span><span>Eight words to agree on</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M13 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#wire"><span class="n">07</span><span>Step 1: the wire formats</span></a>
+    <a href="#fold"><span class="n">08</span><span>Step 2: one fold, two feeds</span></a>
+    <a href="#adapters"><span class="n">09</span><span>Step 3: streaming adapters</span></a>
+    <a href="#retries"><span class="n">10</span><span>Step 4: retries and resets</span></a>
+    <a href="#previews"><span class="n">11</span><span>Step 5: the session publishes previews</span></a>
+    <a href="#proof"><span class="n">12</span><span>The hard question</span></a>
+    <a href="#renderer"><span class="n">13</span><span>Step 6: the renderer</span></a>
+    <a href="#markdown"><span class="n">14</span><span>Step 7: streaming Markdown</span></a>
+    <a href="#tools"><span class="n">15</span><span>Step 8: tool lines</span></a>
+    <a href="#diffs"><span class="n">16</span><span>Step 9: edit diffs</span></a>
+    <a href="#states"><span class="n">17</span><span>Step 10: retries, interrupts, asks</span></a>
+    <a href="#frontends"><span class="n">18</span><span>Step 11: the front ends</span></a>
+    <a href="#contract"><span class="n">19</span><span>The contract grows</span></a>
+    <a href="#tests"><span class="n">20</span><span>The tests</span></a>
+    <a href="#e2e"><span class="n">21</span><span>A streamed session, end to end</span></a>
+    <a href="#run"><span class="n">22</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">23</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">24</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">25</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">26</span><span>What M15 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M14 · Streaming and the event renderer</span>
+  <h1>Show the work as it happens, without changing what gets recorded</h1>
+  <p class="standfirst">Today a person watching hx sees nothing while the model thinks. Half the time that lasts a second and a half; one call in a hundred lasts 25 seconds; the longest recorded wait is 82. Then a whole reply appears at once, and tool calls show up as bare one-line summaries. This milestone streams every provider&rsquo;s reply as it is generated and builds the renderer that turns hx&rsquo;s event stream into a terminal you can read: Markdown, one line per tool call with its output folded, coloured diffs for edits, retries you can see. The hard part is not the drawing. It is keeping two promises at once. What the screen shows early must never change what the trace records, the gate judges or replay checks: a streamed reply has to be <em>the same message</em> as a non-streamed one, byte for byte, across two wire dialects and three providers. And everything drawn on the screen must converge to the record, even after a retry throws away half a reply.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>6&ndash;8 days</dd></div>
+    <div><dt>Measured first</dt><dd>12,727 responses</dd></div>
+    <div><dt>Spec</dt><dd>MOD-2, MOD-4, TUI-2&middot;3&middot;4&middot;10, HDL-2</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 392" role="img" aria-label="One model call, two paths. The provider sends a stream of chunks or events. A fold function per dialect turns them into two things. Deltas are previews: a coalescer publishes the first at once and the rest at most every 50 milliseconds as display-only events on the bus, which the renderer draws as a preview and which are never written to the trace. The fold's final Turn is the record: it becomes the model_response event, written to the trace and published, and the renderer redraws the committed text from it, so the screen always ends where the record is. Replay feeds recorded Turns and never sees a delta. Below, measurements: the model wait today is 1.5 seconds at the median, 5.3 seconds at the 90th percentile, 25 seconds at the 99th and 82 seconds at most; 26 percent of responses call two or more tools at once; 6 percent contain non-ASCII text; 54 percent of tool outputs exceed four lines; 33 percent of reply lines exceed 80 columns; coalescing at 50 milliseconds leaves 14 percent of the per-token events.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">One model call, two paths: previews to the screen, the Turn to the record</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">deltas are display-only and may be coalesced · the Turn is recorded and wins · replay never sees a delta</text>
+<rect x="18" y="58" width="112" height="70" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="74" y="78" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">provider</text>
+<text x="74" y="94" font-size="8" text-anchor="middle" fill="var(--ink-3)">OpenAI chunks</text>
+<text x="74" y="106" font-size="8" text-anchor="middle" fill="var(--ink-3)">Anthropic events</text>
+<text x="74" y="118" font-size="8" text-anchor="middle" fill="var(--ink-3)">(+ OpenRouter extras)</text>
+<path d="M132,93 L166,93" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M166,89 L172,93 L166,97 Z" fill="var(--ink-3)"/>
+<rect x="174" y="62" width="134" height="62" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="241" y="82" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--accent)">fold (per dialect)</text>
+<text x="241" y="97" font-size="8" text-anchor="middle" fill="var(--accent)">core/stream.py</text>
+<text x="241" y="110" font-size="8" text-anchor="middle" fill="var(--accent)">one function, two feeds</text>
+<path d="M308,76 L350,76" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>
+<path d="M308,112 L350,112" stroke="var(--pass)" stroke-width="1.6"/>
+<rect x="352" y="56" width="168" height="40" rx="6" fill="var(--warn-soft)" stroke="var(--warn)" stroke-dasharray="4 3"/>
+<text x="436" y="72" font-size="8.5" font-weight="700" text-anchor="middle" fill="var(--warn)">deltas → coalescer</text>
+<text x="436" y="86" font-size="7.5" text-anchor="middle" fill="var(--warn)">display-only · ≤ 1 per 50 ms</text>
+<rect x="352" y="104" width="168" height="40" rx="6" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="436" y="120" font-size="8.5" font-weight="700" text-anchor="middle" fill="var(--pass)">Turn → model_response</text>
+<text x="436" y="134" font-size="7.5" text-anchor="middle" fill="var(--pass)">recorded · gate · history · replay</text>
+<path d="M520,76 L572,92" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>
+<path d="M520,124 L572,104" stroke="var(--pass)" stroke-width="1.6"/>
+<rect x="574" y="66" width="128" height="62" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="638" y="84" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">renderer</text>
+<text x="638" y="99" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">preview, then commit:</text>
+<text x="638" y="111" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">the screen ends where</text>
+<text x="638" y="122" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">the record is</text>
+<rect x="352" y="160" width="168" height="34" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="436" y="176" font-size="8.5" font-weight="700" text-anchor="middle" fill="var(--ink)">trace (JSONL)</text>
+<text x="436" y="188" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">never holds a delta</text>
+<path d="M436,144 L436,158" stroke="var(--pass)" stroke-width="1.6"/>
+<rect x="174" y="160" width="134" height="34" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="241" y="176" font-size="8.5" font-weight="700" text-anchor="middle" fill="var(--ink)">replay</text>
+<text x="241" y="188" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">recorded Turn in, no deltas</text>
+<path d="M352,177 L310,177" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="2 2"/>
+<rect x="574" y="146" width="128" height="48" rx="6" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="638" y="162" font-size="8" text-anchor="middle" fill="var(--ink-2)">hx chat · --verbose</text>
+<text x="638" y="175" font-size="8" text-anchor="middle" fill="var(--ink-2)">--include-partial-</text>
+<text x="638" y="187" font-size="8" text-anchor="middle" fill="var(--ink-2)">messages · trace show</text>
+<path d="M638,128 L638,144" stroke="var(--ink-3)" stroke-width="1"/>
+<line x1="18" y1="212" x2="702" y2="212" stroke="var(--rule)"/>
+<text x="18" y="232" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05), 12,727 real responses</text>
+<text x="30" y="252" font-size="8.5" fill="var(--ink-2)">blank screen per model call</text>
+<rect x="250" y="245" width="9" height="7" rx="2" fill="var(--pass)" opacity="0.85"/>
+<rect x="250" y="255" width="33" height="7" rx="2" fill="var(--warn)" opacity="0.85"/>
+<rect x="250" y="265" width="150" height="7" rx="2" fill="var(--fail)" opacity="0.85"/>
+<text x="410" y="252" font-size="8" fill="var(--ink-2)">p50 1.5 s</text>
+<text x="410" y="262" font-size="8" fill="var(--ink-2)">p90 5.3 s</text>
+<text x="410" y="272" font-size="8" fill="var(--ink-2)">p99 25 s · max 82 s</text>
+<text x="30" y="294" font-size="8.5" fill="var(--ink-2)">responses with 2+ tool calls (interleaved argument deltas): 3,252 (26%)</text>
+<text x="30" y="312" font-size="8.5" fill="var(--ink-2)">responses with non-ASCII text: 763 (6.0%), where JSON encoders disagree byte by byte</text>
+<text x="30" y="330" font-size="8.5" fill="var(--ink-2)">tool outputs over 4 lines: 54% · reply lines over 80 columns: 33%</text>
+<text x="30" y="348" font-size="8.5" fill="var(--ink-2)">per-token events after 50 ms coalescing: 14% (4.99 M tokens → 0.71 M events)</text>
+<text x="30" y="366" font-size="8.5" fill="var(--ink-2)">recorded responses re-chunked through both dialects and folded back: 19,968 of 19,968 identical</text>
+<text x="30" y="384" font-size="8.5" fill="var(--ink-3)">(the last row proves self-consistency only; §12 says what more it takes)</text>
+</g>
+</svg><figcaption>The whole milestone in one picture. A provider streams; a <strong>fold</strong> per wire dialect consumes the stream and yields two things. The <strong>deltas</strong> are previews: display-only events, coalesced, drawn early, never written. The <strong>Turn</strong> is the record: the same object the non-streaming path returns, written as <code>model_response</code>, judged by the gate, appended to history, and checked by replay. The renderer draws previews first and then <em>commits</em> from the record, so whatever a retry or an interrupt did to the preview, the screen ends where the trace is. The numbers at the bottom were measured on hx&rsquo;s recorded sessions before any M14 code was written (&sect;05).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>Show the work as it happens</h2>
+  <p class="sub">Milestone plan M14 · Spec MOD-2, MOD-4, TUI-2, TUI-3, TUI-4, TUI-10, HDL-2 (partials) · Book 1.2, 1.8</p>
+  <div class="measure">
+    <p class="lede">The analysis of Claude Code (<a href="../hx-cli/01-claude-code-analysis.md">Part 1</a>, &sect;12) lists &ldquo;streaming output and a readable rendering of tool activity and diffs&rdquo; as the second load-bearing piece of a daily driver, right after a session you can steer and interrupt. Its reason is human, not technical. A person who sees text arriving reads along, notices a wrong turn early and presses Esc; a person staring at a blank terminal for twenty seconds wonders whether anything is happening at all. Streaming turns waiting into reading. Rendering turns an event log into something a person can follow without opening the trace.</p>
+    <p>The milestone plan gives streaming its own milestone for a technical reason: it &ldquo;touches all three provider adapters, the trace and replay. It deserves its own correctness argument: the streamed message must equal the non-streamed one&rdquo;. Every guarantee hx has built since M1 rests on the model&rsquo;s reply being one well-defined object. The trace records it, the history appends it, M3&rsquo;s gate judges its tool calls, M4&rsquo;s prefix hash and M5&rsquo;s projection read its usage, M11 resumes from it and replay re-serves it. Streaming takes that object apart into hundreds of fragments that arrive over seconds, in two different wire formats, with tool-call arguments interleaved and the usage report tacked on at the end. If the reassembled object differs from the one the non-streaming call would have returned &mdash; one space in a JSON argument string, one missing cache count &mdash; every one of those guarantees quietly degrades.</p>
+    <p>So M14 is two halves with a hard line between them. The <strong>stream</strong> half folds fragments back into exactly the Turn hx already knows, and proves it. The <strong>screen</strong> half draws previews from the fragments while they arrive, then redraws from the record. The line between them is M11&rsquo;s distinction between recorded and display-only events, which this milestone finally exercises: nothing on the screen side may feed back into the record side.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Pillar 1 · MOD-2</div><h4>One fold, two feeds</h4><p>Each wire dialect gets one pure function that folds its chunks into a Turn. The non-streaming path becomes a stream of one chunk through the same function, so the two cannot drift apart (&sect;08).</p></div>
+    <div class="card"><div class="k">Pillar 2 · PR-2</div><h4>Previews never reach the record</h4><p>Deltas are display-only bus events, coalesced to at most one per 50 ms. The trace, the history, the gate and replay see only the assembled Turn (&sect;11).</p></div>
+    <div class="card"><div class="k">Pillar 3 · TUI-2, 3, 4</div><h4>A renderer that converges</h4><p>Markdown line by line, one line per tool call with folded output, diffs for edits. On every recorded event the screen redraws from the record, so it always ends where the trace is (&sect;13&ndash;&sect;16).</p></div>
+    <div class="card"><div class="k">Pillar 4 · MOD-4, TUI-10</div><h4>Honest states</h4><p>Retries, interrupts and asks are visible as they happen. <code>NO_COLOR</code> and piped output get plain lines with no escape codes at all (&sect;17).</p></div>
+  </div>
+  <div class="note key">
+    <span class="h">What M14 deliberately does not build</span>
+    <p>No interactive prompt, no keys, no permission dialog: those are M15, which will be the renderer&rsquo;s main consumer. No full-screen view and no <code>Ctrl+O</code> transcript toggle (M15). No syntax highlighting inside code blocks (an exercise, &sect;24). No streaming inside subagents: a child&rsquo;s work stays summarised by M7&rsquo;s events. No display of a reasoning model&rsquo;s hidden &ldquo;thinking&rdquo; text, which hx has never recorded either; the renderer shows an elapsed-time spinner instead. And no change to what <code>hx -p</code> writes on stdout in <code>text</code> or <code>json</code> mode: the contract channel never shows a draft (&sect;18).</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/1-2-the-model-interface.html">Book 1.2, the model interface</a></td><td class="wrap">Normalising providers into one neutral Turn. Streaming is the hardest test that normalisation will ever face: the dialects differ most in how they stream.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/1-8-the-observability-plane.html">Book 1.8, the observability plane</a></td><td class="wrap">Recorded events versus display. M11 built the bus with a <code>recorded</code> flag on every kind; M14 is the first milestone to publish display-only kinds at volume.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../Book/1-1-the-agentic-loop.html">Book 1.1, the agentic loop</a></td><td class="wrap">Why tool calls run only after the whole reply is in. Streaming changes when you <em>see</em> a call, never when it runs.</td><td class="mono">30 m</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;2, &sect;10, &sect;12</td><td class="wrap">Claude Code&rsquo;s renderer: compact tool lines, collapsed results, diffs, <code>system/api_retry</code> events, <code>--include-partial-messages</code>.</td><td class="mono">30 m</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;4, &sect;5, &sect;15</td><td class="wrap">The requirement rows this milestone closes, with their acceptance checks: identical messages on recorded fixtures, golden renderings, time-to-first-visible-token, <code>NO_COLOR</code>.</td><td class="mono">20 m</td></tr>
+        <tr><td>WHATWG HTML, <em>Server-sent events</em> (the event-stream format)</td><td class="wrap"><code>data:</code>, <code>event:</code>, comment lines starting with <code>:</code>, the blank line that ends an event. Every provider stream in this milestone is this format underneath.</td><td class="mono">30 m</td></tr>
+        <tr><td>OpenAI API reference: chat completions, <code>stream</code> and <code>stream_options</code></td><td class="wrap">The chunk object, tool-call deltas keyed by <code>index</code>, and why usage is absent unless you ask for it with <code>include_usage</code>.</td><td class="mono">45 m</td></tr>
+        <tr><td>Anthropic API reference: Messages, <em>streaming</em></td><td class="wrap"><code>message_start</code>, <code>content_block_start/delta/stop</code>, <code>input_json_delta</code>, <code>message_delta</code>, <code>ping</code>, <code>error</code>. A different shape for the same information.</td><td class="mono">45 m</td></tr>
+        <tr><td>OpenRouter docs: <em>streaming</em> and <em>usage accounting</em></td><td class="wrap">Keep-alive comment lines, errors that arrive mid-stream after an HTTP 200, and the usage and cost that arrive in the last chunk.</td><td class="mono">20 m</td></tr>
+        <tr><td>ECMA-48 control functions (CR, EL, CUU) and the <code>NO_COLOR</code> convention</td><td class="wrap">The three escape codes the renderer is allowed to use (&sect;13), and the one environment variable that turns colour off everywhere.</td><td class="mono">20 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="hn">03</span>Eight words to agree on</h2>
+  <p class="sub">The vocabulary of the milestone. Each one names something the code keeps separate on purpose.</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Word</th><th>Meaning in hx</th><th>Not to be confused with</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">chunk / event</td><td class="wrap">One unit the provider sends: an OpenAI chat-completion chunk, or an Anthropic stream event. hx sees it as a plain dict (&sect;07).</td><td class="wrap">A <em>delta</em>. A chunk may carry no delta at all (a keep-alive, a usage report).</td></tr>
+        <tr><td class="mono">fold</td><td class="wrap">The pure function that consumes a dialect&rsquo;s chunks in order and produces a Turn, emitting deltas as it goes (&sect;08).</td><td class="wrap">The SDK&rsquo;s own stream helpers. hx folds the raw chunks itself, so the fold is testable without a network.</td></tr>
+        <tr><td class="mono">delta</td><td class="wrap">A neutral preview of something new: text, a tool call beginning, more of a call&rsquo;s arguments. Display only.</td><td class="wrap">Part of the record. A delta is never written to the trace or appended to history.</td></tr>
+        <tr><td class="mono">Turn</td><td class="wrap">The assembled reply (<code>core/protocol.py</code>): text, tool calls with <code>raw_args</code>, finish reason, usage, meta. The only thing the loop acts on.</td><td class="wrap">What was on the screen. They agree at the end, by construction (&sect;13).</td></tr>
+        <tr><td class="mono">coalesce</td><td class="wrap">Publishing the first delta at once and merging the rest into at most one display event per 50 ms window.</td><td class="wrap">Dropping. Coalescing merges text; it never loses any, and never reorders it against a recorded event.</td></tr>
+        <tr><td class="mono">preview / commit</td><td class="wrap">The renderer draws a preview from deltas, then commits: redraws the same region from the recorded event when it arrives.</td><td class="wrap">Two outputs. A person sees one screen that firms up.</td></tr>
+        <tr><td class="mono">TTFT / TTFV</td><td class="wrap">Time to first token (the provider&rsquo;s first delta arrives) and time to first <em>visible</em> token (its first character is on the screen). TUI-2&rsquo;s budget: TTFV &le; TTFT + 100 ms.</td><td class="wrap">Latency. A 20-second reply can have a 400 ms TTFT; streaming fixes the second number, not the first.</td></tr>
+        <tr><td class="mono">dialect</td><td class="wrap">A wire format: OpenAI chat-completions (OpenAI itself and OpenRouter) or Anthropic Messages. Three providers, two dialects, one fold each.</td><td class="wrap">A provider. OpenRouter is a gateway that speaks the OpenAI dialect with a few extras (&sect;07).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M13 leaves you</h2>
+  <p class="sub">One blocking call per round, a plain-line renderer, and two display kinds reserved since M11</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What exists</th><th>Where</th><th>What M14 does with it</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><code>ModelClient.complete()</code>: one call, one Turn</td><td class="mono">core/protocol.py:169</td><td class="wrap">Kept. Gains an optional <code>on_delta</code> callback; every existing client (recorded, fake, scripted) still satisfies the protocol.</td></tr>
+        <tr><td class="wrap">Two adapters: <code>OpenAIChatClient</code> (OpenAI and OpenRouter) and <code>AnthropicMessagesClient</code>, both non-streaming</td><td class="mono">core/providers.py</td><td class="wrap">Each gets a streaming branch that feeds the same fold as its non-streaming branch.</td></tr>
+        <tr><td class="wrap">Anthropic builds <code>raw_args = json.dumps(b.input)</code></td><td class="mono">core/providers.py:249</td><td class="wrap">The stream fold must reproduce those bytes exactly, <code>ensure_ascii</code> included (&sect;05, measurement 5).</td></tr>
+        <tr><td class="wrap"><code>Retrying</code>: the one retry policy; retries ride back on <code>Turn.meta</code> and are recorded <em>after</em> the response</td><td class="mono">core/model.py:84</td><td class="wrap">Keeps the record as it is; adds a live display event when a retry starts, and a reset for a preview the retry throws away (&sect;10).</td></tr>
+        <tr><td class="wrap"><code>model_response</code> records text, calls, usage, <code>latency_ms</code></td><td class="mono">core/session.py:557</td><td class="wrap">Gains <code>ttft_ms</code> (additive): the first delta&rsquo;s arrival, so TTFV can be measured on live runs later.</td></tr>
+        <tr><td class="wrap">The bus: every kind is <code>recorded</code> or display-only; <code>Events.display()</code> publishes without writing</td><td class="mono">core/events.py</td><td class="wrap">The first real display traffic. M11 reserved <code>assistant_delta</code> and <code>tool_progress</code> for this milestone and left one question open: may display events be dropped under pressure? &sect;11 answers it.</td></tr>
+        <tr><td class="wrap"><code>core/render.py</code>: one plain line per event, used by <code>hx chat</code>, <code>--verbose</code> and the golden test</td><td class="mono">core/render.py</td><td class="wrap">Replaced by <code>core/render/</code>, a package: styles, Markdown, tool lines, diffs, a live renderer. The golden test stays, re-recorded deliberately (&sect;20).</td></tr>
+        <tr><td class="wrap"><code>edit_file</code> and <code>write_file</code> report &ldquo;Edited calc.py: 1 replacement(s)&rdquo;</td><td class="mono">core/tools/layer.py:287</td><td class="wrap">Also return a unified diff the model never sees, recorded on <code>tool_call_end</code> for the renderer (&sect;16).</td></tr>
+        <tr><td class="wrap"><code>--include-partial-messages</code> refused with &ldquo;arrives in M14&rdquo;</td><td class="mono">core/cli.py:38</td><td class="wrap">Becomes real (HDL-2).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>One more detail matters later. M11&rsquo;s interrupt during a model call drops the half-finished reply and records a constant placeholder (&ldquo;The user interrupted this request before you replied&rdquo;), because a partial reply depends on timing and could never replay. Streaming makes that partial reply <em>visible</em> for the first time. The person saw half a sentence; the model will never see it. That is still the right rule (&sect;17), but now it has to be shown honestly on the screen and recorded honestly in the trace.</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Eleven measurements, all offline and free, each one a design decision</p>
+  <div class="measure">
+    <p>The corpus is hx&rsquo;s own <code>traces/</code>, read only, at hx <code>fa22b79</code> (M13 merged). The scripts read it through <code>core.trace.read()</code>, so blob-stored text comes back whole. Scripted and fake models are excluded wherever their numbers would mislead (their latency is zero), which leaves 813 real sessions and <strong>12,727 real responses</strong>, all from DeepSeek V4 Flash through OpenRouter. That is the same set M12 measured cost on. hx has never streamed, so nothing here measures a stream directly. What it measures is everything a stream will have to carry.</p>
+
+    <h3>1. The blank screen</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Per model call</th><th class="mono">p50</th><th class="mono">p90</th><th class="mono">p99</th><th class="mono">max</th></tr></thead>
+      <tbody>
+        <tr><td>latency (<code>model_response.latency_ms</code>)</td><td class="mono">1.5 s</td><td class="mono">5.3 s</td><td class="mono">24.6 s</td><td class="mono">82.0 s</td></tr>
+        <tr><td>output tokens</td><td class="mono">150</td><td class="mono">858</td><td class="mono">4,096</td><td class="mono">12,373</td></tr>
+        <tr><td>output tokens per second of latency</td><td class="mono">99</td><td class="mono">193</td><td class="mono">288</td><td class="mono">424</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>At about 100 tokens a second, a p90 reply is eight or nine seconds of generation that today shows as nothing at all. <strong>Decision:</strong> stream, and record <code>ttft_ms</code> on every streamed <code>model_response</code>. The corpus cannot say how much of each wait is time-to-first-token, because no call ever streamed; from M14 on, every live run will.</p>
+
+    <h3>2. What a stream mostly carries</h3>
+    <p>Of the 12,727 responses, <strong>10,160 (80%) are tool calls with no text</strong>, 1,833 (14%) are text and tool calls, 717 (6%) are text only, and 17 are empty. <strong>Decision:</strong> argument deltas matter as much as text deltas. A tool line appears the moment the call&rsquo;s name is known and shows its arguments growing (<code>tool_progress</code>), or most streams would still look like a blank screen.</p>
+
+    <h3>3. Parallel calls</h3>
+    <p>8,741 responses make one call, 2,378 make two, 509 three, 274 four and 91 five or more: <strong>3,252 (26%) make several calls at once</strong>. In the OpenAI dialect their argument fragments arrive interleaved, each tagged with the call&rsquo;s <code>index</code>. <strong>Decision:</strong> the fold keys calls by index, never by arrival order, and the renderer keeps one line per call.</p>
+
+    <h3>4. How big the arguments get</h3>
+    <p><code>raw_args</code> is 50 characters at the median, 485 at p90, 5.3 KB at p99, and 15.9 KB at most (a <code>write_file</code> with a whole module in it). <strong>Decision:</strong> a progress line shows the call&rsquo;s key argument as soon as it can be read from the partial JSON, and the arguments&rsquo; size as they grow. Nothing tries to parse the partial JSON as JSON.</p>
+
+    <h3>5. Byte identity is about non-ASCII</h3>
+    <p>763 responses (6.0%) contain non-ASCII text. Over all 21,766 recorded tool calls, <code>raw_args</code> differs from <code>json.dumps(json.loads(raw_args))</code> in exactly <strong>4</strong> cases, and every one is a non-ASCII character: the model wrote <code>—</code> where <code>json.dumps</code> writes <code>—</code>, <code>«</code> where it writes <code>«</code>, a ligature <code>ﬀ</code> where it writes <code>ﬀ</code>. <strong>Decision:</strong> &ldquo;identical&rdquo; is defined by each adapter&rsquo;s non-streaming path, not by taste. The OpenAI dialect keeps the model&rsquo;s bytes (as its non-streaming path does), so its fold must never re-encode arguments. The Anthropic non-streaming path writes <code>json.dumps(input)</code>, so its fold must re-encode with exactly the same function and defaults, <code>ensure_ascii</code> included.</p>
+
+    <h3>6. A prototype fold, over everything recorded</h3>
+    <p>A 150-line prototype encoded every recorded response (all 19,968, fakes included) as a stream in each dialect, cut text and arguments into random fragments of 1 to 6 characters, interleaved the fragments of parallel calls, and folded the result back. <strong>19,968 of 19,968 came back identical in both dialects</strong>, in 6 seconds. <strong>Decision:</strong> the fold is feasible and cheap to check on every recorded response, so that check goes in the free suite. But the same person wrote the encoder and the fold, so a shared misreading of a wire format would pass. This proves self-consistency only, and &sect;12 is about what else it takes.</p>
+
+    <h3>7. How many events a stream would make</h3>
+    <p>The 813 real sessions generated <strong>4.99 million</strong> output tokens, about 6,100 per session. One display event per token would be 6,100 events per session through the bus and, with <code>--include-partial-messages</code>, 6,100 lines on stdout. Publishing the first delta at once and then at most one per 50 ms window gives <strong>0.71 million, 14%</strong>. <strong>Decision:</strong> coalesce in the session, before the bus (&sect;11). Fifty milliseconds is below what a reader notices and well inside TUI-2&rsquo;s 100 ms budget.</p>
+
+    <h3>8. Retries are rare, and that is the problem</h3>
+    <p>12,727 calls recorded 7 retries: 6 transient and 1 billing. <strong>Decision:</strong> a retry after part of a reply was shown, where the preview must be thrown away, will almost never happen in normal use. So it cannot be left to chance: it is tested by fault injection on every run (&sect;20).</p>
+
+    <h3>9. Tool output needs folding</h3>
+    <p>Tool output is 6 lines at the median, 202 at p90 and 402 at p99. <strong>54% of outputs are longer than 4 lines</strong>, 45% longer than 8 and 36% longer than 20. <strong>Decision:</strong> the renderer shows three lines and a count. For <code>bash</code> it shows the <em>last</em> three, where test runners put their summary; for everything else, the first three (&sect;15).</p>
+
+    <h3>10. Edits are short, new files are not</h3>
+    <p>An <code>edit_file</code> touches 10 lines (old plus new) at the median, 25 at p90 and 42 at p99, over 1,636 edits. A <code>write_file</code> is 29 lines at the median, 142 at p90 and 242 at p99, over 1,277 writes. <strong>Decision:</strong> show an edit&rsquo;s diff whole up to 40 lines, which covers 99% of edits. Show a new file&rsquo;s first 8 lines and a count, because nobody reads 142 green lines (&sect;16).</p>
+
+    <h3>11. What Markdown the replies use</h3>
+    <p>Of 685 final replies: inline code in 94%, bold in 75%, lists in 44%, fenced code in 27%, headings in 9%, tables in 2.6%, and <strong>0 unclosed fences</strong>. Of their 7,379 lines, <strong>2,434 (33%) are wider than 80 columns</strong>. <strong>Decision:</strong> render a line-local subset (inline code, bold, headings, lists), track fences with a two-state machine, and print tables as they are. Because a third of lines wrap, the routine that redraws the line in progress must know how many screen rows that line occupies (&sect;14).</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The surface, eight rules and the module map</p>
+  <div class="file"><span class="path">what changes for a user</span><span class="tag">after M14</span></div>
+<pre><code data-lang="text">hx chat                                  replies stream; tool lines, folded output and diffs
+hx -p "..." --verbose                    the same live view, on STDERR; stdout unchanged (C1)
+hx -p "..." --output-format stream-json --include-partial-messages
+                                         + assistant_delta, tool_progress, model_retrying lines
+hx trace show &lt;id&gt;                       a recorded session through the same renderer
+NO_COLOR=1 hx chat · hx chat | tee log   plain lines: no colour, no cursor movement (TUI-10)
+HX_STREAM=0                              never stream (a misbehaving gateway, a bisect)
+
+who streams: a session streams when someone is watching it -- hx chat, --verbose,
+--include-partial-messages. The Gym, the M10 evolver and a plain hx -p do not:
+their numbers stay comparable, and the non-streaming path stays exercised.</code></pre>
+  <div class="measure">
+    <h3>Eight rules</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Rule</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">S1</td><td class="wrap"><strong>The Turn is the truth; deltas are previews.</strong> Nothing computed from a delta enters the history, the trace, the gate or replay.</td><td class="wrap">PR-2. Deltas depend on network timing; the record must not.</td></tr>
+        <tr><td class="mono">S2</td><td class="wrap"><strong>One call, one Turn.</strong> <code>complete()</code> keeps its contract. Streaming is an optional callback, and a client that ignores it is still correct.</td><td class="wrap">Recorded, fake and scripted models keep working unchanged, and so does every caller.</td></tr>
+        <tr><td class="mono">S3</td><td class="wrap"><strong>Streamed equals non-streamed</strong>, field for field: text, calls with byte-identical <code>raw_args</code>, finish reason, usage, meta. One fold per dialect is fed by both paths.</td><td class="wrap">MOD-2&rsquo;s acceptance check, made structural instead of hoped for.</td></tr>
+        <tr><td class="mono">S4</td><td class="wrap"><strong>Nothing runs on partial arguments.</strong> The gate judges only the complete call, after the Turn is assembled.</td><td class="wrap">M3. A half-received <code>rm -rf build</code> is <code>rm -rf b</code>.</td></tr>
+        <tr><td class="mono">S5</td><td class="wrap"><strong>The screen converges to the record.</strong> When a recorded event arrives, the renderer redraws its region from it.</td><td class="wrap">A retry, a reset or a coalescing bug can make a preview wrong. A commit cannot be wrong.</td></tr>
+        <tr><td class="mono">S6</td><td class="wrap"><strong>Display events may be coalesced, never reordered and never written.</strong> Recorded events are never dropped.</td><td class="wrap">Answers the question M11 left open in <code>core/events.py</code>.</td></tr>
+        <tr><td class="mono">S7</td><td class="wrap"><strong>The contract channel never shows a draft.</strong> In <code>text</code> and <code>json</code> mode stdout is unchanged; partials appear only when asked for.</td><td class="wrap">M12&rsquo;s C1. A script reading stdout must never see text the model later threw away.</td></tr>
+        <tr><td class="mono">S8</td><td class="wrap"><strong>The renderer reads events only, and moves the cursor with three escape codes</strong> (carriage return, erase line, cursor up), plus SGR for colour. With a pipe, it uses none.</td><td class="wrap">M11&rsquo;s rule, plus testability: a 40-line terminal emulator can check every golden (&sect;20).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono wrap">core/stream.py</td><td><span class="pill p">new</span></td><td class="wrap">Delta types; <code>fold_openai()</code> and <code>fold_anthropic()</code>; mid-stream errors</td></tr>
+        <tr><td class="mono wrap">core/providers.py</td><td><span class="pill m">changed</span></td><td class="wrap">A streaming branch in each adapter; both branches feed the fold; <code>include_usage</code></td></tr>
+        <tr><td class="mono wrap">core/protocol.py, model.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>complete(..., on_delta=None)</code>; <code>Retrying</code> passes it through and reports resets</td></tr>
+        <tr><td class="mono wrap">core/scripted.py, replay.py</td><td><span class="pill m">changed</span></td><td class="wrap">The scripted model can stream with set delays (the TTFV test); <code>RecordedModel</code> accepts and ignores the callback</td></tr>
+        <tr><td class="mono wrap">core/session.py, events.py</td><td><span class="pill m">changed</span></td><td class="wrap">The coalescer; <code>assistant_delta</code>, <code>tool_progress</code> and <code>model_retrying</code> published; <code>ttft_ms</code>; <code>interrupted.shown_chars</code></td></tr>
+        <tr><td class="mono wrap">core/tools/layer.py, result.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>ToolResult.diff</code> for edits and writes, recorded on <code>tool_call_end</code></td></tr>
+        <tr><td class="mono wrap">core/render/</td><td><span class="pill p">new</span></td><td class="wrap">Replaces <code>core/render.py</code>: <code>style.py</code>, <code>markdown.py</code>, <code>tools.py</code>, <code>diff.py</code>, <code>live.py</code>; the old <code>line()</code> and <code>render()</code> API kept</td></tr>
+        <tr><td class="mono wrap">core/output.py, cli.py, hx.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>--include-partial-messages</code>; <code>--verbose</code> and <code>hx chat</code> render live; <code>hx trace show</code> renders</td></tr>
+        <tr><td class="mono wrap">evals/streams.py, stream_fixtures/, test_stream.py, test_render.py, vt.py, stream_replay.py</td><td><span class="pill p">new</span></td><td class="wrap">Encoders for the property test, captured and hand-built streams, the fold suite, the renderer suite, a tiny terminal emulator, the corpus replayed through streams</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="wire">
+  <h2><span class="hn">07</span>Step 1: the wire formats</h2>
+  <p class="sub">Two dialects carry the same information in different shapes. Read them before writing a line of the fold.</p>
+  <div class="measure">
+    <p>Every provider stream is a <strong>server-sent event</strong> stream underneath: lines of <code>data: {json}</code>, sometimes an <code>event: name</code> line, comment lines that start with <code>:</code>, and a blank line that ends each event. hx never parses that text itself. The provider SDKs (<code>openai</code>, <code>anthropic</code>) already do, and turn each event into an object. The adapter calls <code>.model_dump()</code> on each object and hands a <strong>plain dict</strong> to the fold. That one decision keeps the fold free of any SDK, lets fixtures be plain JSON lines, and makes every test in &sect;20 run without a network or a key.</p>
+    <h3>The OpenAI chat-completions dialect (OpenAI, OpenRouter)</h3>
+    <p>A reply that says a sentence and then calls two tools at once, one chunk per line, as <code>model_dump()</code> gives them (fields that do not matter here are left out):</p>
+  </div>
+  <div class="file"><span class="path">an OpenAI-dialect stream</span><span class="tag">one dict per chunk</span></div>
+<pre><code data-lang="json">{"model": "deepseek/deepseek-v4-flash", "provider": "Wafer", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}]}
+{"choices": [{"index": 0, "delta": {"content": "Running the"}}]}
+{"choices": [{"index": 0, "delta": {"content": " tests."}}]}
+{"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_a", "type": "function", "function": {"name": "bash", "arguments": ""}}]}}]}
+{"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 1, "id": "call_b", "type": "function", "function": {"name": "read_file", "arguments": "{\"pa"}}]}}]}
+{"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{\"cmd\": \"pytest"}}]}}]}
+{"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 1, "function": {"arguments": "th\": \"calc.py\"}"}}]}}]}
+{"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": " -q\"}"}}]}}]}
+{"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}
+{"choices": [], "usage": {"prompt_tokens": 4210, "completion_tokens": 41, "prompt_tokens_details": {"cached_tokens": 3968}, "cost": 0.000412}}</code></pre>
+  <div class="measure">
+    <ul>
+      <li><strong>Calls are keyed by <code>index</code>.</strong> The id and name arrive once, on a call&rsquo;s first fragment; every later fragment carries only the index and a piece of the arguments. Fragments of parallel calls interleave (&sect;05, measurement 3).</li>
+      <li><strong>Arguments are a JSON <em>string</em>, cut anywhere</strong>, including in the middle of a key or an escape sequence. They only parse once complete.</li>
+      <li><strong><code>finish_reason</code> arrives in its own chunk</strong>, with an empty delta.</li>
+      <li><strong>Usage arrives last, in a chunk with no choices, and only if you ask</strong> with <code>stream_options: {"include_usage": true}</code>. Forget that, and every streamed Turn has zero usage. M4&rsquo;s cache metrics, M5&rsquo;s projection anchor and M12&rsquo;s cost would then all degrade silently, with nothing failing.</li>
+      <li><strong>OpenRouter adds a few things.</strong> The upstream provider&rsquo;s name (<code>provider</code>) and the billed <code>cost</code> in the usage chunk, which hx already reads on the non-streaming path. Keep-alive comment lines (<code>: OPENROUTER PROCESSING</code>) while an upstream is slow, which the SDK drops. And errors that arrive <em>after</em> HTTP 200 has been sent: a chunk with an <code>error</code> object and <code>finish_reason: "error"</code>.</li>
+    </ul>
+    <h3>The Anthropic Messages dialect</h3>
+    <p>The same reply in Anthropic&rsquo;s shape. Each line is one event, and its <code>type</code> repeats the SSE event name:</p>
+  </div>
+  <div class="file"><span class="path">an Anthropic-dialect stream</span><span class="tag">one dict per event</span></div>
+<pre><code data-lang="json">{"type": "message_start", "message": {"model": "claude-sonnet-4-5", "usage": {"input_tokens": 242, "cache_read_input_tokens": 3968, "cache_creation_input_tokens": 0, "output_tokens": 1}}}
+{"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}
+{"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Running the tests."}}
+{"type": "content_block_stop", "index": 0}
+{"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_a", "name": "bash", "input": {}}}
+{"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "{\"cmd\": \"pyt"}}
+{"type": "ping"}
+{"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "est -q\"}"}}
+{"type": "content_block_stop", "index": 1}
+{"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 38}}
+{"type": "message_stop"}</code></pre>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Information</th><th>OpenAI dialect</th><th>Anthropic dialect</th></tr></thead>
+      <tbody>
+        <tr><td>text</td><td class="wrap"><code>delta.content</code> fragments</td><td class="wrap"><code>text_delta</code> inside a text block; there may be several text blocks</td></tr>
+        <tr><td>a call begins</td><td class="wrap">first fragment for a new <code>index</code>, with <code>id</code> and <code>function.name</code></td><td class="wrap"><code>content_block_start</code> of type <code>tool_use</code></td></tr>
+        <tr><td>a call&rsquo;s arguments</td><td class="wrap"><code>function.arguments</code> string fragments</td><td class="wrap"><code>input_json_delta.partial_json</code> fragments; <strong>the non-streaming API returns an object instead</strong></td></tr>
+        <tr><td>why it stopped</td><td class="wrap"><code>finish_reason</code> (<code>stop</code>, <code>tool_calls</code>, <code>length</code>)</td><td class="wrap"><code>message_delta.delta.stop_reason</code> (<code>end_turn</code>, <code>tool_use</code>, <code>max_tokens</code>)</td></tr>
+        <tr><td>usage</td><td class="wrap">one final chunk, if requested</td><td class="wrap">split: input and cache counts in <code>message_start</code>, output in <code>message_delta</code></td></tr>
+        <tr><td>nothing at all</td><td class="wrap">comment lines (dropped by the SDK)</td><td class="wrap"><code>ping</code> events</td></tr>
+        <tr><td>errors after 200</td><td class="wrap">an <code>error</code> object in a chunk (OpenRouter)</td><td class="wrap">an <code>error</code> event (for example <code>overloaded_error</code>)</td></tr>
+        <tr><td>reasoning</td><td class="wrap"><code>delta.reasoning</code> on some models via OpenRouter</td><td class="wrap"><code>thinking</code> blocks and <code>thinking_delta</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The last row is a decision. hx&rsquo;s non-streaming adapters have never kept reasoning text: it is not in the trace, not in the history, and not sent back. The folds ignore it too, because S3 says the stream must produce what the non-streaming path produces. The renderer shows an elapsed-time spinner while nothing visible arrives, which is honest about the wait without inventing a new kind of record.</p>
+    <div class="note warn">
+      <span class="h">Defensive cases, not measured ones</span>
+      <p>Gateway reports describe upstreams that repeat the call <code>id</code> on every fragment, send all the arguments in one fragment, or leave out <code>index</code> on a single call. hx&rsquo;s corpus cannot show any of these: it has never streamed, and it has one upstream (Wafer). The fold handles all three (&sect;08), and each has a hand-built fixture. They are marked as hand-built, so nobody mistakes them for observed behaviour.</p>
+    </div>
+  </div>
+</section>
+
+<section id="fold">
+  <h2><span class="hn">08</span>Step 2: one fold, two feeds</h2>
+  <p class="sub">MOD-2: a pure function per dialect, fed by the stream when there is one and by a single synthetic chunk when there is not</p>
+  <div class="measure">
+    <p>The obvious design writes a streaming path next to the existing non-streaming path: two pieces of code that should build the same Turn. The milestone&rsquo;s hard question is then answered only by testing them against each other, and every later change to one must be copied into the other by hand. hx instead makes the non-streaming path <em>a stream of one chunk</em>. The non-streaming response is converted into a single chunk in the streaming dialect (about ten lines per dialect) and fed through the same fold. There is then only one piece of code that builds a Turn per dialect, and the two paths can only differ in that ten-line conversion.</p>
+  </div>
+  <div class="file"><span class="path">core/stream.py</span><span class="tag">new · the deltas</span></div>
+<pre><code data-lang="py">"""M14 -- one fold per wire dialect (spec MOD-2; walkthrough sections 07-08).
+
+A fold consumes a dialect's chunks IN ORDER -- plain dicts, as the SDK's
+model_dump() gives them -- and builds the Turn. It returns the deltas each
+chunk carried, for a screen to preview. It does no I/O, imports no SDK and
+keeps no clock, so every test runs on fixtures.
+
+The non-streaming path is a stream of ONE chunk through the same fold
+(as_chunk / as_events). That is the whole argument for rule S3: there is one
+piece of code that builds a Turn per dialect, not two that should agree.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from .protocol import ToolCall, Turn, Usage
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class CallStart:
+    index: int
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class ArgsDelta:
+    index: int
+    text: str
+
+
+class StreamError(Exception):
+    """An error the provider sent INSIDE a stream, after HTTP 200. It carries
+    a status code so core/model.classify() treats it like any other error:
+    an overloaded upstream mid-stream is as retryable as a 503."""
+
+    def __init__(self, status: int | None, message: str):
+        super().__init__(message)
+        self.status_code = status
+
+
+def _parse(raw: str) -&gt; dict | None:
+    try:
+        return json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return None                      # M0: the loop sends a repair prompt</code></pre>
+  <div class="file"><span class="path">core/stream.py</span><span class="tag">the OpenAI-dialect fold</span></div>
+<pre><code data-lang="py">class OpenAIFold:
+    def __init__(self):
+        self.text: list[str] = []
+        self.calls: dict[int, dict] = {}
+        self.finish = self.usage = self.model = self.provider = None
+
+    def feed(self, ch: dict) -&gt; list:
+        if ch.get("error"):                                 # OpenRouter, after HTTP 200
+            e = ch["error"]
+            raise StreamError(e.get("code"), str(e.get("message", "stream error")))
+        self.model = ch.get("model") or self.model
+        self.provider = ch.get("provider") or self.provider
+        if ch.get("usage"):
+            self.usage = ch["usage"]                        # the last chunk, if asked for
+        out = []
+        for choice in ch.get("choices") or ():
+            d = choice.get("delta") or {}
+            if d.get("content"):
+                self.text.append(d["content"])
+                out.append(TextDelta(d["content"]))
+            for tc in d.get("tool_calls") or ():
+                i = self._slot(tc)
+                slot, fn = self.calls[i], tc.get("function") or {}
+                if tc.get("id") and not slot["id"]:
+                    slot["id"] = tc["id"]
+                if fn.get("name") and not slot["name"]:     # once, even if repeated
+                    slot["name"] = fn["name"]
+                    out.append(CallStart(i, slot["id"] or "", slot["name"]))
+                if fn.get("arguments"):
+                    slot["args"].append(fn["arguments"])
+                    out.append(ArgsDelta(i, fn["arguments"]))
+            if choice.get("finish_reason"):
+                self.finish = choice["finish_reason"]
+        return out
+
+    def _slot(self, tc: dict) -&gt; int:
+        i = tc.get("index")
+        if i is None:                                       # defensive (section 07)
+            last = max(self.calls) if self.calls else None
+            same = last is not None and (not tc.get("id") or self.calls[last]["id"] == tc["id"])
+            i = last if same else len(self.calls)
+        self.calls.setdefault(i, {"id": None, "name": None, "args": []})
+        return i
+
+    def turn(self) -&gt; Turn:
+        if self.finish == "error":
+            raise StreamError(None, "the stream ended with finish_reason=error")
+        u = self.usage or {}
+        details = u.get("prompt_tokens_details") or {}
+        calls = []
+        for i in sorted(self.calls):
+            s = self.calls[i]
+            raw = "".join(s["args"])                        # the model's bytes, never re-encoded
+            calls.append(ToolCall(id=s["id"] or "", name=s["name"] or "",
+                                  args=_parse(raw), raw_args=raw))
+        return Turn(text="".join(self.text), tool_calls=tuple(calls),
+                    finish_reason=self.finish or "stop",
+                    usage=Usage(input_tokens=u.get("prompt_tokens") or 0,
+                                output_tokens=u.get("completion_tokens") or 0,
+                                cached_tokens=details.get("cached_tokens") or 0,
+                                cost_usd=u.get("cost")),
+                    meta={"served_by": self.provider, "resolved_model": self.model})
+
+
+def as_chunk(resp: dict) -&gt; dict:
+    """A non-streaming chat completion as the ONE chunk that would carry it."""
+    choice = (resp.get("choices") or [{}])[0]
+    msg = choice.get("message") or {}
+    delta = {"content": msg.get("content") or ""}
+    if msg.get("tool_calls"):
+        delta["tool_calls"] = [{**tc, "index": i} for i, tc in enumerate(msg["tool_calls"])]
+    return {"model": resp.get("model"), "provider": resp.get("provider"), "usage": resp.get("usage"),
+            "choices": [{"index": 0, "delta": delta, "finish_reason": choice.get("finish_reason")}]}</code></pre>
+  <div class="measure">
+    <p>Three details in that code are the whole story of the OpenAI dialect. Arguments are joined and <strong>never re-encoded</strong>: the non-streaming adapter stores <code>c.function.arguments</code> as it came, so the fold must store the joined fragments as they came. A call&rsquo;s name produces <code>CallStart</code> <strong>once</strong>, even from an upstream that repeats it. And a missing <code>index</code> is resolved by id, not by guessing order. Note also what the fold does <em>not</em> do. It never emits a delta for usage or the finish reason, because those are part of the record, not a preview, and nothing on the screen should depend on them before the Turn exists.</p>
+  </div>
+  <div class="file"><span class="path">core/stream.py</span><span class="tag">the Anthropic-dialect fold</span></div>
+<pre><code data-lang="py">ANTHROPIC_ERRORS = {"overloaded_error": 529, "rate_limit_error": 429, "api_error": 500,
+                    "invalid_request_error": 400, "authentication_error": 401}
+
+
+class AnthropicFold:
+    def __init__(self):
+        self.blocks: dict[int, dict] = {}
+        self.start_usage: dict = {}
+        self.output_tokens = 0
+        self.stop = self.model = None
+
+    def feed(self, ev: dict) -&gt; list:
+        t, out = ev.get("type"), []
+        if t == "error":
+            e = ev.get("error") or {}
+            raise StreamError(ANTHROPIC_ERRORS.get(e.get("type")), str(e.get("message", "")))
+        if t == "message_start":
+            m = ev.get("message") or {}
+            self.model, self.start_usage = m.get("model"), m.get("usage") or {}
+        elif t == "content_block_start":
+            b = ev["content_block"]
+            self.blocks[ev["index"]] = {"type": b["type"], "id": b.get("id"),
+                                        "name": b.get("name"), "parts": []}
+            if b["type"] == "tool_use":
+                out.append(CallStart(ev["index"], b.get("id") or "", b.get("name") or ""))
+        elif t == "content_block_delta":
+            blk, d = self.blocks[ev["index"]], ev["delta"]
+            if d.get("type") == "text_delta":
+                blk["parts"].append(d["text"])
+                out.append(TextDelta(d["text"]))
+            elif d.get("type") == "input_json_delta":
+                blk["parts"].append(d["partial_json"])
+                out.append(ArgsDelta(ev["index"], d["partial_json"]))
+            # thinking_delta, signature_delta: the non-streaming path keeps no
+            # thinking either (rule S3)
+        elif t == "message_delta":
+            self.stop = (ev.get("delta") or {}).get("stop_reason") or self.stop
+            self.output_tokens = (ev.get("usage") or {}).get("output_tokens", self.output_tokens)
+        return out                       # ping, content_block_stop, message_stop: nothing
+
+    def turn(self) -&gt; Turn:
+        texts, calls = [], []
+        for i in sorted(self.blocks):
+            b = self.blocks[i]
+            if b["type"] == "text":
+                texts.append("".join(b["parts"]))
+            elif b["type"] == "tool_use":
+                raw = "".join(b["parts"])
+                obj = _parse(raw) if raw.strip() else {}
+                # The non-streaming adapter writes raw_args = json.dumps(input):
+                # the SAME function with the SAME defaults (ensure_ascii!), or
+                # 4 of 21,766 recorded calls would differ (section 05).
+                calls.append(ToolCall(id=b["id"], name=b["name"], args=obj,
+                                      raw_args=json.dumps(obj) if obj is not None else raw))
+        u = self.start_usage
+        read = u.get("cache_read_input_tokens") or 0
+        write = u.get("cache_creation_input_tokens") or 0
+        return Turn(text="".join(texts), tool_calls=tuple(calls),
+                    finish_reason=self.stop or "stop",
+                    usage=Usage(input_tokens=(u.get("input_tokens") or 0) + read + write,
+                                output_tokens=self.output_tokens,
+                                cached_tokens=read, cache_write_tokens=write),
+                    meta={"served_by": "anthropic", "resolved_model": self.model})
+
+
+def as_events(resp: dict) -&gt; list[dict]:
+    """A non-streaming Message as the events that would carry it: one delta
+    per block, the tool input as its own JSON text."""
+    evs = [{"type": "message_start", "message": {"model": resp.get("model"),
+                                                 "usage": resp.get("usage") or {}}}]
+    for i, b in enumerate(resp.get("content") or ()):
+        if b["type"] == "text":
+            evs += [{"type": "content_block_start", "index": i, "content_block": {"type": "text"}},
+                    {"type": "content_block_delta", "index": i,
+                     "delta": {"type": "text_delta", "text": b["text"]}}]
+        elif b["type"] == "tool_use":
+            evs += [{"type": "content_block_start", "index": i, "content_block":
+                     {"type": "tool_use", "id": b["id"], "name": b["name"]}},
+                    {"type": "content_block_delta", "index": i,
+                     "delta": {"type": "input_json_delta", "partial_json": json.dumps(b["input"])}}]
+    return evs + [{"type": "message_delta", "delta": {"stop_reason": resp.get("stop_reason")},
+                   "usage": {"output_tokens": (resp.get("usage") or {}).get("output_tokens", 0)}}]</code></pre>
+  <div class="measure">
+    <p>Why is the round trip through <code>json.dumps</code> safe for the non-streaming feed? Because <code>json.loads(json.dumps(x)) == x</code> for any object the API can return, with keys kept in order. So the bytes <code>json.dumps(json.loads(json.dumps(input)))</code> equal <code>json.dumps(input)</code>, which is what the old adapter wrote. For the streaming feed, the model&rsquo;s own JSON text is parsed and re-encoded by the same function, which removes every difference of spacing or escaping. That is exactly measurement 5&rsquo;s point, seen from the other dialect.</p>
+    <p>There is one case where the two feeds can still disagree: a reply cut off by <code>max_tokens</code> <strong>in the middle of a tool call&rsquo;s arguments</strong>. Streaming then delivers half a JSON object, which the fold cannot parse. It keeps the raw text and <code>args=None</code>, and M0&rsquo;s repair prompt answers it as it answers any bad JSON. What the non-streaming API returns for the same cut is not documented. This case gets a hand-built fixture and a line in &sect;24, because the 16 recorded <code>length</code> stops (&sect;05) never cut a call in half.</p>
+  </div>
+</section>
+
+<section id="adapters">
+  <h2><span class="hn">09</span>Step 3: streaming adapters</h2>
+  <p class="sub">Each adapter gains a branch; both branches end in the same fold</p>
+  <div class="file"><span class="path">core/providers.py</span><span class="tag">OpenAIChatClient.complete, after M14</span></div>
+<pre><code data-lang="py">    async def complete(self, system: str, history, tools, *,
+                       cache: CachePlan | None = None, on_delta=None) -&gt; Turn:
+        messages = self.render(system, history, cache, self.explicit_cache)
+        tool_json = self._tools(tools)
+        kw = dict(model=self.name, max_tokens=self.max_tokens, messages=messages,
+                  tools=tool_json, tool_choice="auto", extra_body=self._extra() or None)
+        fold = OpenAIFold()
+        if on_delta is None:
+            resp = await self.client.chat.completions.create(**kw)
+            fold.feed(as_chunk(resp.model_dump()))          # a stream of one chunk
+        else:
+            stream = await self.client.chat.completions.create(
+                **kw, stream=True,
+                # Without this the usage chunk never comes, and every streamed
+                # Turn reports zero tokens -- M4, M5 and M12 all degrade quietly.
+                stream_options={"include_usage": True})
+            async with stream:          # an interrupt closes the connection: billing stops too
+                async for chunk in stream:
+                    for d in fold.feed(chunk.model_dump()):
+                        on_delta(d)
+        turn = fold.turn()
+        return replace(turn, meta={**turn.meta, "wire_prefix_sha":
+                                   digest({"tools": tool_json, "system": messages[0]})})</code></pre>
+  <div class="measure">
+    <p>The Anthropic adapter changes the same way: <code>messages.create(..., stream=True)</code>, each event&rsquo;s <code>model_dump()</code> into an <code>AnthropicFold</code>, and <code>as_events(resp.model_dump())</code> on the non-streaming branch. Four things need checking while the adapters are built. None of them can be checked from the corpus, so each becomes a test or a one-time live check:</p>
+    <ol class="flow">
+      <li><strong><code>model_dump()</code> keeps the gateway&rsquo;s extra fields.</strong> The OpenAI SDK&rsquo;s models allow extra attributes, which is where OpenRouter&rsquo;s <code>provider</code> and <code>cost</code> live (the old adapter reads them through <code>model_extra</code>). A dump that drops them would lose cost on every call. Asserted on the captured fixtures (&sect;12).</li>
+      <li><strong>Who sees a mid-stream error first.</strong> The SDKs check stream events for an <code>error</code> field and may raise before the fold sees the chunk. Either way the error must reach <code>classify()</code> with a status code, so <code>classify()</code> learns to read one from an SDK error&rsquo;s <code>body</code> as well as from <code>StreamError</code>. Tested with an injected error at the transport.</li>
+      <li><strong>Timeouts change meaning.</strong> <code>REQUEST_TIMEOUT_S = 120</code> is passed to the SDKs as an httpx timeout, which limits each read, not the whole response. For a stream, that is an <em>idle</em> timeout between chunks, which is what you want: a reply that streams for three minutes is fine, and a stream that goes quiet for two is not. OpenRouter&rsquo;s keep-alive comments reset it, so a gateway that keeps a dead upstream alive could hang until <code>Retrying</code>&rsquo;s 180 s budget. That is recorded as a known gap.</li>
+      <li><strong>Closing the stream on cancel.</strong> <code>async with stream</code> closes the HTTP connection when the task is cancelled, which is what M11&rsquo;s interrupt does. Without it, an interrupted generation would keep running, and keep being billed, until the provider finished.</li>
+    </ol>
+    <p><code>ModelClient</code> in <code>core/protocol.py</code> gains the optional keyword, documented as &ldquo;may be ignored&rdquo;. <code>RecordedModel</code>, M0&rsquo;s <code>FakeModel</code> and the M5 summariser accept it and ignore it, which is correct under S2: a client that never previews still returns the right Turn. M12&rsquo;s <code>ScriptModel</code> learns to stream, because the TTFV test needs a model with known timing (&sect;20). A script turn may carry <code>"stream": {"first_ms": 300, "every_ms": 20, "size": 4}</code>, and the model then sleeps before the first delta and between pieces.</p>
+  </div>
+</section>
+
+<section id="retries">
+  <h2><span class="hn">10</span>Step 4: retries and resets</h2>
+  <p class="sub">MOD-4: a retry is visible when it starts, and a preview it throws away is marked as thrown away</p>
+  <div class="measure">
+    <p>Before M14, a retry was invisible until the call succeeded: <code>Retrying</code> collected the attempts and the session wrote them as <code>model_retry</code> events after <code>model_response</code>. Nothing was lost, because nothing was shown in between. With streaming, a retry can start <em>after</em> part of a reply is already on the screen, for example when the connection drops halfway through a paragraph. The new attempt is a new generation: it will not continue the paragraph, it will write a different one. So the screen must be told, at the moment it happens, that the text it is showing is void.</p>
+  </div>
+  <div class="file"><span class="path">core/model.py</span><span class="tag">Retrying, after M14</span></div>
+<pre><code data-lang="py">    async def complete(self, system, history, tools, *, cache=None,
+                       on_delta=None, on_retry=None) -&gt; Turn:
+        start = time.monotonic()
+        attempts: list[dict] = []
+        for attempt in range(1, self.max_attempts + 1):
+            shown = 0
+
+            def counted(d):
+                nonlocal shown
+                shown += len(getattr(d, "text", ""))
+                on_delta(d)
+
+            try:
+                turn = await self.inner.complete(system, history, tools, cache=cache,
+                                                 on_delta=counted if on_delta else None)
+            except Exception as exc:                     # noqa: BLE001 -- classified below
+                kind = classify(exc)
+                spent = time.monotonic() - start
+                attempts.append({"attempt": attempt, "kind": kind, "error": str(exc)[:300],
+                                 "spent_s": round(spent, 1),
+                                 "discarded_chars": shown or None})    # M14: what the screen lost
+                if kind not in RETRYABLE or attempt == self.max_attempts or spent &gt; self.budget_s:
+                    cls = ContextExceeded if kind == CONTEXT_LENGTH else ModelError
+                    raise cls(kind, exc, attempts) from exc
+                wait = self.delay(exc, attempt)
+                if on_retry is not None:      # live: the screen marks its preview void NOW
+                    on_retry({"attempt": attempt + 1, "kind": kind,
+                              "delay_s": round(wait, 1), "discarded_chars": shown})
+                await self._sleep(wait)
+                continue
+            if attempts:
+                turn.meta["retries"] = attempts
+            return turn</code></pre>
+  <div class="measure">
+    <p>The record does not move. Retries are still recorded as <code>model_retry</code> events after the response, as since M1, now with <code>discarded_chars</code> when a preview was thrown away. The live signal is a separate display-only event, <code>model_retrying</code>, which the session publishes from <code>on_retry</code>. It is the same pattern as deltas: a display event says what is happening now, and a recorded event says what happened. Keeping them apart means the trace of a retried call looks exactly as it did before M14, so every tool that reads traces keeps working.</p>
+    <p>One cost is invisible, and the record says so. A stream that broke after 600 characters was billed for those tokens, but no usage ever arrived for it. <code>discarded_chars</code> is the only trace of it. M16&rsquo;s cost work will have to decide whether to estimate it. M14 records the fact and does not guess.</p>
+  </div>
+</section>
+
+<section id="previews">
+  <h2><span class="hn">11</span>Step 5: the session publishes previews</h2>
+  <p class="sub">Deltas become display events: the first at once, the rest coalesced, all of them before the record</p>
+  <div class="measure">
+    <p>The session is where deltas meet the bus. It hands the model an <code>on_delta</code> callback when, and only when, it has been opened with <code>stream=True</code>. The front end decides that (&sect;06): <code>hx chat</code>, <code>--verbose</code> and <code>--include-partial-messages</code> stream, and the Gym does not. The callback is a small object with three jobs. Publish the first delta immediately, because that is TTFV. Merge everything after it into at most one event per 50 ms window. And flush everything before the recorded <code>model_response</code> is written, so a preview never arrives after the record it previews (S6).</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">the coalescer</span></div>
+<pre><code data-lang="py">KEY = re.compile(r'"(path|cmd|pattern|name|question)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+WINDOW_S = 0.05            # section 05, measurement 7: 14% of the per-token events
+
+
+class Previews:
+    """Deltas -&gt; display-only bus events (rule S6). The first goes out at once
+    -- that is time-to-first-visible-token -- and the rest are merged into one
+    event per window. A timer flushes a window that a pause would otherwise
+    strand: coalescing needs a DEADLINE, not just a counter, or the last words
+    before a 2-second pause appear 2 seconds late."""
+
+    def __init__(self, bus, turn: int):
+        self.bus, self.turn = bus, turn
+        self.text: list[str] = []
+        self.args: dict[int, list[str]] = {}
+        self.calls: dict[int, CallStart] = {}
+        self.first_at = self.last_at = None
+        self.shown = 0                       # characters of text published
+        self._timer = None
+
+    def __call__(self, d) -&gt; None:            # the model's on_delta
+        now = time.monotonic()
+        self.first_at = self.first_at or now
+        if isinstance(d, TextDelta):
+            self.text.append(d.text)
+        elif isinstance(d, CallStart):
+            self.flush()                     # a new tool line: never merged into text
+            self.calls[d.index] = d
+            self.args[d.index] = []
+            self.bus.display("tool_progress", turn=self.turn, index=d.index,
+                             id=d.id, name=d.name, chars=0, key=None)
+            return
+        elif isinstance(d, ArgsDelta):
+            self.args.setdefault(d.index, []).append(d.text)
+        if self.last_at is None or now - self.last_at &gt;= WINDOW_S:
+            self.flush()
+        elif self._timer is None:
+            self._timer = asyncio.get_running_loop().call_later(
+                WINDOW_S - (now - self.last_at), self.flush)
+
+    def flush(self) -&gt; None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self.text:
+            chunk = "".join(self.text)
+            self.text, self.shown = [], self.shown + len(chunk)
+            self.bus.display("assistant_delta", turn=self.turn, text=chunk)
+        for i, parts in self.args.items():
+            if parts and i in self.calls:
+                raw = "".join(parts)
+                m = KEY.search(raw)          # display only: never parsed as JSON
+                self.bus.display("tool_progress", turn=self.turn, index=i,
+                                 id=self.calls[i].id, name=self.calls[i].name,
+                                 chars=len(raw), key=m.group(2) if m else None)
+        self.last_at = time.monotonic()
+
+    def reset(self, info: dict) -&gt; None:      # Retrying's on_retry
+        self.flush()
+        self.bus.display("model_retrying", turn=self.turn, **info)
+        self.args, self.calls = {}, {}</code></pre>
+  <div class="measure">
+    <p>The <code>tool_progress</code> event carries the whole argument size so far, not the new piece. That makes it idempotent: a renderer that misses one, or a consumer that only reads the last, still shows the right number. The same is not true of text, which is why <code>assistant_delta</code> is never dropped, only merged. That is the answer to the question M11 left in <code>core/events.py</code>: display events may be <em>coalesced</em> by their producer, the bus never drops anything, and recorded events are never touched.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">around the model call</span></div>
+<pre><code data-lang="py">                previews = Previews(self.bus, turn) if self.stream else None
+                t0, t0_mono = time.perf_counter(), time.monotonic()
+                self._phase = _Phase("model", previews=previews)
+                reply = await self.model.complete(system, history, self.session_specs,
+                                                  cache=assembled.plan,
+                                                  on_delta=previews,
+                                                  on_retry=previews.reset if previews else None)
+                if previews is not None:
+                    previews.flush()             # every preview BEFORE the record (S6)
+                ...
+                trace.emit("model_response", turn=turn, ...,
+                           latency_ms=latency_ms,
+                           # M14: the first delta's arrival, when streamed. A fact about
+                           # the call like latency_ms: recorded, never compared by replay.
+                           ttft_ms=(round((previews.first_at - t0_mono) * 1000)
+                                    if previews and previews.first_at else None))</code></pre>
+  <div class="measure">
+    <p><code>Retrying.complete</code> takes <code>on_retry</code>. A bare client called directly by a test does not, so the session passes it only to <code>Retrying</code> (in practice, <code>build()</code> always returns one). M11&rsquo;s interrupt needs one change, which follows from S1. When a model call is interrupted, the half-received reply is still dropped from history and replaced by the constant placeholder, exactly as in M11. But the <code>interrupted</code> event now records <code>shown_chars</code>: how much of that reply a person saw. The trace then says honestly that the user saw 312 characters the model will never see. That is the one place the screen leaves a mark on the record, and it is a number, not text, so nothing timing-dependent enters the history.</p>
+  </div>
+</section>
+
+<section id="proof">
+  <h2><span class="hn">12</span>The hard question</h2>
+  <p class="sub">&ldquo;How do you prove a streamed reply is the same message as a non-streamed one, across three providers&rsquo; tool-call delta formats?&rdquo;</p>
+  <div class="measure">
+    <p>You cannot prove it by running the same prompt twice, once streamed and once not. Two generations differ even at temperature 0, and a live test costs money on every run. The answer is three kinds of evidence, each covering what the one before cannot.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Level 1 · structure</div><h4>There is only one fold</h4><p>Both feeds go through <code>OpenAIFold</code> or <code>AnthropicFold</code>. The streaming and non-streaming paths can only differ in <code>as_chunk</code> and <code>as_events</code>, about ten lines each, and those lines are tested directly.</p></div>
+    <div class="card"><div class="k">Level 2 · property</div><h4>Every recorded reply, re-chunked</h4><p>Each recorded Turn is encoded as a stream in each dialect, cut into random fragments with parallel calls interleaved, and folded back. The prototype matched 19,968 of 19,968. The whole corpus is also replayed with every reply passing through a stream.</p></div>
+    <div class="card"><div class="k">Level 3 · conformance</div><h4>A second, independent fold</h4><p>Captured live streams are folded by hx and by the SDK&rsquo;s own accumulator, and both results go through the non-streaming feed. They must agree. That catches a misreading of the wire format, which levels 1 and 2 cannot.</p></div>
+  </div>
+  <div class="measure">
+    <h3>Why level 2 is not enough</h3>
+    <p>The property test&rsquo;s encoder and the fold were written by the same person from the same reading of the documentation. If that reading is wrong (say, usage actually arrives in the same chunk as <code>finish_reason</code> on some gateway), the encoder makes that same mistake and the round trip still passes. Self-consistency is necessary, cheap and in the free suite, but it is not evidence about the world. So level 2 has a second arm, the <strong>stream replay</strong>. <code>evals/stream_replay.py</code> replays every local recording with a <code>RecordedModel</code> whose replies pass through the encoder and the fold before the loop sees them. It must give exactly the result plain replay gives, recording for recording. That turns 2,593 recorded sessions into a regression test that the streaming path changes nothing downstream: not the history, not <code>context_sha</code>, not a single tool call.</p>
+    <h3>Level 3: let two implementations disagree</h3>
+    <p>Both SDKs ship their own stream accumulator: <code>client.beta.chat.completions.stream(...).get_final_completion()</code> in <code>openai</code>, and <code>client.messages.stream(...).get_final_message()</code> in <code>anthropic</code>. They were written by other people, from the providers&rsquo; side of the documentation. <code>evals/capture_stream.py</code> makes a few live calls through the SDK&rsquo;s streaming helper. For each it records every raw event dict <em>and</em> the SDK&rsquo;s final assembled message, and commits both as a fixture. The free-suite test then checks that <code>fold(raw events)</code> equals <code>fold(as_chunk(sdk_final))</code>, field for field. If hx misread the wire format, two independent implementations disagree on a real stream, and the test says where.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Fixture</th><th>How obtained</th><th>What it pins</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">openrouter/text.jsonl</td><td class="wrap">Live capture, OpenRouter (about $0.002)</td><td class="wrap">Text deltas, the usage chunk, <code>cost</code> and <code>provider</code> surviving <code>model_dump()</code></td></tr>
+        <tr><td class="mono">openrouter/parallel.jsonl</td><td class="wrap">Live capture, a prompt that asks for two tool calls</td><td class="wrap">Interleaved fragments by index</td></tr>
+        <tr><td class="mono">openrouter/unicode.jsonl</td><td class="wrap">Live capture, arguments with <code>—</code> and <code>«»</code></td><td class="wrap">The model&rsquo;s bytes kept, not re-encoded (measurement 5)</td></tr>
+        <tr><td class="mono">openai/*.jsonl, anthropic/*.jsonl</td><td class="wrap"><strong>Hand-built</strong> from the API references until a key is available</td><td class="wrap">The documented shapes, including <code>ping</code>, <code>error</code>, empty <code>partial_json</code>, and a cut-off tool call</td></tr>
+        <tr><td class="mono">quirks/*.jsonl</td><td class="wrap"><strong>Hand-built</strong> (&sect;07&rsquo;s defensive cases)</td><td class="wrap">A repeated id, missing <code>index</code>, whole arguments in one fragment, a mid-stream error</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note warn">
+    <span class="h">A live call is a cost, and a decision</span>
+    <p><code>capture_stream.py</code> spends money. The amount is tiny, but the course&rsquo;s rule is that live calls never run in the free suite, and the README says so for every live script. It runs once, by hand, when someone decides to, and its fixtures are committed. Every later check runs on the committed bytes. Until the direct OpenAI and Anthropic captures exist, the README says plainly which dialect paths are verified against a real stream and which only against the documentation. M12 already says the Anthropic adapter is &ldquo;UNVERIFIED LIVE&rdquo;, and M14 does not get to pretend otherwise.</p>
+  </div>
+</section>
+
+<section id="renderer">
+  <h2><span class="hn">13</span>Step 6: the renderer</h2>
+  <p class="sub">Events in, text out; an append-only screen with one live tail; three cursor codes; no dependency</p>
+  <div class="measure">
+    <h3>Why not a rendering library</h3>
+    <p>The spec expects <code>rich</code> for rendering (NFR-5), and it would give Markdown and syntax highlighting for free. M14 does not use it, for three reasons that all come from this milestone&rsquo;s tests. A golden-text test needs output that does not change when a dependency is upgraded, and a library&rsquo;s exact output (padding, wrapping, the characters it draws boxes with) is not part of its API. The cursor vocabulary must stay small enough to emulate in a test (S8), and a full renderer uses many codes. And the Markdown hx actually needs is small, as measurement 11 showed. M15 will choose the input stack (<code>prompt_toolkit</code> is the spec&rsquo;s expectation) and can revisit the choice with the renderer&rsquo;s interface already fixed. This is recorded in &sect;24 as a decision, not a gap.</p>
+    <h3>Three layers</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th>Job</th><th>Knows about</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">render/style.py</td><td class="wrap">What the terminal can do: colour or not (<code>NO_COLOR</code>, <code>TERM=dumb</code>, not a TTY), width, whether the live tail may be redrawn. <code>paint(text, role)</code> for nine roles: dim, bold, code, heading, add, remove, ok, fail, warn.</td><td class="wrap">ANSI SGR codes and the environment; nothing about events</td></tr>
+        <tr><td class="mono">render/markdown.py, tools.py, diff.py</td><td class="wrap">Pure functions from data to styled lines: one Markdown line, a tool line and its folded output, a diff</td><td class="wrap">Text and <code>Style</code>; nothing about time</td></tr>
+        <tr><td class="mono">render/live.py</td><td class="wrap">The state machine. It consumes events, keeps the live tail, decides what to commit and when, and writes to a stream.</td><td class="wrap">Events and the three cursor codes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <h3>An append-only screen with one live tail</h3>
+    <p>The renderer works in the terminal&rsquo;s normal scrollback, not a full-screen view. Two rules follow, and they shape everything else. <strong>Committed output is never touched again</strong>: once a line has scrolled into history, it is history. And <strong>only the tail is live</strong>: the line of text still arriving, the tool lines of the reply still streaming, or the one tool currently running. To redraw the tail, the renderer moves the cursor to the tail&rsquo;s first row and writes it again. That takes exactly three codes:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Code</th><th>Bytes</th><th>Used for</th></tr></thead>
+      <tbody>
+        <tr><td>carriage return</td><td class="mono">\r</td><td class="wrap">Back to column 0 of the current row</td></tr>
+        <tr><td>erase line (EL 2)</td><td class="mono">\x1b[2K</td><td class="wrap">Clear the current row</td></tr>
+        <tr><td>cursor up (CUU 1)</td><td class="mono">\x1b[1A</td><td class="wrap">Up one row, to reach the first row of a tail that wrapped</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Colour uses SGR (<code>\x1b[...m</code>), which styles text but never moves the cursor. Nothing else is used: no saved cursor positions, no scrolling regions, no alternate screen. That is why <code>evals/vt.py</code>, a 40-line emulator that understands printable text, newline, these three codes and SGR, can replay any renderer output and give the screen as text. Every renderer test compares that screen, not the raw bytes (&sect;20).</p>
+    <h3>Converging to the record (S5)</h3>
+    <p>&ldquo;Redraw from the record&rdquo; has a limit in a scrollback terminal: you cannot erase lines that have already scrolled up. So convergence is defined as <strong>the last copy on the screen is the record&rsquo;s</strong>. When <code>model_response</code> arrives, the renderer compares the text it previewed since the last reset with the recorded text. If they are equal, which is the normal case, it finalises the tail where it stands. If they differ (only a bug or an unreported reset can cause that), it prints a dim <code>(redrawn from the record)</code> marker and the recorded text in full. The renderer counts these redraws, and the test suite asserts the count is zero across every run. A redraw in a test is a coalescer or fold bug that the screen just covered up.</p>
+    <h3>Plain mode (TUI-10)</h3>
+    <p>When stdout is not a terminal, or <code>NO_COLOR</code> is set, or <code>TERM=dumb</code>, the renderer uses no escape codes of any kind. Text deltas are printed as they arrive (raw Markdown reads well as it is), and a newline is added at the commit if the reply did not end with one. Tool lines are printed once, at <code>tool_call_end</code>, because progress updates would need a redraw. That is M11&rsquo;s line renderer, extended with folded output and a diff summary, and it is what <code>hx chat | tee log</code> and a CI log get.</p>
+  </div>
+  <div class="file"><span class="path">core/render/style.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">ROLES = {"dim": "2", "bold": "1", "code": "36", "heading": "1;4", "add": "32",
+         "remove": "31", "ok": "32", "fail": "31", "warn": "33"}
+
+
+@dataclass(frozen=True)
+class Style:
+    color: bool          # SGR allowed
+    live: bool           # the tail may be redrawn (CR, EL, CUU)
+    width: int
+
+    @classmethod
+    def detect(cls, stream, env=os.environ) -&gt; "Style":
+        tty = hasattr(stream, "isatty") and stream.isatty()
+        dumb = env.get("TERM") == "dumb"
+        color = tty and not dumb and "NO_COLOR" not in env     # no-color.org: any value
+        width = shutil.get_terminal_size((80, 24)).columns if tty else 80
+        return cls(color=color, live=tty and not dumb, width=width)
+
+    def paint(self, text: str, role: str) -&gt; str:
+        return f"\x1b[{ROLES[role]}m{text}\x1b[0m" if self.color and text else text</code></pre>
+  <div class="measure">
+    <p>Note that <code>NO_COLOR</code> removes colour but not the live tail. A colourless terminal can still redraw a line, and the convention only promises no colour. A pipe or <code>TERM=dumb</code> removes both.</p>
+  </div>
+</section>
+
+<section id="markdown">
+  <h2><span class="hn">14</span>Step 7: streaming Markdown</h2>
+  <p class="sub">TUI-2: commit by line, redraw only the line in progress, and count the rows it wraps to</p>
+  <div class="measure">
+    <p>Markdown is mostly line-local. A heading, a list item, bold text and inline code can all be styled once their line is complete. The exceptions are fenced code, which needs one bit of state carried across lines (&ldquo;am I inside a fence?&rdquo;), and tables, which need the whole table before columns can be aligned. Measurement 11 says fences appear in 27% of replies and tables in 2.6%. So the design is: <strong>show the line in progress raw, and when its newline arrives, redraw it styled</strong>. A fence state machine handles code blocks; tables are printed as they are written.</p>
+  </div>
+  <div class="file"><span class="path">core/render/markdown.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">FENCE = re.compile(r"^\s*(```|~~~)")
+INLINE = re.compile(r"(`[^`\n]+`)|(\*\*[^*\n]+\*\*)")
+
+
+@dataclass
+class MdState:
+    in_fence: bool = False
+
+
+def line(text: str, st: MdState, s: Style) -&gt; str:
+    """One COMPLETE line of Markdown, styled. Only the fence crosses lines."""
+    if FENCE.match(text):
+        st.in_fence = not st.in_fence
+        return s.paint(text, "dim")
+    if st.in_fence:
+        return s.paint("│ ", "dim") + s.paint(text, "code")
+    m = re.match(r"^(#{1,6}) (.*)$", text)
+    if m:
+        return s.paint(m.group(2), "heading")
+    m = re.match(r"^(\s*)([-*]) (.*)$", text)
+    if m:
+        text = f"{m.group(1)}• {m.group(3)}"
+    return INLINE.sub(lambda g: (s.paint(g.group(1)[1:-1], "code") if g.group(1)
+                                 else s.paint(g.group(2)[2:-2], "bold")), text)</code></pre>
+  <div class="measure">
+    <h3>Redrawing the line in progress</h3>
+    <p>The live tail holds the partial line, printed raw. When text arrives without a newline, the tail is redrawn longer. When a newline arrives, the completed line is redrawn styled and committed, and a new empty tail starts. The only arithmetic is how many screen rows the partial line occupies. Measurement 11 says a third of reply lines are wider than 80 columns, so this is the normal case, not an edge case:</p>
+  </div>
+  <div class="file"><span class="path">core/render/live.py</span><span class="tag">the text tail</span></div>
+<pre><code data-lang="py">def width_of(text: str) -&gt; int:
+    """Display columns: wide East Asian characters take two, combining marks
+    none. An approximation (no grapheme clusters); section 24 says where it fails."""
+    return sum(0 if unicodedata.combining(c) else
+               2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+class TextTail:
+    def __init__(self, out, s: Style):
+        self.out, self.s, self.partial, self.rows, self.md = out, s, "", 0, MdState()
+
+    def add(self, text: str) -&gt; None:
+        *done, self.partial = (self.partial + text).split("\n")
+        for ln in done:                                   # complete lines: style, commit
+            self._erase()
+            self.out.write(markdown.line(ln, self.md, self.s) + "\n")
+        self._draw()
+
+    def _draw(self) -&gt; None:
+        self._erase()
+        self.out.write(self.partial)                      # raw until its newline arrives
+        cols = max(1, self.s.width)
+        self.rows = max(1, -(-width_of(self.partial) // cols)) if self.partial else 0
+
+    def _erase(self) -&gt; None:
+        if self.rows:
+            self.out.write("\r\x1b[2K" + "\x1b[1A\x1b[2K" * (self.rows - 1))
+            self.rows = 0</code></pre>
+  <div class="measure">
+    <p>Two details are worth slowing down for. First, <code>_erase</code> moves up <code>rows - 1</code> times, not <code>rows</code>. The cursor is on the <em>last</em> row of the tail, and that row is cleared by the first <code>\r\x1b[2K</code>. Off-by-one here leaves either a stray row behind or a deleted row of committed history above, and the second is the worse failure: it silently eats text the person already read. The wrap tests in &sect;20 check both sides of the boundary (a partial line of exactly 80 and of 81 columns at width 80). Second, the width is read once, at the start of each redraw. If the terminal is resized mid-line, the row count can be wrong for one redraw. M14 accepts that (&sect;24), and the next completed line puts the screen right.</p>
+    <p>In plain mode none of this runs: text deltas are written as they arrive, and no line is ever redrawn.</p>
+  </div>
+</section>
+
+<section id="tools">
+  <h2><span class="hn">15</span>Step 8: tool lines</h2>
+  <p class="sub">TUI-3: one line per call, a status that changes in place, and output folded to three lines</p>
+  <div class="measure">
+    <p>A tool call is visible at four moments, and each one comes from a different event. The renderer uses each for what it can honestly say at that moment:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Event</th><th>Kind</th><th>What the line says</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">tool_progress</td><td><span class="pill w">display</span></td><td class="wrap"><code>⠋ write_file app.py · 3.1 KB…</code>: the model is still writing the call. The key argument appears once the partial JSON has it, and the size grows.</td></tr>
+        <tr><td class="mono">tool_call_start</td><td><span class="pill p">recorded</span></td><td class="wrap"><code>▸ write_file app.py</code>: the complete call, now running. The pending lines from the stream are replaced by these.</td></tr>
+        <tr><td class="mono">policy_decision</td><td><span class="pill p">recorded</span></td><td class="wrap">Only when not an allow: <code>✗ denied · shell.network.curl (mode)</code>, or the ask block (&sect;17)</td></tr>
+        <tr><td class="mono">tool_call_end</td><td><span class="pill p">recorded</span></td><td class="wrap"><code>✓ write_file app.py · 12 ms</code>, then the folded output or the diff, committed</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim">Running the tests first.</span>
+<span class="no">✗</span> bash  <span class="hi">python3 -m pytest -q</span>  <span class="dim">· exit 1 · 0.9 s</span>
+<span class="dim">  │ FAILED test_calc.py::test_running_total - assert [0, 1, 3] == [1, 3, 6]
+  │ 1 failed, 3 passed in 0.04s
+  │ … +41 lines above</span>
+<span class="ok">✓</span> read_file  <span class="hi">calc.py</span>  <span class="dim">· 14 lines · 1 ms</span>
+<span class="ok">✓</span> edit_file  <span class="hi">calc.py</span>  <span class="dim">· +1 −1</span>
+<span class="dim">  │ @@ -4,3 +4,3 @@</span>
+<span class="dim">  │</span>      for n in nums:
+<span class="no">  │ -        out.append(total)</span>
+<span class="ok">  │ +        total += n</span></pre></div>
+  <div class="measure">
+    <p>Folding follows measurement 9. <code>bash</code> shows its <strong>last</strong> three lines, because test runners, compilers and linters put their verdict at the end. Every other tool shows its <strong>first</strong> three. Both end with a count of the hidden lines. A failed <code>bash</code> call keeps the rule, because a failing test run also puts its verdict at the end. A failed call of any other tool is the other way round already: its output is an error message, which starts with the error. The status mark says how it went: <code>✓</code> for <code>ok</code>, <code>✗</code> for anything else, with the exit code or <code>error_kind</code> beside it. The full output is never lost: it is in the trace, <code>hx trace show --full</code> prints it, and M15&rsquo;s <code>Ctrl+O</code> will toggle it.</p>
+    <p>Because tools run one after another, at most one tool line is live at a time. When a call ends, its line and its folded output are committed, and the next call&rsquo;s line becomes the tail. The only time several lines are live together is while a reply with parallel calls is still streaming: then the tail is the block of pending lines, one per <code>index</code>, redrawn on each <code>tool_progress</code>. When <code>model_response</code> commits the reply, that block is erased and the running lines take its place.</p>
+  </div>
+  <div class="file"><span class="path">core/render/tools.py</span><span class="tag">new · folding</span></div>
+<pre><code data-lang="py">SHOWN = 3
+
+
+def fold_output(tool: str, output: str, s: Style) -&gt; list[str]:
+    lines = output.rstrip("\n").split("\n") if output.strip() else []
+    if len(lines) &lt;= SHOWN + 1:                      # hiding one line saves nothing
+        kept, hidden, where = lines, 0, ""
+    elif tool == "bash":                            # the verdict is at the end, pass or fail
+        kept, hidden, where = lines[-SHOWN:], len(lines) - SHOWN, "above"
+    else:
+        kept, hidden, where = lines[:SHOWN], len(lines) - SHOWN, "below"
+    out = [s.paint("  │ ", "dim") + s.paint(clip(x, s.width - 4), "dim") for x in kept]
+    if hidden:
+        out.append(s.paint(f"  │ … +{hidden} lines {where}", "dim"))
+    return out</code></pre>
+</section>
+
+<section id="diffs">
+  <h2><span class="hn">16</span>Step 9: edit diffs</h2>
+  <p class="sub">TUI-4: the tool computes the diff, the trace keeps it, the model never sees it</p>
+  <div class="measure">
+    <p>To draw a diff, something must know what the file looked like before. The renderer does not: it reads events only. The model&rsquo;s arguments are not enough either. <code>old_text</code> and <code>new_text</code> say what changed but not where, and <code>write_file</code> says nothing about what it replaced. The one component that holds both versions at the moment of the change is the tool layer, which reads the file, writes the new version and is about to return. So <code>edit_file</code> and <code>write_file</code> return a unified diff in a new <code>ToolResult.diff</code> field, and the session records it on <code>tool_call_end</code>.</p>
+  </div>
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">in edit_file and write_file</span></div>
+<pre><code data-lang="py">DIFF_LINES = 400                      # stored; the renderer shows far fewer
+
+
+def unified(rel: str, before: str | None, after: str) -&gt; tuple[str, int, int]:
+    """(diff, added, removed). `before` None: a new file."""
+    a = (before or "").splitlines(keepends=True)
+    b = after.splitlines(keepends=True)
+    lines = list(difflib.unified_diff(a, b, fromfile=f"a/{rel}" if before is not None else "/dev/null",
+                                      tofile=f"b/{rel}", n=2))
+    added = sum(1 for x in lines if x.startswith("+") and not x.startswith("+++"))
+    removed = sum(1 for x in lines if x.startswith("-") and not x.startswith("---"))
+    if len(lines) &gt; DIFF_LINES:
+        lines = lines[:DIFF_LINES] + [f"... {len(lines) - DIFF_LINES} more diff lines\n"]
+    return "".join(lines), added, removed
+
+        # edit_file, after p.write_text(updated):
+        diff, added, removed = unified(self._rel(p), text, updated)
+        return ToolResult(output=f"Edited {self._rel(p)}: ...",        # unchanged: what the model sees
+                          changed=True, diff=diff, diff_stat=(added, removed))</code></pre>
+  <div class="measure">
+    <p>Why <strong>recorded</strong> rather than display-only? A diff is a fact about what a tool did to the workspace, not a preview of something the trace will hold anyway. If it were display-only, <code>hx trace show</code> could never draw the diffs of a past session, and the rendering of a live session and of its trace would differ. Recording it keeps one rendering for both (S5 again). The model never sees it: <code>output</code> is unchanged, so the history, the prefix, <code>context_sha</code> and replay are untouched. Replay serves recorded tool results through <code>StubTools</code> and never compares the new field. Large diffs go to M1&rsquo;s content store like any large field, so a 142-line new file costs a blob, not a bloated JSON line. M17&rsquo;s checkpoints will snapshot files separately, and the diff is not a substitute for them.</p>
+    <p>The renderer shows an edit&rsquo;s diff whole up to 40 lines (measurement 10: 99% of edits fit), with <code>-</code> lines in red and <code>+</code> lines in green, and <code>@@</code> headers dim. A new file shows its first 8 lines and <code>… +134 lines</code>. A <code>write_file</code> that replaced an existing file is shown as a diff against what it replaced, which is exactly the case where a person most wants to see what was lost.</p>
+  </div>
+</section>
+
+<section id="states">
+  <h2><span class="hn">17</span>Step 10: retries, interrupts, asks</h2>
+  <p class="sub">MOD-4 and the honest edges: every state the session can be in has a way to look</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>State</th><th>Event</th><th>On the screen</th></tr></thead>
+      <tbody>
+        <tr><td>waiting for the first token</td><td class="wrap"><code>context_assembled</code> (recorded), then nothing</td><td class="wrap"><code>⠋ thinking · 4.2 s</code>: a spinner with elapsed time, in the live tail, redrawn every 100 ms by the renderer&rsquo;s own timer. Never recorded, and absent in plain mode.</td></tr>
+        <tr><td>a retry starts</td><td class="wrap"><code>model_retrying</code> (display)</td><td class="wrap"><code>↻ overloaded · retrying in 4.0 s (attempt 2)</code>. If <code>discarded_chars</code> &gt; 0, the preview so far is ended with a dim <code>— discarded by the retry —</code>, and the next reply starts below it.</td></tr>
+        <tr><td>a retry ends</td><td class="wrap"><code>model_retry</code> (recorded, after the response)</td><td class="wrap">Nothing more: the live event already said it</td></tr>
+        <tr><td>interrupted mid-reply</td><td class="wrap"><code>interrupted</code> (recorded, with <code>shown_chars</code>)</td><td class="wrap">The partial line is committed as it stands, then <code>⎋ interrupted · the model will not see this partial reply</code>. That is M11&rsquo;s rule (the history gets a placeholder), now visible.</td></tr>
+        <tr><td>a permission ask</td><td class="wrap"><code>permission_request</code> (M13, display)</td><td class="wrap">A block naming the tool, the command or path, the rule, and the suggested rule. In <code>hx chat</code>, M13&rsquo;s <code>[y]es / [a]lways / [n]o</code> prompt appears under it. M15 turns it into a dialog.</td></tr>
+        <tr><td>a denial</td><td class="wrap"><code>policy_decision</code></td><td class="wrap">On the tool line: <code>✗ denied · path.protected (floor)</code></td></tr>
+        <tr><td>compaction, a stop rejection, a model error</td><td class="wrap">their recorded events</td><td class="wrap">One dim line each, as M11&rsquo;s renderer had</td></tr>
+        <tr><td>the exchange ends</td><td class="wrap"><code>exchange_end</code></td><td class="wrap"><code>· 4 rounds · 21.3k in (18.9k cached) / 412 out · $0.0031 · 9.4 s</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The interrupt line is the one to get right, because it is where the screen and the record knowingly disagree. Keeping the partial reply in the history would be friendlier, and Claude Code keeps work done so far. But the partial text depends on exactly when the interrupt landed, so replay could not reproduce it without recording the text, and a half sentence in the history is often worse for the model than no sentence. hx keeps M11&rsquo;s rule and makes it explicit on the screen. <code>shown_chars</code> in the trace records that the person saw something the model did not, so a later reader of the trace is not misled.</p>
+  </div>
+</section>
+
+<section id="frontends">
+  <h2><span class="hn">18</span>Step 11: the front ends</h2>
+  <p class="sub">Who gets the live view, who gets partial lines, and who gets neither</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Front end</th><th>Streams?</th><th>stdout</th><th>stderr</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">hx -p (text, json)</td><td class="wrap">no</td><td class="wrap">Unchanged: the final reply, or one result (C1, S7)</td><td class="wrap">Unchanged</td></tr>
+        <tr><td class="mono">hx -p --verbose</td><td class="wrap">yes</td><td class="wrap">Unchanged</td><td class="wrap">The live renderer, styled if stderr is a terminal</td></tr>
+        <tr><td class="mono">hx -p stream-json</td><td class="wrap">no</td><td class="wrap">init, every recorded event, the result (M12)</td><td class="wrap">&mdash;</td></tr>
+        <tr><td class="mono">… --include-partial-messages</td><td class="wrap">yes</td><td class="wrap">The above, plus <code>assistant_delta</code>, <code>tool_progress</code> and <code>model_retrying</code> lines in order</td><td class="wrap">&mdash;</td></tr>
+        <tr><td class="mono">hx chat</td><td class="wrap">yes</td><td class="wrap">The live renderer (styled on a terminal, plain on a pipe)</td><td class="wrap">Notes (trust, settings)</td></tr>
+        <tr><td class="mono">hx trace show</td><td class="wrap">&mdash;</td><td class="wrap">The same renderer over recorded events; no previews, same committed screen</td><td class="wrap">&mdash;</td></tr>
+        <tr><td class="mono">the Gym, M10&rsquo;s arms</td><td class="wrap">no</td><td class="wrap">&mdash;</td><td class="wrap">&mdash;</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The first row is a deliberate refusal. Streaming the reply to stdout in <code>text</code> mode looks natural, but a print-mode run has several rounds, and only the last reply is <em>the</em> reply. Text a model writes before deciding to call a tool is not the answer, and a script reading stdout cannot unread it. So the contract channel stays draft-free. Anyone who wants to watch uses <code>--verbose</code> (stderr) or asks for partial lines explicitly.</p>
+    <p><code>hx trace show</code> is the test of S5 in daily use. Run it on a session you just watched, and it must draw the same committed screen without any previews: the same tool lines, the same folded output, the same diffs, the same Markdown. The renderer test in &sect;20 asserts exactly that for every recorded fixture.</p>
+    <p>Claude Code&rsquo;s <code>--include-partial-messages</code> emits <code>stream_event</code> lines that carry the provider&rsquo;s raw API events. hx emits neutral deltas instead, the same three kinds whichever provider ran. That is PR-6: a consumer of hx&rsquo;s stream should not need to know which of three providers served the call. It is a deliberate difference, and an adapter to Claude Code&rsquo;s shape is an exercise (&sect;24).</p>
+  </div>
+</section>
+
+<section id="contract">
+  <h2><span class="hn">19</span>The contract grows</h2>
+  <p class="sub">Everything M14 adds to hx.stream/1 and hx.result/1, all additive</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Where</th><th>Addition</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">hx.stream/1, init</td><td class="wrap"><code>partial_messages</code> (bool) and <code>streaming</code> (bool)</td></tr>
+        <tr><td class="mono">hx.stream/1, $defs.partial</td><td class="wrap">The display lines under <code>--include-partial-messages</code>: <code>{type, display: true, session, turn, ...}</code>, with no <code>seq</code>, because they are not trace events. Types: <code>assistant_delta</code> (<code>text</code>), <code>tool_progress</code> (<code>index</code>, <code>id</code>, <code>name</code>, <code>chars</code>, <code>key</code>), <code>model_retrying</code> (<code>attempt</code>, <code>kind</code>, <code>delay_s</code>, <code>discarded_chars</code>)</td></tr>
+        <tr><td class="mono">kinds.1.json</td><td class="wrap"><code>assistant_delta</code>, <code>tool_progress</code> and <code>model_retrying</code> with their required fields; <code>model_response</code>, <code>tool_call_end</code> and <code>interrupted</code> gain optional fields only</td></tr>
+        <tr><td class="mono">recorded fields</td><td class="wrap"><code>model_response.ttft_ms</code>, <code>tool_call_end.diff</code> and <code>diff_stat</code>, <code>interrupted.shown_chars</code>, <code>model_retry.discarded_chars</code></td></tr>
+        <tr><td class="mono">hx.result/1</td><td class="wrap">Nothing. The result is about the run, and a run&rsquo;s result does not depend on whether anyone watched it.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>One consumer rule is worth stating in the schema&rsquo;s description, because it is easy to get wrong: <strong>a consumer that renders partials must treat <code>model_response</code> as authoritative</strong>, as the renderer does. The concatenated <code>assistant_delta</code> texts of a round equal the round&rsquo;s <code>model_response.text</code> unless a <code>model_retrying</code> with <code>discarded_chars</code> &gt; 0 came between them. A consumer that only appends deltas will show a discarded preview forever.</p>
+  </div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">20</span>The tests</h2>
+  <p class="sub">Folds on fixtures, the corpus through streams, a screen you can compare, and the CLI end to end</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>File</th><th>What it checks</th><th class="mono">Runs</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evals/test_stream.py</td><td class="wrap">Each fixture folds to its expected Turn; the non-streaming feed equals the streaming feed for the same message; every model response in the committed fixtures, re-chunked under three seeds in both dialects, folds back identically; captured streams agree with the SDK&rsquo;s accumulator; the quirks; mid-stream errors classify as retryable or not</td><td class="mono">~2 s</td></tr>
+        <tr><td class="mono">evals/stream_replay.py</td><td class="wrap">Replay with every reply passing through an encoder and a fold. <code>--fixtures</code> (free suite): the committed sessions. No argument: every local recording, compared with plain replay&rsquo;s result</td><td class="mono">~1 s · ~30 s</td></tr>
+        <tr><td class="mono">evals/vt.py</td><td class="wrap">Not a test: a 40-line terminal emulator. Printable text, <code>\n</code>, <code>\r</code>, <code>\x1b[2K</code>, <code>\x1b[1A</code> and SGR (dropped), on a grid of a given width. Anything else raises, so the renderer cannot quietly start using a fourth code.</td><td class="mono">&mdash;</td></tr>
+        <tr><td class="mono">evals/test_render.py</td><td class="wrap">Goldens for the g1 fixture in plain and styled mode (the styled one compared as an emulated screen); live screen equals trace-show screen for every scripted streaming session, with 0 redraws; wrap at exactly 80 and 81 columns; zero escape bytes with a pipe and <code>TERM=dumb</code>, no SGR with <code>NO_COLOR</code>; folding rules; diffs; the interrupt and discard lines; parallel pending lines</td><td class="mono">~1 s</td></tr>
+        <tr><td class="mono">evals/test_cli.py</td><td class="wrap">Partial lines validate and come in order; their concatenation equals the round&rsquo;s text; none without the flag; <code>--verbose</code> leaves stdout byte-identical; TTFV on a pipe; a mid-stream fault resets the preview; <code>ttft_ms</code> recorded</td><td class="mono">~25 s</td></tr>
+        <tr><td class="mono">evals/test_tty.py</td><td class="wrap"><code>hx chat</code> under a real pseudo-terminal (<code>os.openpty</code>): TTFV measured at the terminal, and the final screen through the emulator</td><td class="mono">~3 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_render.py</span><span class="tag">the convergence property</span></div>
+<pre><code data-lang="py">def screen(events, *, width=80, styled=True) -&gt; str:
+    out = io.StringIO()
+    r = LiveRenderer(out, Style(color=styled, live=styled, width=width), clock=None)
+    for ev in events:
+        r.event(ev)
+    r.close()
+    return vt.Screen(width).feed(out.getvalue()).text(), r.redraws
+
+
+def test_live_screen_converges_to_the_trace():
+    """S5: what a person watching saw, once the session ends, is what
+    `hx trace show` draws from the trace -- for every scripted streaming
+    session, under three chunkings, and never by a redraw."""
+    for name, script in STREAMING_SCRIPTS.items():
+        for seed in (1, 2, 3):
+            live = run_scripted(script, stream=True, seed=seed)    # bus events, deltas included
+            recorded = [e for e in live if KINDS[e["type"]].recorded]
+            got, redraws = screen(live)
+            want, _ = screen(recorded)
+            assert got == want, f"{name} seed {seed}: the live screen ends somewhere else"
+            assert redraws == 0, f"{name} seed {seed}: the screen had to redraw from the record"
+
+
+def test_wrap_boundary():
+    """A partial line of exactly the width occupies ONE row (the pending-wrap
+    column); one more character makes two. Erasing one row too many eats
+    committed history, which this test would see as a missing line."""
+    for n, rows in ((80, 1), (81, 2), (160, 2), (161, 3)):
+        out = io.StringIO()
+        t = TextTail(out, Style(color=False, live=True, width=80))
+        out.write("history\n")
+        t.add("x" * n)
+        assert t.rows == rows
+        t.add("\n")
+        assert vt.Screen(80).feed(out.getvalue()).text().splitlines()[0] == "history"</code></pre>
+  <div class="file"><span class="path">evals/test_cli.py</span><span class="tag">time to first visible token</span></div>
+<pre><code data-lang="py">def test_time_to_first_visible_token():
+    """TUI-2: TTFV &lt;= TTFT + 100 ms. The scripted model's first delta comes 300 ms
+    after the call starts (context_assembled is published just before it); the
+    first assistant_delta line must reach the pipe within 400 ms of that."""
+    bed = Bed(script=[{"text": "Streaming works. " * 20,
+                       "stream": {"first_ms": 300, "every_ms": 10, "size": 4}}])
+    p = bed.start("-p", "hi", "--output-format", "stream-json", "--include-partial-messages")
+    p.wait_for(lambda o: o.get("type") == "context_assembled")
+    t0 = time.monotonic()
+    p.wait_for(lambda o: o.get("type") == "assistant_delta")
+    ttfv_ms = (time.monotonic() - t0) * 1000
+    run = p.finish()
+    assert ttfv_ms &lt;= 300 + 100, ttfv_ms
+    assert 290 &lt;= read(run.trace).of("model_response")[0]["ttft_ms"] &lt;= 400</code></pre>
+  <div class="measure">
+    <h3>The regressions</h3>
+    <ul>
+      <li><strong>Replay:</strong> all six fixtures replay identically, and every local recording gives M13&rsquo;s replay result. Deltas are never recorded, and the non-streaming feed now runs through the fold.</li>
+      <li><strong>The M10/M11 goldens:</strong> <code>m13_normalize</code> becomes <code>normalize</code> and learns M14&rsquo;s recorded additions (<code>ttft_ms</code>, <code>diff</code>, <code>diff_stat</code>, <code>shown_chars</code>, <code>discarded_chars</code>), so any other difference still fails.</li>
+      <li><strong>The old render golden:</strong> <code>evals/golden/render_g1.txt</code> is re-recorded deliberately, and its diff is read before it is committed. It may change only by gaining folded output and diff summaries.</li>
+      <li><strong>The Gym does not stream:</strong> a test opens a session the way <code>evals/run.py</code> does and asserts that the model received no <code>on_delta</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="e2e">
+  <h2><span class="hn">21</span>A streamed session, end to end</h2>
+  <p class="sub">The seeded bug from M12, watched live in hx chat, then read back from the trace</p>
+  <div class="measure">
+    <p>The same throwaway repository as M12&rsquo;s end-to-end run: <code>calc.py</code> with <code>return a - b</code> in <code>add</code>, and a test that fails. Here is the screen at three moments of one exchange, with the scripted model streaming at 4 characters every 10 ms. The transcripts are illustrative.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># 1. 0.3 s in: nothing visible has arrived yet</span>
+hx&gt; the tests fail; make them pass
+<span class="wn">⠙</span> <span class="dim">thinking · 0.3 s</span>
+
+<span class="dim"># 2. 1.1 s in: text has streamed; two calls are being written</span>
+hx&gt; the tests fail; make them pass
+Let me run the tests and read the module.
+<span class="wn">⠹</span> bash  <span class="hi">python3 -m unittest -q</span>  <span class="dim">· 41 B…</span>
+<span class="wn">⠹</span> read_file  <span class="hi">calc.py</span>  <span class="dim">· 20 B…</span>
+
+<span class="dim"># 3. the exchange is over</span>
+hx&gt; the tests fail; make them pass
+Let me run the tests and read the module.
+<span class="no">✗</span> bash  <span class="hi">python3 -m unittest -q</span>  <span class="dim">· exit 1 · 74 ms</span>
+<span class="dim">  │ AssertionError: -1 != 3
+  │ FAILED (failures=1)
+  │ … +9 lines above</span>
+<span class="ok">✓</span> read_file  <span class="hi">calc.py</span>  <span class="dim">· 2 lines · 1 ms</span>
+<span class="ok">✓</span> edit_file  <span class="hi">calc.py</span>  <span class="dim">· +1 −1</span>
+<span class="dim">  │ @@ -1,2 +1,2 @@</span>
+<span class="dim">  │</span>  def add(a, b):
+<span class="no">  │ -    return a - b</span>
+<span class="ok">  │ +    return a + b</span>
+<span class="ok">✓</span> bash  <span class="hi">python3 -m unittest -q</span>  <span class="dim">· 61 ms</span>
+<span class="dim">  │ OK</span>
+Fixed: <span class="hi">add</span> subtracted. It now returns <span class="hi">a + b</span>, and the test passes.
+<span class="dim">· 4 rounds · 9.8k in / 186 out · 1.4 s</span></pre></div>
+  <div class="measure">
+    <p>The pending lines of moment 2 were the tail. When the reply&rsquo;s <code>model_response</code> arrived, they were erased and replaced by the running lines of moment 3: same calls, now complete and judged by the gate. Running <code>hx trace show</code> on this session afterwards draws moment 3 exactly, without moments 1 and 2. The same run in stream-json, filtered with <code>jq</code>:</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim">$</span> hx -p "the tests fail; make them pass" --permission-mode acceptEdits \
+     --output-format stream-json --include-partial-messages \
+   | jq -c 'select(.type|test("delta|progress|model_response")) | {type, turn, text, name, chars}'
+{"type":"assistant_delta","turn":1,"text":"Let me run "}
+{"type":"assistant_delta","turn":1,"text":"the tests and read the module.\n"}
+{"type":"tool_progress","turn":1,"name":"bash","chars":0}
+{"type":"tool_progress","turn":1,"name":"bash","chars":41}
+{"type":"tool_progress","turn":1,"name":"read_file","chars":0}
+{"type":"tool_progress","turn":1,"name":"read_file","chars":20}
+{"type":"model_response","turn":1,"text":"Let me run the tests and read the module.\n"}
+<span class="dim">...</span></pre></div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">22</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the check before each next step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Save the baseline: the free suite, the fixture replays, the corpus replay result</td><td class="wrap">The baseline exists</td></tr>
+        <tr><td class="mono">1</td><td class="wrap"><code>core/stream.py</code>, the two folds, hand-built fixtures, <code>test_stream.py</code>; no adapter touched</td><td class="wrap">Folds pass on fixtures and on the re-chunked committed responses</td></tr>
+        <tr><td class="mono">2</td><td class="wrap">The adapters&rsquo; <strong>non-streaming</strong> branches go through the folds (<code>as_chunk</code>, <code>as_events</code>)</td><td class="wrap"><strong>Everything unchanged</strong>: free suite, fixture replays, corpus replay. This proves the refactor before any streaming exists.</td></tr>
+        <tr><td class="mono">3</td><td class="wrap">Streaming branches, <code>include_usage</code>, <code>Retrying</code>&rsquo;s callbacks, <code>classify()</code> reading error bodies</td><td class="wrap">Transport-level fault injection; the property test</td></tr>
+        <tr><td class="mono">4</td><td class="wrap"><code>Previews</code>, the display kinds, <code>ttft_ms</code>, <code>shown_chars</code>; <code>ScriptModel</code> streams; <code>stream_replay.py</code></td><td class="wrap">Stream replay equals plain replay; ordering and TTFV tests</td></tr>
+        <tr><td class="mono">5</td><td class="wrap"><code>core/render/</code> and <code>evals/vt.py</code>; the old <code>render()</code> API kept</td><td class="wrap">Goldens, convergence with 0 redraws, wrap boundary, plain mode</td></tr>
+        <tr><td class="mono">6</td><td class="wrap"><code>ToolResult.diff</code>; the normalising of the goldens</td><td class="wrap">Diff rendering; goldens differ only by named fields</td></tr>
+        <tr><td class="mono">7</td><td class="wrap">Front ends: <code>--verbose</code>, <code>--include-partial-messages</code>, <code>hx chat</code>, <code>hx trace show</code>; the contract files</td><td class="wrap">CLI tests, the pty test, C1 byte-identity, the schema test</td></tr>
+        <tr><td class="mono">8</td><td class="wrap">Optionally, with a decision to spend about a cent: <code>capture_stream.py</code> against OpenRouter; then the README</td><td class="wrap">Captured streams agree with the SDK; the whole free suite under 5 minutes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Step 2 is this milestone&rsquo;s equivalent of M13&rsquo;s <code>--m12-lists</code> run: a refactor of the most replay-sensitive code in hx, the adapters, checked on its own before any behaviour changes. If the corpus replay moves at step 2, the conversion functions are wrong, and nothing streams yet to blame.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># every step</span>
+python evals/test_stream.py
+python evals/stream_replay.py --fixtures
+python evals/test_render.py
+python evals/test_cli.py
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+
+<span class="dim"># by hand</span>
+hx chat                                       <span class="dim"># watch a reply stream</span>
+NO_COLOR=1 hx chat · hx chat | cat           <span class="dim"># no colour · no escape codes at all</span>
+hx trace show &lt;id&gt;                            <span class="dim"># the same screen, from the record</span></pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">23</span>Definition of done</h2>
+  <p class="sub">The plan&rsquo;s four items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch says: streamed and non-streamed final messages are identical on recorded fixtures for every adapter; golden-text rendering tests pass; time-to-first-visible-token is no more than the provider&rsquo;s latency plus 100 ms; <code>NO_COLOR</code> and piped output work. The list keeps all four and adds what &sect;05 found.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 11</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>One fold per dialect (MOD-2, S3)</b><span><code>OpenAIFold</code> and <code>AnthropicFold</code> are the only code that builds a Turn. Both adapters&rsquo; non-streaming branches feed them through <code>as_chunk</code> and <code>as_events</code>, and the corpus replay was unchanged at that step.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Streamed equals non-streamed</b><span>Every committed fixture response, re-chunked under three seeds in both dialects, folds back identically. Stream replay equals plain replay on every local recording. Captured streams agree with the SDK&rsquo;s accumulator, or the README says which dialect is verified only against the documentation.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Usage survives streaming</b><span><code>include_usage</code> is sent, and a captured stream&rsquo;s usage, cache counts, <code>cost</code> and <code>provider</code> reach the Turn. A stream without a usage chunk gives zero usage, which M5 and M12 handle as &ldquo;not reported&rdquo;, never as a crash.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Previews never reach the record (S1, S6)</b><span>No display kind appears in any trace. Every preview of a round precedes its <code>model_response</code>. The concatenated deltas equal the recorded text unless a reset came between. Coalescing has a 50 ms deadline.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Time to first visible token (TUI-2)</b><span>TTFV &le; TTFT + 100 ms on a pipe and on a pseudo-terminal, with a scripted 300 ms first token. <code>ttft_ms</code> is recorded on every streamed <code>model_response</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Retries and resets (MOD-4)</b><span>An injected mid-stream fault shows <code>model_retrying</code> at once, marks the discarded preview, records <code>model_retry</code> with <code>discarded_chars</code>, and ends with the retry&rsquo;s text on the screen and in the trace.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Interrupts mid-stream (SES-3)</b><span>Idle within M11&rsquo;s bound. The connection is closed. <code>shown_chars</code> is recorded, the history holds M11&rsquo;s placeholder, and the screen says the model will not see the partial reply.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The renderer (TUI-3, TUI-4)</b><span>Plain and styled goldens pass. Folding follows &sect;15&rsquo;s rules and diffs follow &sect;16&rsquo;s. The live screen equals the trace-show screen for every scripted streaming session, with 0 redraws.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Streaming Markdown</b><span>Lines commit styled when their newline arrives, fences are tracked, and the wrap tests pass at 80, 81, 160 and 161 columns without losing a line of history.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>NO_COLOR and pipes (TUI-10)</b><span>Zero escape bytes with a pipe or <code>TERM=dumb</code>. No SGR, but a working live tail, with <code>NO_COLOR</code>. Works at 80 columns.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Nothing else moved</b><span>stdout in <code>text</code> and <code>json</code> mode is byte-identical with and without <code>--verbose</code> (C1). All fixtures replay identically, the corpus replay is unchanged, the Gym does not stream, and the free suite stays under 5 minutes.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">24</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M14 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M14 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>No syntax highlighting; tables printed raw</td><td class="wrap">Measured: tables in 2.6% of replies, fences in 27%. Stable goldens matter more than colour.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>No rendering library</td><td class="wrap">A decision (&sect;13): stable goldens, a three-code vocabulary. M15 picks the input stack and can revisit it behind the same interface.</td><td class="mono"><span class="pill m">M15</span></td></tr>
+        <tr><td>Display width is approximate (no grapheme clusters, emoji sequences)</td><td class="wrap">6% of replies have non-ASCII, mostly punctuation. A miscount affects one redraw, and the next committed line puts the screen right.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>A resize mid-line can misplace one redraw</td><td class="wrap">Same: the tail is at most a few rows, and it is redrawn on the next newline</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>No full-output toggle, no full screen</td><td class="wrap">Keys and views are the interactive prompt&rsquo;s job; <code>hx trace show --full</code> prints everything</td><td class="mono"><span class="pill m">M15</span></td></tr>
+        <tr><td>Reasoning text is not shown</td><td class="wrap">hx has never recorded it (S3). The spinner shows the wait honestly.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>Subagents do not stream</td><td class="wrap">A child&rsquo;s work is summarised by M7&rsquo;s events; the general agent tool brings background work and its display</td><td class="mono"><span class="pill m">M20</span></td></tr>
+        <tr><td>A gateway that keeps a dead stream alive with keep-alives can hang until the retry budget</td><td class="wrap">Not observed (one upstream, never streamed). A no-progress watchdog is a small addition once it is.</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>The cost of a discarded partial stream is unknown</td><td class="wrap"><code>discarded_chars</code> records that it happened; pricing is M16&rsquo;s</td><td class="mono"><span class="pill m">M16</span></td></tr>
+        <tr><td>Direct OpenAI and Anthropic streams verified only against the documentation</td><td class="wrap">No key for either; OpenRouter is captured. The README says which is which.</td><td class="mono"><span class="pill w">when a key exists</span></td></tr>
+        <tr><td>A tool call cut off by <code>max_tokens</code> may fold differently from the non-streaming API</td><td class="wrap">The non-streaming behaviour is undocumented; M0&rsquo;s repair prompt handles bad JSON either way. A fixture pins the streaming side.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>Partial lines are hx&rsquo;s neutral deltas, not Claude Code&rsquo;s <code>stream_event</code></td><td class="wrap">PR-6: consumers should not know which provider ran. An adapter is a consumer.</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">25</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them one rule broken quietly</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">streamed turns report 0 tokens</td><td class="wrap"><code>stream_options={"include_usage": True}</code> is missing, so the usage chunk never came (&sect;07)</td></tr>
+        <tr><td class="mono">cost is null only when streaming</td><td class="wrap"><code>model_dump()</code> dropped OpenRouter&rsquo;s extra fields, or the fold reads <code>cost</code> from the wrong chunk. Check the captured fixture.</td></tr>
+        <tr><td class="mono">replay diverges on tool_call after enabling streaming</td><td class="wrap"><code>raw_args</code> differs: the OpenAI fold re-encoded arguments, or the Anthropic fold did not use <code>json.dumps</code> with its defaults (measurement 5)</td></tr>
+        <tr><td class="mono">the last words before a pause appear late</td><td class="wrap">The coalescer has a counter but no deadline: the 50 ms timer is missing (&sect;11)</td></tr>
+        <tr><td class="mono">text shows up after the tool lines</td><td class="wrap"><code>previews.flush()</code> is not called before <code>model_response</code> is emitted (S6)</td></tr>
+        <tr><td class="mono">a line of earlier output disappears</td><td class="wrap"><code>_erase</code> moves up <code>rows</code> instead of <code>rows - 1</code>. The wrap-boundary test catches it (&sect;14).</td></tr>
+        <tr><td class="mono">\x1b[ sequences in a log file</td><td class="wrap">Plain mode was detected on the wrong stream: <code>--verbose</code> writes to stderr, so test <code>stderr.isatty()</code></td></tr>
+        <tr><td class="mono">two tool lines for one call</td><td class="wrap">The upstream repeats id and name on every fragment, and the fold emits <code>CallStart</code> each time. It must emit once per index.</td></tr>
+        <tr><td class="mono">arguments of two calls glued together</td><td class="wrap">Calls keyed by arrival order instead of <code>index</code> (measurement 3)</td></tr>
+        <tr><td class="mono">Esc during a reply keeps billing</td><td class="wrap">The stream is not inside <code>async with</code>, so cancelling the task leaves the connection open (&sect;09)</td></tr>
+        <tr><td class="mono">a stream-json consumer shows text the model threw away</td><td class="wrap">It appends deltas and ignores <code>model_retrying</code>. Treat <code>model_response</code> as authoritative (&sect;19).</td></tr>
+        <tr><td class="mono">the renderer test reports redraws &gt; 0</td><td class="wrap">A preview disagreed with its record: a coalescing or fold bug the screen covered up. Find it; do not raise the limit.</td></tr>
+        <tr><td class="mono">vt.py raises "unsupported escape"</td><td class="wrap">The renderer started using a fourth cursor code. Either it is necessary, and the emulator and S8 change together, or it is not.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">26</span>What M15 changes</h2>
+  <p class="sub">From a screen you watch to a prompt you use</p>
+  <div class="measure">
+    <p>M14 ends with replies that stream, a screen that converges to the record, and a renderer with a fixed interface: events in, a terminal out. M15 puts a person on the other side. It adds a <code>prompt_toolkit</code> input line that stays responsive while the reply streams (NFR-3), Esc to interrupt, a permission dialog as the second approver behind M13&rsquo;s interface, a status footer fed by the same usage events the exchange line reads, and messages typed mid-turn that steer the agent between tool batches. The renderer&rsquo;s live tail becomes the region above the input line, and its three-code vocabulary is what lets the two share a terminal.</p>
+    <p>One thing to carry forward. M14 met M11&rsquo;s recorded-versus-display rule from the display side: <strong>a preview may be early, merged or thrown away, but the last word on the screen is the record&rsquo;s</strong>. M15 meets it from the input side. A message typed while the agent works is display until it enters the history, and it may enter only between tool batches, never inside one. That is M15&rsquo;s hard question.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 14 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;4, &sect;5, &sect;15) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M14), with Book chapters 1.1, 1.2 and 1.8, and the reading in &sect;02.</p>
+  <p>M14 is not built yet. The code here is the design for the build, written against hx at <code>fa22b79</code> (M13 merged), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit by read-only scripts over hx&rsquo;s recorded sessions (813 real sessions, 12,727 real responses) and by a prototype fold run over all 19,968 recorded responses, at no cost. The wire-format examples in &sect;07 follow the providers&rsquo; documented shapes; they are not captures. The terminal transcripts in &sect;15 and &sect;21 are illustrative. The definition of done states targets. After the build, &ldquo;Corrected after the build&rdquo; notes will record where it differed, as for M11 to M13. Previous: <a href="m13-settings-trust-permissions.html">M13 &mdash; Settings, trust and permissions</a> · <a href="index.html">all walkthroughs</a>.</p>
+</footer>
+
+</main>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m14-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
