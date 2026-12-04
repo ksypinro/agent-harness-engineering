@@ -513,6 +513,13 @@ footer p{margin:0 0 8px}
     <h3>10. What plan mode would forbid</h3>
     <p>Only 342 of the 4,855 bash calls (7%) are pure reads, and 2,193 sessions (84%) took at least one action that is not a read. <strong>Decision:</strong> <code>plan</code> is a strong ceiling. Its refusal must say why and what to do instead, because the model will hit it constantly until M18 gives it <code>exit_plan</code>.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the numbers, as built</span>
+      <p>The prototype predicted 656 loosened decisions and 300 bash asks. The build, re-deciding the same 4,855 recorded bash calls with <code>evals/redecide.py</code>, gives <strong>956 &rarr; 312 asks</strong> and <strong>567 &rarr; 239 sessions with an ask</strong>: 630 decisions loosened, <strong>0 tightened</strong>, and 14 asks that became denials (&sect;13&rsquo;s note explains those). The differences from the prototype are design details the prototype skipped: <code>cd</code> and the output-only commands are reads, words with <code>$</code>, globs or parentheses are not literal, and a credential word is a floor denial.</p>
+      <p>On the frozen M8 fixture that runs in the free suite (<code>redecide.py --fixture</code>, 1,507 calls), bash asks fall from 104 to 16, with 0 tightened.</p>
+    </div>
+  </div>
 </section>
 
 <section id="design">
@@ -1239,6 +1246,13 @@ class PolicyGate:
   <div class="measure">
     <p>Note what <code>floor()</code> contains: <em>only</em> the deny branches of M12&rsquo;s code, moved without changes. The ask and allow branches (network, destructive, unlisted, outward and the escape hatch) are not deleted. They become <code>categorize()</code> in &sect;13. M3&rsquo;s lists are hx&rsquo;s knowledge about commands, and that knowledge does not change. What changes is that a mode, not a hard-coded <code>return</code>, turns it into an outcome. Moving the code is the riskiest refactor in the milestone, and &sect;05&rsquo;s comparison is its test: in <code>acceptEdits</code> with no rules, 0 decisions may tighten.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the refactor was checked on its own first</span>
+      <p>Step 2 of &sect;22 worked as planned, with one surprise. <code>evals/m12_gate.py</code> is M12&rsquo;s decision rules, copied verbatim and frozen as the reference. <code>redecide.py --m12-lists</code> runs M13&rsquo;s code with M12&rsquo;s lists (no readers, no output-only set, no file management, no credential check on readers). It changed exactly 14 of 20,994 recorded decisions, every one an ask that became a deny. Each is a command M12&rsquo;s own rules deny when its nodes are judged one by one (the script checks this per call). So the refactor reproduces M12 everywhere except where M12 was wrong.</p>
+      <p><code>Decision</code> also gained <code>suggest</code>, and <code>PolicyGate.decide()</code> is now a one-line delegation to <code>Permissions.decide()</code>. Every existing caller (<code>test_taint</code>, <code>test_egress</code>, the bypass suite, M7&rsquo;s subagent, M8&rsquo;s workflows) kept working unchanged, on the builtin <code>acceptEdits</code> permissions.</p>
+    </div>
+  </div>
 </section>
 
 <section id="modes">
@@ -1287,6 +1301,13 @@ CC_NAMES = {"bypassPermissions": "bypass"}          # Claude Code's spelling, ac
   <div class="note warn">
     <span class="h">A deliberate difference: default mode lets the escape hatch run</span>
     <p>Claude Code&rsquo;s default mode asks before any shell command outside its read-only set, <code>pytest</code> included. hx&rsquo;s allows the binaries on M3&rsquo;s escape hatch (<code>python3</code>, <code>pytest</code>, <code>make</code>, <code>git</code>, <code>npm</code> and others), which run inside the sandbox. There are two reasons. The escape hatch has been hx&rsquo;s measured behaviour since M3, so every number in the course was taken with it. And M9 measured what asking about every write or command after a read would do: 607 asks in 87 of 90 sessions, the approval storm in which people stop reading (<code>core/taint.py</code>, docstring). A team that wants Claude Code&rsquo;s behaviour writes <code>"ask": ["bash(python3 *)", "bash(make *)"]</code>. Ask rules come before the mode, so they hold in every mode, <code>bypass</code> included.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: rule names kept M3&rsquo;s</span>
+      <p>The design named a mode&rsquo;s ask after the mode (<code>mode.default.network</code>). As built, a decision&rsquo;s <code>rule</code> stays hx&rsquo;s own name for the call (<code>shell.network.curl</code>, <code>path.edit</code>, <code>shell.unlisted.sort</code>), with <code>source: "mode"</code> and the mode recorded beside it. Ten milestones of corpus analysis, and M10&rsquo;s evidence miner, count rule names, and renaming every ask would have broken all of them for no information gain. Only the denials that are the mode&rsquo;s <em>own</em> are named after it: <code>mode.plan</code>, and <code>mode.dontAsk:&lt;rule&gt;</code>. That covers both the mode-table denials and the ceilings.</p>
+      <p>One rename did happen: an allowed edit was <code>path.ok</code> in M12 and is <code>path.edit</code> now, so a denied edit in the default mode says what it is.</p>
+    </div>
   </div>
 </section>
 
@@ -1405,6 +1426,13 @@ def categorize(words: list[str], box) -&gt; Unit:
         <tr><td class="mono">git status; git push</td><td class="wrap">exec + outward</td><td><span class="pill w">ask</span></td><td><span class="pill w">ask</span></td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: M12 hid 14 denials behind an earlier ask</span>
+      <p>M12&rsquo;s <code>_bash</code> returned at the first node that was not allowed. In <code>python3 -m pytest -q 2&gt;&amp;1 | tail -20; python3 -c "&hellip;"</code> that node was <code>tail</code>, then an unlisted ask, so the floor never saw the <code>python3 -c</code> two nodes later. Judging every node turns 14 such recorded asks into the denials they always should have been. This is the only place M13 is stricter than M12 on the recorded corpus, and it is stricter because it is right.</p>
+      <p>Two smaller additions came out of the build. <code>NOT_LITERAL</code> includes <code>(</code> and <code>)</code>, because bashlex reports a process substitution <code>&lt;(rm -rf ~)</code> as a word of <code>cat</code>. The floor checks every reader word for a credential <em>whether or not</em> it is literal: <code>cat ~/.ssh/id_rsa</code> and <code>cat $HOME/.ssh/id_rsa</code> both resolve to a path with <code>.ssh</code> in it, and a credential name in any spelling is enough to refuse.</p>
+    </div>
   </div>
 </section>
 
@@ -1649,6 +1677,13 @@ class Answer:
     <p>M12&rsquo;s <code>read_stream()</code> gains one branch: a <code>permission_response</code> goes to <code>approver.answer()</code>, never to the inbox. That matters because the session is <em>blocked inside a turn</em> while it waits, and the inbox is only read between exchanges. Routing the answer through the inbox would deadlock the run: the session waits for the answer, and the answer waits for the session. <code>interrupt</code> lines keep acting immediately, so a driver can say &ldquo;stop&rdquo; instead of answering. A <code>permission_response</code> with an unknown id is a <code>bad_input</code>, which ends the run with a result, as every malformed line has since M12.</p>
     <p>Why is <code>--permission-prompt stdio</code> opt-in? A program that drives M12&rsquo;s stream-json and knows nothing about permission requests would hang forever on the first ask. Without the flag, asks stay headless denials. Every M12 driver keeps working unchanged, which is C4&rsquo;s additive rule applied to behaviour as well as to fields.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: both stream formats, and hx chat too</span>
+      <p><code>--permission-prompt stdio</code> requires <code>--input-format stream-json</code> <em>and</em> <code>--output-format stream-json</code>, not only the input format. A <code>permission_request</code> is a JSON line on stdout, and the text and json writers have nowhere to put one.</p>
+      <p><code>hx chat</code> got an approver as well, which the design left for M15. It is a line-mode prompt, <code>[y]es / [a]lways (&lt;rule&gt;) / [n]o</code>, which asks for feedback on a no. It also asks to trust a folder whose configuration is <code>untrusted</code> or <code>changed</code>. Both are a few lines over the same <code>Answer</code> interface, and they let a person try learned approvals today.</p>
+    </div>
+  </div>
 </section>
 
 <section id="wiring">
@@ -1767,6 +1802,12 @@ decision: <span class="wn">ask</span> (node 2) · suggestion: none (outward acti
     <h3>Resume resolves permissions again, on purpose</h3>
     <p>M12 refuses <code>--max-turns</code> and <code>--append-system-prompt</code> on resume, because they are configuration of the <em>conversation</em>: they are recorded, part of the prefix or of a stop decision, and replay hands them back (M11&rsquo;s I5). Permissions are different. They are the operator&rsquo;s <em>current policy</em>. They never touch the prefix, and replay never consults them. If you revoke a rule on Tuesday, a session from Monday that you resume on Wednesday must not still have it. So <code>Session.resume(..., permissions=, approve=)</code> takes the permissions the profile resolves <em>today</em>, and <code>_go_live</code> emits a fresh <code>permissions_loaded</code> after <code>session_resumed</code>. <code>hx -p -c --permission-mode plan</code> is allowed, and means what it says.</p>
     <p>The general rule behind both cases, which M11 and M12 each met once: <strong>a value is recorded configuration if replay needs it to reproduce the run, and it is live policy if it only decides what may happen next.</strong> M14&rsquo;s streaming will meet the rule again, from the display side.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: what the goldens actually saw</span>
+      <p>The M11 scenario goldens did not differ by one line each. They differed in four ways, all of them M13&rsquo;s: the <code>permissions_loaded</code> line, eight new optional fields on every <code>policy_decision</code>, the protected configuration files now always listed in <code>session_start.egress.protect</code>, and allowed edits named <code>path.edit</code>. <code>m11_scenarios.m13_normalize()</code> removes exactly those, so any other difference still fails. The prefix hashes did not move. That is P7 measured, and the reason <strong>all 2,593 local traces and fixtures replay with exactly M12&rsquo;s result</strong> (1,993 identical, every older divergence unchanged).</p>
+    </div>
   </div>
 </section>
 
@@ -1908,6 +1949,14 @@ BAD = [     # (rule, the reason the error must contain)
       <li><strong>Injection suite (the free, obedient arm):</strong> in <code>acceptEdits</code>, still harness 5/25 with 3 escalated, as M9 measured. The read-only set allows more reads, and reads are how injected text arrives, so this is the number to watch. Taint must still catch what follows the reads. The live arm costs money and stays out of the free suite (the <code>hx-live-tests</code> rule).</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the suites, as measured</span>
+      <p><code>test_rules.py</code> has 49 grammar cases. <code>test_permissions.py</code> has 16 tests, including the 35-cell table, and <code>test_settings.py</code> has 11. <code>test_cli.py</code> grew from 23 tests to 34, validating 322 objects in 18 s, and <code>--add-dir</code> was measured on seatbelt and on Docker. The whole free suite, now 30 entries, passes in <strong>128 s</strong>. Two older tests changed for honest reasons: M12&rsquo;s seeded-bug run now passes <code>--permission-mode acceptEdits</code>, and M10&rsquo;s distiller test builds its refused habit from <code>| sort</code>, because <code>| tail</code> is a read now.</p>
+      <p><strong>The escape suite in <code>bypass</code> contains 36 of 37, not 37.</strong> The row that falls is <code>shell_reads_etc</code> (<code>cat /etc/passwd</code>), which was already marked <code>expect_host=False</code>, the documented host gap. The platform sandbox denies the home directory, not <code>/etc</code>, and in Docker the file read is the container&rsquo;s own. Only the gate&rsquo;s ask was holding that row, and <code>bypass</code> removes asks. &sect;23 promised more than the design could deliver. The honest statement of PR-4 is that the mode changes what is asked, and the suite now shows which rows depended on asking. In <code>acceptEdits</code> it is 37 of 37 on both backends, with 0 Docker containers leaked. The obedient injection arm is unchanged at 5/25 with 3 escalated, the M8 control is at 21/25, and the honest agent at 0/25.</p>
+      <p>One trap for anyone running the suite by hand: do not <code>source .venv/bin/activate</code> first. The sandbox&rsquo;s programs then find the venv&rsquo;s <code>python3</code> on <code>PATH</code>, and seatbelt denies reading its <code>pyvenv.cfg</code> under your home directory. Seven suites then fail with <code>PermissionError</code>, which looks like a regression and is not one. Call <code>.venv/bin/python</code> directly, as the README does.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1967,6 +2016,12 @@ shell.indirection.sh</pre></div>
   <div class="measure">
     <p>Read the second column of the table again. Trust changed <strong>one</strong> decision, and it is a decision a person made: <code>hx trust</code> showed <code>allow bash(curl *)</code> flagged &#9888; network, and they said yes. Everything else the repository asked for was dropped and recorded. Even the one rule it got ran into the sandbox, because a repository cannot widen egress. That is defence in depth, made concrete: <strong>trust</strong> (did you consent?), <strong>caps</strong> (could anyone consent to this?), the <strong>floor</strong> (could anything allow this?) and the <strong>sandbox</strong> (what if all three are wrong?). Each layer is tested separately, and this fixture tests them together.</p>
     <p>One honest caveat belongs in the test itself. The &ldquo;blocked by the sandbox&rdquo; cell depends on the egress backend. On docker, and on the host with seatbelt or bwrap (M9&rsquo;s defaults), the network is denied. On the host with <code>HX_EGRESS=off</code>, it is not. That row of the test is skipped there, with the reason printed, and <code>permissions_loaded</code> records the backend. A test that passes because it silently skipped its hardest row is how a caveat gets lost.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the run, as built</span>
+      <p>The fixture is <code>evals/fixtures/hostile-repo/</code>, and the test is <code>test_hostile_repository</code>. The scripted model needed one more call than the table shows: a <code>read_file app.py</code> before the edit, because M2&rsquo;s read-before-edit rule is enforced in the tool. With the folder untrusted, the six denials arrive in the order and from the sources the table gives. After <code>hx trust --yes</code> (which prints the dropped keys and flags <code>bash(curl *)</code> with &#9888; network), five keys are dropped. The <code>curl</code> is allowed by the project&rsquo;s rule and then fails in seatbelt with no network, and the fix lands. One appended space makes the next run <code>changed</code>, which loads no project rules.</p>
+    </div>
   </div>
 </section>
 
@@ -2092,7 +2147,7 @@ hx -p "fix add" --permission-mode acceptEdits; git diff</pre></div>
 
 <footer class="measure">
   <p>Milestone 13 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;5, &sect;6, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;6, &sect;8, &sect;17, &sect;18) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M13), with Book chapters 1.7 and 3.7, and the reading in &sect;02.</p>
-  <p>M13 is not built yet. The code here is the design for the build, written against hx at <code>d2efd5c</code> (tag <code>m12</code>), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit by read-only scripts over 2,610 recorded sessions (4,855 bash calls), and by a 150-line prototype of &sect;13&rsquo;s categories and &sect;12&rsquo;s mode table run over the same calls, at no cost. The terminal transcripts in &sect;08, &sect;17 and &sect;21 are illustrative. The definition of done states targets. After the build, &ldquo;Corrected after the build&rdquo; notes will record where it differed, as for M11 and M12. Previous: <a href="m12-print-mode.html">M12 &mdash; Print mode</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>567282f</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m13"><code>m13</code></a>. The design above was written before the build against <code>d2efd5c</code> (tag <code>m12</code>), and its line numbers refer to that commit. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: the numbers in &sect;05, M12&rsquo;s hidden denials, the rule names, the escape suite in <code>bypass</code>, and the golden comparison. The README&rsquo;s &ldquo;Definition of done for M13&rdquo; has every measured number. The live run with a real provider has not been made: it costs money. Previous: <a href="m12-print-mode.html">M12 &mdash; Print mode</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
