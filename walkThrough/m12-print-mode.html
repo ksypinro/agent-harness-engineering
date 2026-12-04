@@ -737,6 +737,13 @@ def first_message(prompt: str | None, piped: str | None, s: Session) -&gt; str:
             await inbox.put({"type": "bad_input", "line": f"unknown type {kind!r}"})
             return
     await inbox.put({"type": "close"})             # end of stdin closes the session</code></pre>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: a pipe that never sends anything</span>
+      <p>The design&rsquo;s <code>read_piped()</code> reads stdin whenever it is not a terminal. The first scripted run hung on exactly that: the process had been handed an open pipe that never closed, which is also what CI runners and supervisors often do. As built, <code>read_piped(need)</code> tells the two cases apart. With no prompt, stdin <em>is</em> the prompt, so hx waits for it as long as it takes. With a prompt, a pipe gets <code>HX_STDIN_WAIT</code> seconds (default 3) to send its first byte, checked with <code>select()</code>, and is then ignored with a note on stderr. Files and <code>/dev/null</code> are read at once, because they cannot block.</p>
+      <p>The test bed follows the same rule from the other side: <code>run()</code> passes <code>/dev/null</code> when a test gives no input, and a started process has its stdin closed at once unless the test drives <code>stream-json</code> input.</p>
+    </div>
+  </div>
 </section>
 
 <section id="output">
@@ -803,6 +810,13 @@ def first_message(prompt: str | None, piped: str | None, s: Session) -&gt; str:
   <div class="measure">
     <p><strong>Why the result is guaranteed to be last:</strong> <code>finish()</code> runs only after <code>follow()</code> returns, and <code>follow()</code> returns only when the bus closes. The bus closes inside <code>Session.close()</code> (M11), after <code>session_end</code> and the <code>SessionEnd</code> hooks&rsquo; events have been published. So the order on stdout is always <code>init</code>, every event of the run, then <code>result</code>, whether the run ended normally, in an error or on a signal.</p>
     <p>The <code>init</code> line carries what a consumer needs before the first event: the schema version, session id, model, provider, tool names, profile, round cap, budget, and whether this is a resume. A resumed session&rsquo;s stream begins with <code>init</code>, then the late-interrupt repair if there was a crash, then <code>session_resumed</code>. It does not replay the old events: a consumer that wants history reads the trace.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: one more stop reason that is not an error</span>
+      <p><code>is_error</code> is false for <code>end_turn</code> and also for <code>closed</code>: a <code>stream-json</code> run whose input closed before any <code>user</code> line ran no exchange, so nothing failed. Every other stop reason is an error, <code>sigint</code> and <code>terminated</code> included. The result schema lists the reasons known at /1 and says that new ones may appear.</p>
+      <p>As built, <code>kinds.1.json</code> snapshots 48 kinds (M12 added <code>cost_stop</code>), and <code>test_json_and_stream_validate</code> also checks that the stream equals the trace file, event for event.</p>
+    </div>
   </div>
 </section>
 
@@ -918,6 +932,13 @@ def install(loop, s, stopping: Stopping) -&gt; None:
       <li><strong>Cleanup can hang.</strong> A <code>SessionEnd</code> hook has a 30-second timeout (M6). A container runtime typically sends SIGKILL after its own grace period, which no process can handle. The second-signal rule covers the human case: press Ctrl-C twice to leave now.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: measured as built</span>
+      <p>Signal to exit, 5 runs each on the test bed: <strong>240 ms median</strong> when SIGTERM lands mid-tool, most of it the sandbox killing the tool&rsquo;s process group, and <strong>44 ms</strong> when it lands inside a model call. <code>test_sigterm_mid_tool</code> also checks that the SessionEnd hooks ran, that the lock is gone, that no process survives, and that the trace replays.</p>
+      <p>One gap remains. The second signal calls <code>os._exit</code>, and a SessionEnd hook still running is left behind, because its 30-second timeout belonged to the process that just exited. The test kills it itself. Process supervision is M20&rsquo;s.</p>
+    </div>
+  </div>
 </section>
 
 <section id="limits">
@@ -943,6 +964,13 @@ def install(loop, s, stopping: Stopping) -&gt; None:
     <h3>A limit that depends on a recorded number must replay</h3>
     <p>Here is the trap. <code>RecordedModel</code> rebuilds each response&rsquo;s <code>Usage</code> from the trace with input and output tokens only (<code>replay.py</code>, <code>_turn</code>). It drops <code>cost_usd</code> and the cache counts, because until now no decision depended on them. A replay of a budget-stopped session would therefore never reach the budget. It would run one round further than the recording, and diverge with <code>extra_turn</code>. The fix is one line: serve the recorded <code>cost_usd</code>, <code>cached_tokens</code> and <code>cache_write_tokens</code> back. The lesson is general, and it is M11&rsquo;s I2 again: <strong>any number the loop decides on must be in the trace and must be served back by replay.</strong></p>
     <p><strong>Providers that do not report cost.</strong> OpenAI&rsquo;s and Anthropic&rsquo;s APIs return token counts, not cost. Until M16&rsquo;s pricing table, <code>validate()</code> refuses <code>--max-budget-usd</code> on them with exit 2 and a message naming M16. A budget that cannot bind must not appear to.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: a round that never happened is not counted either</span>
+      <p>M11&rsquo;s other two top-of-round stops, the handoff and the budget stop, already undid <code>self.turn</code> but still counted the round in the exchange. The cost stop does both, and so do they now (<code>x.rounds -= 1</code>), so <code>exchange_end.rounds</code> counts only rounds that ran. The corpus check (&sect;16&rsquo;s note) is unchanged by it.</p>
+      <p>As built, <code>test_max_budget_stops_at_a_round</code> scripts 0.004 per round with two calls each against a 0.01 budget. The stop lands at the top of round four: <code>num_turns</code> 3, all 6 calls answered, <code>total_cost_usd</code> 0.012, and the trace replays.</p>
+    </div>
   </div>
 </section>
 
@@ -1037,6 +1065,15 @@ TIMEOUT_DEFAULT, TIMEOUT_MAX = 120, 600
     </ul>
     <p><strong>The timeout</strong> becomes a per-call <code>wall_s</code> passed to <code>Sandbox.run</code> instead of the session-wide <code>Limits.wall_s</code>. Its default rises from 60 s to 120 s, and the model may set it up to 600 s. Nothing in the recorded corpus ever reached 60 s (&sect;05), so the change cannot alter a recorded outcome. But adding the parameter is where M12 hits its second hard problem.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: <code>cd</code> was never allowed, and taint had to learn the directory</span>
+      <p>The design assumed the agent could already <code>cd</code>. It could not. M3&rsquo;s gate refused <code>cd</code> as an unlisted binary: all 405 <code>cd</code> calls in the recorded traces had been refused, &sect;05&rsquo;s 103 <code>cd "$(pwd)"</code> among them. A directory nobody can change is not a feature, so <code>cd</code> joined the escape-hatch list. It writes nothing and reaches no network. Nor does it grant a path the listed binaries lack: <code>cd /etc &amp;&amp; ls</code> is <code>ls /etc</code>, and for bash the path boundary is the sandbox, not the gate. The layer keeps the persistent directory inside the workspace.</p>
+      <p>That exposed a second assumption. M9&rsquo;s taint rule resolved a program&rsquo;s path, and the files an agent writes inline (<code>printf &hellip; &gt; check.py</code>), from the workspace root. With a persistent directory that is wrong both ways, and one way is a hole: a <code>printf &gt; check.py</code> run in <code>pkg/</code> would have recorded the root&rsquo;s <code>check.py</code> as agent-written, and a root <code>check.py</code> placed by the repository would then run unasked. As built, <code>Taint</code> reads the layer&rsquo;s directory (wired in <code>Session._runner_stack</code>) and resolves both from it.</p>
+      <p>Inside a single command, a <code>cd</code> makes the directory unknowable without running the shell. A program run after one asks (<code>taint.exec.after_cd</code>, whose reason says to <code>cd</code> in its own call, since the directory persists), and inline writes after one are not recorded, so provenance can only under-claim. <code>cd .</code>, <code>cd ./</code> and <code>cd "$(pwd)"</code> stay put and are exempt. Replayed over the 90 recorded Gym sessions, the exec rules still ask 0 times. <code>evals/test_taint.py</code> gained <code>test_rules_resolve_from_bash_directory</code>.</p>
+      <p><code>exit</code> is still unlisted, so &ldquo;<code>exit 3</code> leaves the directory unchanged&rdquo; is tested at the tool layer, where the trailer lives. Through the gate, <code>test_bash_cwd</code> checks the reported move, the reset from <code>/tmp</code>, and an <code>after_cd</code> refusal that moves nothing. <code>timeout</code> also rejects booleans and other non-integers: JSON&rsquo;s <code>true</code> is not a number of seconds.</p>
+    </div>
+  </div>
 </section>
 
 <section id="shapes">
@@ -1079,6 +1116,14 @@ def build(load=None, shapes: int = SHAPE_VERSION) -&gt; list[ToolSpec]:
       <li><strong><code>evolve/guard.py</code></strong> checks words against the <em>current</em> shape version, so an evolver cannot describe a parameter that does not exist.</li>
     </ul>
     <p>The same mechanism will carry M18&rsquo;s <code>todo</code> tool and M20&rsquo;s <code>run_in_background</code>, each as a new shape version with nothing re-recorded. That is the payoff of finding the problem in a measurement rather than in the first broken fixture.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: two replay controls needed new targets</span>
+      <p>The version mechanism worked as designed. All 11 session fixtures rebuild version 1 and replay identically, and <strong>all 2,593 local traces and fixtures</strong> (the corpus has grown since M11&rsquo;s 2,421) give the same replay result as before M12: 1,993 identical, and every older divergence at the same turn with the same kind.</p>
+      <p>Two existing tests had quietly become vacuous, and they failed for the right reason. <code>test_replay</code>&rsquo;s reworded-description control patched today&rsquo;s <code>SPECS</code> under G1. G1 is a version-1 recording, so replay now rebuilds its tool block from the archive and never reads <code>SPECS</code>. The control now records a short session on today&rsquo;s shape and patches under that. A new control, <code>test_replay_catches_an_edited_published_shape</code>, edits version 1 in place and must see G1 diverge on prefix.</p>
+      <p>The M10 golden scenarios (<code>evals/m11_scenarios.py</code>) now run the configuration they were recorded under, <code>replay_config(their components map, shapes=1)</code>, and <code>prefix_sha</code> matches byte for byte. Their <code>session_start.components</code> names the live manifest, so <code>tool.bash</code>, the one id changed since M10, is left out of that map&rsquo;s comparison. The guard&rsquo;s new check lives in <code>evolve/guard.py</code>&rsquo;s <code>_valid</code>: a tool&rsquo;s words must describe exactly the current shape version&rsquo;s parameters.</p>
+    </div>
   </div>
 </section>
 
@@ -1124,6 +1169,12 @@ hx -p "what does this repository do?"</code></pre>
   <div class="measure">
     <p><strong>Why editable, for now.</strong> hx finds its own files relative to its source: <code>evolve/components/</code>, <code>skills/</code>, <code>.env</code>, and the git checkout <code>harness_sha()</code> reads. A grep counts 13 uses of <code>Path(__file__)</code> and five modules that build paths from <code>ROOT</code>. A non-editable install copies only Python packages into <code>site-packages</code>, and every one of those paths breaks: no components (so no system prompt), no skills, and <code>harness: unknown</code> in every trace. An editable install points the console script at the checkout, so all of it keeps working. That is the right install for a course where the harness is a repository you edit. Turning those paths into package data, and baking the version into the build, is packaging work for M22. Doing it now would mean moving files that every milestone since M7 references.</p>
     <p><code>hx --version</code> prints the package version and the harness sha. That is the same <code>harness</code> value every trace header carries, so a bug report&rsquo;s version line and its trace can be matched.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: verified with pip, not pipx</span>
+      <p>pipx was not installed on the build machine, so the check used the same editable install in a fresh virtual environment (<code>python3 -m venv</code>, then <code>pip install -e .</code>). The console script landed on that environment&rsquo;s PATH, <code>hx --version</code> printed the package metadata&rsquo;s version and the harness sha (123 ms), and &sect;21&rsquo;s run used that installed command from outside the checkout. <code>pyproject.toml</code> also lists <code>evals.schemas</code> as a package, and <code>.gitignore</code> gained <code>*.egg-info/</code> and <code>build/</code>.</p>
+    </div>
   </div>
 </section>
 
@@ -1210,6 +1261,13 @@ class Bed:
   <div class="measure">
     <p><strong>What it costs.</strong> One scripted run is one Python process: about 0.22 s to start (&sect;05), plus the session, with no SDK import and no network. A suite of 30 CLI tests should take well under a minute, inside NFR-6&rsquo;s five-minute budget for the whole free suite. <strong>What it cannot test</strong> is anything that needs a terminal: keys, dialogs, rendering on a TTY. That is M15&rsquo;s pexpect suite (OBS-3), and it will reuse the scripted provider.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the Bed as built</span>
+      <p>Three additions to the sketch. <code>start()</code> returns a <code>Proc</code> rather than a bare <code>Popen</code>. Its reader threads keep every line, <code>wait_for(pred)</code> waits for an event without losing the lines before it, <code>send()</code> writes an input line, and <code>finish()</code> returns the same <code>Run</code> as <code>run()</code>. Without that, a test that reads a line before <code>communicate()</code> loses the <code>init</code> line it then asserts on.</p>
+      <p><code>run()</code> never hands the child the test process&rsquo;s own stdin (&sect;09&rsquo;s note). And <code>components(edit)</code> gives a test a private, sealed copy of the operator configuration through <code>HX_COMPONENTS</code>: that is how <code>test_sigint_twice_leaves_at_once</code> adds a sleeping SessionEnd hook without touching the repository&rsquo;s components. A scripted run costs <strong>224 ms</strong> of wall clock (median of 10).</p>
+    </div>
+  </div>
 </section>
 
 <section id="tests">
@@ -1266,6 +1324,13 @@ class Bed:
   <div class="measure">
     <p>The existing free suite runs unchanged beside these. In particular: all M11 tests, the six fixtures, the six scripted M10 sessions in <code>evals/m11_scenarios.py</code> (still event-identical, with the one deliberate new field <code>tool_shapes</code> filtered like <code>exchange_*</code>), and the corpus check, where every one of the 2,421 local traces must give the same replay result as before M12.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tests as built</span>
+      <p>All 22 rows, plus <code>test_every_run_matches_the_schema</code>, which runs last and validates the 248 JSON objects the others produced: 23 tests in <strong>11 s</strong>. Where the build changed a row: <code>test_bash_cwd</code> is as described in &sect;15&rsquo;s note. <code>test_seeded_bug_end_to_end</code> runs <code>python3 -m unittest</code> rather than a test file. Once the agent has read <code>calc.py</code> the session is tainted, and M9 runs the task&rsquo;s checks, not a program file nobody in the session wrote. <code>test_sigterm_mid_tool</code> also asserts that the SessionEnd hook ran, and <code>test_json_and_stream_validate</code> asserts <code>cost_known: false</code> when no response reports a cost.</p>
+      <p>The whole free suite, 26 entries with <code>test_cli</code>, passes in <strong>121 s</strong>, inside NFR-6&rsquo;s five minutes. The escape suite leaks 0 Docker containers.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1290,6 +1355,12 @@ exit 0
 1796012345-ab12cd  5 turns, 4 calls  identical</pre></div>
   <div class="measure">
     <p>The numbers in that transcript are illustrative, and the build will record real ones. The <em>shape</em> is what the milestone promises. Exit 0 means the agent finished and no check refused it. <code>git diff</code> shows the change happened in the user&rsquo;s repository, not in a temp copy. And the trace replays, so the same run can be checked tomorrow, on another machine, with no model.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the scripted run, as recorded</span>
+      <p>Run with the installed <code>hx</code> from a throwaway git repository outside the checkout, on the scripted provider, with a <code>unittest</code> test file: exit 0, <code>num_turns</code> 5, <code>total_cost_usd</code> 0.0023 (the script&rsquo;s own reported costs), <code>git diff --stat</code> showing <code>calc.py | 2 +-</code>, and <code>hx replay &lt;session_id&gt;</code> printing <code>5 turns, 4 calls  identical</code>. The live version with a real provider has not been run.</p>
+    </div>
   </div>
 </section>
 
@@ -1344,6 +1415,12 @@ hx -p "fix it" --output-format json; echo "exit $?"</pre></div>
     <li><label><input type="checkbox"><span class="txt"><b>bash grows up, and replay holds (TOOL-2)</b><span>The working directory persists, is reported when it changes, and is confined to the workspace. <code>timeout</code> works between 1 and 600 s. Shapes are versioned: all fixtures replay identically on version 1, and the corpus replay diff is empty.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>Installed, tested, end to end (CLI-6, OBS-2)</b><span><code>pipx install --editable .</code> gives <code>hx</code> on PATH, and <code>hx --version</code> prints version and sha. The test bed is in the free suite with its per-run cost recorded. A seeded bug is fixed through <code>hx -p</code> with exit 0, and the trace replays identically.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: ten of ten met; the live run not done</span>
+      <p>Every item checks as built, with one substitution: the install was verified with <code>pip install -e</code> in a fresh virtual environment rather than with pipx (&sect;18&rsquo;s note). The optional live run of the seeded bug has not been run. Beyond the list, the build added the <code>cd</code> and taint changes in &sect;15&rsquo;s note and the retargeted replay controls in &sect;16&rsquo;s.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -1405,7 +1482,7 @@ hx -p "fix it" --output-format json; echo "exit $?"</pre></div>
 
 <footer class="measure">
   <p>Milestone 12 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;4, &sect;5, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;3, &sect;4, &sect;9, &sect;19, &sect;20) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M12), with Book chapters 1.5, 1.7, 2.8 and 3.6, and the reading in &sect;02.</p>
-  <p>M12 is not built yet. The code here is the design for the build, written against hx at <code>2a96b37</code> (tag <code>m11</code>), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit by read-only scripts over 2,358 recorded sessions, by one replay experiment on a scratch copy, and by timing commands and a signalled child process on the author&rsquo;s laptop, at no cost. The terminal transcripts in &sect;21 and &sect;22 are illustrative. The definition of done states targets. After the build, &ldquo;Corrected after the build&rdquo; notes will record where it differed, as for M11. Previous: <a href="m11-sessions-not-runs.html">M11 &mdash; Sessions, not runs</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>d2efd5c</code>, tagged <code>m12</code>. The design sections were written against <code>2a96b37</code> (tag <code>m11</code>) before the build, and their line numbers refer to that commit. Where the build differed, a &ldquo;Corrected after the build&rdquo; note in the section says how. The measurements in &sect;05 were taken before the build, by read-only scripts over 2,358 recorded sessions, one replay experiment on a scratch copy and timings on the author&rsquo;s laptop; the notes in &sect;09&ndash;&sect;23 were measured after it. All were offline and cost nothing. The terminal transcript in &sect;22 is illustrative, and &sect;21&rsquo;s note has the recorded run. The live seeded-bug run has not been done. Previous: <a href="m11-sessions-not-runs.html">M11 &mdash; Sessions, not runs</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
