@@ -534,6 +534,11 @@ kbd{font-size:.8em;padding:1px 6px;border:1px solid var(--rule-2);border-bottom-
   </div>
   <div class="measure">
     <p>Import costs from <code>python -X importtime</code>: <code>openai</code> 527 ms, <code>anthropic</code> 481 ms, <code>core.session</code> 139 ms (67 ms of it <code>bashlex</code>), <code>core.cli</code> 37 ms, and <code>prompt_toolkit</code> 3.0.52 190 ms warm and 349 ms with a cold file cache. If <code>prompt_toolkit</code> is simply added, the prompt takes about 554 + 190 &asymp; 745 ms warm, and a cold machine goes past 1.0 s. <strong>Decision:</strong> the provider SDK is imported in a background thread once the prompt is up, and the first <code>send()</code> waits for it. A person does not type a task in under half a second. The projected time to the prompt is about 255 + 190 &asymp; 445 ms warm, which leaves room for a cold cache (&sect;19).</p>
+    <div class="note key">
+      <span class="h">Corrected after the build: the time to the prompt, measured</span>
+      <p>Five runs each on an 80&times;24 pseudo-terminal: <strong>292&ndash;368 ms</strong> with the scripted provider and <strong>288&ndash;302 ms</strong> with OpenRouter configured, nothing sent. The OpenRouter number is now no slower than the scripted one, because <code>core/model.Deferred</code> builds the client in a thread after the prompt is up. The projection of 445 ms was pessimistic: the prompt is drawn before <code>prompt_toolkit</code> has done all its work, and the banner overlaps the rest.</p>
+    </div>
+
 
     <h3>9. How long tools run</h3>
     <p><code>bash</code> takes 60 ms at the median, 155 ms at p90, 1.5 s at p99 and 10.3 s at most, over 3,371 calls. 53 calls are over 1 s, 5 over 10 s, and none over 60 s. <code>read_file</code> takes 1 ms at the median. <strong>Decision:</strong> a running tool shows a spinner and its elapsed time on its line, and nothing more is needed now. <code>Ctrl+B</code>, which moves a command to the background, waits for M20, when there is a background to move it to.</p>
@@ -898,6 +903,12 @@ class Session:
   <div class="measure">
     <p>Why the constant header? A bare &ldquo;use pytest, not unittest&rdquo; arriving between two tool results reads to the model as the start of a new task. The header says it is a correction made while the agent was working. It is constant so that replay can rebuild it, and short so that it costs nothing. Claude Code delivers queued messages much the same way, as user content that arrives within the turn.</p>
     <p>Print mode gets steering for free, and that is how most of its tests run. A stream-json <code>user</code> line with <code>"steer": true</code> calls <code>s.steer()</code> at once when an exchange is running, the way <code>interrupt</code> lines already act at once. With no exchange running, it is an ordinary message. Without the field, a <code>user</code> line keeps M12&rsquo;s meaning, the next exchange, so every existing script behaves as it did (C4, &sect;20). One ordering detail in <code>run_print</code> has to change. Today it starts <code>read_stream</code> only <em>after</em> the exchange of a <code>-p</code> prompt has finished, so a steer sent during that first exchange would sit unread in the pipe. M15 starts the reader before the first <code>send()</code>.</p>
+    <div class="note key">
+      <span class="h">Corrected after the build: steering, as built</span>
+      <p>The reader starts early only when stdin is a pipe or a socket. A file on stdin is still read whole after the first exchange, as in M12, because reading it early would apply its <code>interrupt</code> lines before the exchange they were written for.</p>
+      <p>The steering tests run in <code>bypass</code> mode. <code>sleep</code>, which they use to hold a tool open, is an unlisted command, and in <code>acceptEdits</code> with no human present the gate denies it in a millisecond, so the exchange ends before a steer can be typed. The sandbox still contains it. Eight tests pass in about 4 s: the batch boundary, both wire renderings, replay of three steers over two rounds, leftovers, the give-back, print mode&rsquo;s two new lines and the mode ring.</p>
+    </div>
+
   </div>
 </section>
 
@@ -1081,6 +1092,11 @@ def tool_approver(ui):
       <li><strong>Every other key is swallowed while a dialog is armed,</strong> so nothing typed during it leaks into the hidden input line.</li>
     </ol>
     <p>Esc is No, at once and without arming: refusing is always safe (H4). Esc pressed again, with the dialog gone, interrupts the exchange (&sect;12). Choosing No does <em>not</em> stop the exchange. The model gets M13&rsquo;s refusal with the note and decides what to do, as it does for any denial. Stopping is Esc&rsquo;s job.</p>
+    <div class="note key">
+      <span class="h">Corrected after the build: the dialog, as built</span>
+      <p>The input line stays on screen <em>below</em> an open dialog, rather than being replaced by it. Keys typed before the dialog arms have to go somewhere, and the visible input line is where the person expects them. Once armed, every key except the answers is swallowed, as designed.</p>
+      <p>Arming is measured from the previous keystroke, read on <code>prompt_toolkit</code>&rsquo;s <code>after_key_press</code> event. The first version used <code>before_key_press</code>, so every key reset the clock just before its own binding was tested: the answer key disarmed the dialog it was answering, and no dialog could ever be answered. The in-process test caught it on the first run.</p>
+    </div>
     <h3>What &ldquo;don&rsquo;t ask again&rdquo; writes</h3>
     <p>Nothing new: it is M13&rsquo;s <code>learn()</code>. A project-scoped suggestion is appended to the <code>allow</code> list of the local layer, <code>~/.hx/projects/&lt;key&gt;/settings.local.json</code>. That file sits outside the workspace, so the agent cannot write the file that grants it power. A session-scoped one is held in memory. Both are recorded as <code>rule_learned</code>. The test for PRM-6&rsquo;s acceptance check reads the local file after answering option 2 and asserts its <code>allow</code> list grew by exactly the rule the dialog displayed, and by nothing else.</p>
   </div>
@@ -1162,6 +1178,12 @@ app.timeoutlen = 0.5                         # only Alt+Enter at idle still wait
     <p>Most terminals send Alt+<em>key</em> as Esc followed by the key. An eager Esc fires as soon as the Esc byte is parsed, so while hx is working, Alt+Enter is read as Esc (an interrupt) followed by Enter. The same goes for Alt+B, Alt+F and the other Alt word-movement keys. There are two honest ways out. One is to make Esc wait, which measurement 6 shows costs 450 ms to 1.4 s on every interrupt. The other is to scope the eager binding to &ldquo;hx is working&rdquo; and give the newline a key that never starts with Esc. hx takes the second: <kbd>Ctrl+J</kbd> and <kbd>\</kbd><kbd>Enter</kbd> work in every state, and Alt+Enter works at an idle prompt, where Esc is not eager. The keys table says so, the <code>/help</code> text says so, and a test presses Alt+Enter while busy and asserts an interrupt. A known trade-off, written down, is fine. A surprise is not.</p>
     <p><strong>Shift+Enter</strong>, which TUI-1 asks for &ldquo;where the terminal supports it&rdquo;, is in practice indistinguishable from Enter. Most terminals send the same carriage return for both. A few modern terminals can send a distinct sequence through the kitty keyboard protocol, once a program enables it. Supporting that protocol is an exercise (&sect;25). The README lists the three newline keys that work everywhere.</p>
     <p><strong>Ctrl+C is a byte, not a signal,</strong> while the application runs. Raw mode turns off the terminal&rsquo;s <code>ISIG</code>, so Ctrl+C reaches the key bindings like any key, and M11&rsquo;s <code>SIGINT</code> handler in <code>cmd_chat</code> goes away with it. A real <code>SIGINT</code> sent from another terminal still arrives as a signal. It is handled like print mode&rsquo;s first <code>SIGTERM</code>: interrupt, close, exit 130.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: Esc, measured end to end</span>
+      <p><strong>221 ms</strong> from the Esc byte written to a pseudo-terminal to the interrupt line on screen, during a sandboxed <code>sleep 30</code>, with no process of its group left. That is close to the 219 ms the budget in &sect;05 added up to. Alt+Enter while hx works does interrupt, and a test asserts it.</p>
+    </div>
   </div>
 </section>
 
@@ -1363,6 +1385,12 @@ def message(text: str, attached: list[Attached], nonce: str | None) -&gt; str:
     <span class="h">Two honest gaps</span>
     <p><strong>Two dialogs for one command.</strong> In <code>default</code> mode, <code>curl https://example.org</code> is first asked about at the gate (category <code>network</code>), and then its host is asked about at the proxy. <code>pip install</code> is an outward command, asked in every mode, and then asks for each package host. The two layers ask different questions: may this program use the network at all, and may it reach this host. A person who approved the first will find the second redundant. Measurement 13 says the corpus cannot tell how often this happens, so the merge (a gate approval of a network command pre-approving the hosts named literally in it) waits for the D-Gym&rsquo;s numbers (&sect;25).</p>
     <p><strong>Platforms.</strong> The proxy is reachable from seatbelt on macOS. On Linux, bubblewrap&rsquo;s fresh network namespace cannot reach a loopback port (M9&rsquo;s known gap), and the Docker backend runs with <code>--network none</code>. On both, network approval is unavailable, and the banner says so instead of pretending.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: network approval, as built</span>
+      <p>Built as designed. The proxy starts whenever the session has a network approver and the backend is seatbelt. With an empty allowlist, each host is asked about once per session. The tests use a local HTTP server and cover all six outcomes: no, yes, yes again without asking, always (which writes the local file), a secret refused without asking, and a dialog cancelled because its command ended. The double ask for a network command at the gate and at the proxy remains, as &sect;25 says.</p>
+    </div>
   </div>
 </section>
 
@@ -1596,6 +1624,13 @@ class Tty:
       <li><strong>The free suite</strong> stays under 5 minutes. The pty tests add about 15 s, and the in-process TUI tests about 12 s.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the suites, as measured</span>
+      <p><code>test_tui.py</code> (13 tests, in-process) and <code>test_tty.py</code> (6 tests, pseudo-terminal) pass, with loop lag <strong>7.5 ms at p99</strong> and the first reply text visible <strong>370 ms</strong> after Enter for a 300 ms scripted first token. Every local recording (3,238) replays with the same verdict as on M14&rsquo;s code, 0 different. The free suite is 36 entries in <strong>172 s</strong>.</p>
+      <p>Three surprises. The pty driver could not be called <code>evals/tty.py</code>: a script run from <code>evals/</code> puts that directory first on <code>sys.path</code>, and the file then hid the standard library&rsquo;s <code>tty</code>, which <code>pty</code> imports. It is <code>evals/term.py</code>. <code>prompt_toolkit</code> also writes a space and a backspace after the footer; a backspace is a control character, not an escape sequence, so measurement 12 missed it, and the lenient emulator handles it. And <code>pyproject.toml</code> had never listed <code>core.render</code> since M14, so a non-editable install would have lacked the renderer. It lists <code>core.render</code> and <code>core.tui</code> now.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1787,7 +1822,7 @@ hx trace show &lt;id&gt;                    <span class="dim"># the scrollback, 
 
 <footer class="measure">
   <p>Milestone 15 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;5, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;2, &sect;3, &sect;5, &sect;18, &sect;20, &sect;22) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M15), with Book chapters 1.1, 1.7, 1.8 and 2.8, and the reading in &sect;02.</p>
-  <p>Written before the build, against hx <code>e13333d</code> (M14, tag <a href="https://github.com/ksypinro/hx/tree/m14"><code>m14</code></a>); line numbers refer to that commit. The measurements in &sect;05 were taken on hx&rsquo;s recorded sessions, on a pseudo-terminal, and with <code>prompt_toolkit</code> 3.0.52 from a local package cache, without a single model call. Notes from the build will be added here when M15 is built. Previous: <a href="m14-streaming-renderer.html">M14 &mdash; Streaming and the renderer</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>988d812</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m15"><code>m15</code></a>. The design above was written before the build against <code>e13333d</code> (M14), and its line numbers refer to that commit. The measurements in &sect;05 were taken on hx&rsquo;s recorded sessions, on a pseudo-terminal, and with <code>prompt_toolkit</code> 3.0.52 from a local package cache, without a single model call. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: the dialog keeps the input line visible, arming reads the previous keystroke, the pty driver&rsquo;s name, and the measured times. The README&rsquo;s &ldquo;Definition of done for M15&rdquo; has every number. Previous: <a href="m14-streaming-renderer.html">M14 &mdash; Streaming and the renderer</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
