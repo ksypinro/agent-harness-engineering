@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 16 — Commands, Context and Cost</title>
+<meta name="description" content="hx CLI track, milestone 16: a slash-command framework in the engine, the HX.md hierarchy and a git snapshot delivered as the opening message, a /context breakdown that adds up to what the provider counted, compaction keyed to the real model window with /compact [focus], a pricing table with /cost, and /model switches recorded with their cost to the cache.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+.flow{counter-reset:f;list-style:none;padding:0;margin:22px 0}
+.flow li{counter-increment:f;position:relative;padding:0 0 0 38px;margin:0 0 12px}
+.flow li::before{content:counter(f);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:100px;background:var(--accent-soft);color:var(--accent);font:700 12px/24px ui-monospace,"SF Mono",Menlo,monospace;text-align:center}
+.vt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px}
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+kbd{font-size:.8em;padding:1px 6px;border:1px solid var(--rule-2);border-bottom-width:2px;border-radius:4px;background:var(--surface);color:var(--ink);white-space:nowrap}
+.term pre.live{background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel));border-top:1px dashed var(--accent)}
+.term .lbl{display:block;padding:6px 18px 0;font:700 9.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.term .lbl.lv{color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel))}
+.ft{color:var(--ink-3);border-top:1px solid var(--rule-2);display:inline-block;width:100%}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 16</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>The instruments</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#words"><span class="n">03</span><span>Words to agree on</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M15 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#commands"><span class="n">07</span><span>Step 1: commands are engine messages</span></a>
+    <a href="#timing"><span class="n">08</span><span>Step 2: when a command may run</span></a>
+    <a href="#memory"><span class="n">09</span><span>Step 3: the memory hierarchy</span></a>
+    <a href="#git"><span class="n">10</span><span>Step 4: the git snapshot</span></a>
+    <a href="#proof"><span class="n">11</span><span>The hard question</span></a>
+    <a href="#context"><span class="n">12</span><span>Step 5: /context</span></a>
+    <a href="#window"><span class="n">13</span><span>Step 6: the real window and /compact</span></a>
+    <a href="#cost"><span class="n">14</span><span>Step 7: prices and /cost</span></a>
+    <a href="#model"><span class="n">15</span><span>Step 8: /model and the cache</span></a>
+    <a href="#others"><span class="n">16</span><span>Step 9: the rest of the registry</span></a>
+    <a href="#contract"><span class="n">17</span><span>The contract grows</span></a>
+    <a href="#tests"><span class="n">18</span><span>The tests</span></a>
+    <a href="#e2e"><span class="n">19</span><span>A session, end to end</span></a>
+    <a href="#run"><span class="n">20</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">21</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">22</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">23</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">24</span><span>What M17 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M16 · Commands, context and cost</span>
+  <h1>The user steers the context window, so give them the instruments</h1>
+  <p class="standfirst">After M15 a person can talk to hx, steer it mid-task and stop it. They still cannot see what the agent is carrying. They can&rsquo;t tell how full the window is, or what is filling it. They don&rsquo;t know what the session has cost. They can&rsquo;t compact on their own terms or switch to a cheaper model for the easy part. This milestone builds the slash-command framework and the commands that answer those questions: <code>/context</code>, <code>/cost</code>, <code>/compact [focus]</code>, <code>/model</code>, <code>/status</code>, <code>/clear</code>, <code>/resume</code>, plus <code>/init</code>, <code>/memory</code> and <code>/diff</code>. Underneath them it builds what the instruments read. The HX.md hierarchy and a git snapshot become part of the opening message. Compaction is keyed to the model&rsquo;s real window. A pricing table covers providers that report no cost. A per-model table says how big each window is and whether the model can call tools at all. The hard part is honesty. An instrument that reports 40% when the provider counted 48% is worse than none, and &sect;05 shows that summing hx&rsquo;s own estimates misses by 17%. Each number on these screens has to agree with what the provider counted and billed. And every command that changes the conversation has to land in the trace where it happened, so that replay can land it there too.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>7&ndash;9 days</dd></div>
+    <div><dt>Measured first</dt><dd>12,696 rebuilt requests</dd></div>
+    <div><dt>Spec</dt><dd>CMD-1&middot;5, CTX-1&middot;4&middot;5&middot;6, MOD-1&middot;3&middot;6, GIT-1, CMD-2 (/init, /memory, /diff)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 438" role="img" aria-label="What one request is made of, and how to total it honestly. A stacked bar shows the mean share of each category over 12,696 rebuilt requests: system prompt 11 percent, tool schemas 27 percent, opening message 3 percent, conversation messages 12 percent, tool results 46 percent. Below, four ways of totalling a request compared with the provider's count: summing hx's own estimates is 17 percent over at the median; calibrating the fixed head from the first request is still 11 percent over; anchoring on the previous request's exact count is 0.8 percent off at the median; per-category calibration factors fitted on half the sessions are 1.3 percent off at the median on the other half, with 95 percent of requests within 5 percent. Below that, measurements: a three-price table fitted to OpenRouter's reported cost reproduces it within 1 percent for 98 percent of responses; 94 percent of first requests hit the cache across sessions; the first request after a compaction keeps a median 18 percent of its tokens in cache; compaction summaries were 13 percent of all spend.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">What one request is made of, and how to add it up honestly</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">mean share of 12,696 requests rebuilt through replay, estimated by category with M5's estimator</text>
+<rect x="18" y="50" width="76.6" height="30" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<rect x="94.6" y="50" width="187.4" height="30" fill="var(--panel)" stroke="var(--rule-2)"/>
+<rect x="282" y="50" width="21.9" height="30" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<rect x="303.9" y="50" width="79.3" height="30" fill="var(--surface)" stroke="var(--rule-2)"/>
+<rect x="383.2" y="50" width="311.2" height="30" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="56" y="69" font-size="8.5" text-anchor="middle" fill="var(--accent)">system 11%</text>
+<text x="188" y="69" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">tool schemas 27%</text>
+<text x="293" y="96" font-size="8" text-anchor="middle" fill="var(--warn)">opening 3%</text>
+<text x="343" y="69" font-size="8.5" text-anchor="middle" fill="var(--ink-2)">messages 12%</text>
+<text x="538" y="69" font-size="8.5" text-anchor="middle" fill="var(--pass)">tool results 46%</text>
+<text x="18" y="112" font-size="8" fill="var(--ink-3)">the head (system + tools, ~2,020 tokens) is the same in every session · a compacted block replaces older turns when one exists</text>
+<line x1="18" y1="126" x2="702" y2="126" stroke="var(--rule)"/>
+<text x="18" y="146" font-size="9.5" font-weight="700" fill="var(--ink-2)">four ways to total a request, against the provider's count (median error)</text>
+<text x="30" y="168" font-size="8.5" fill="var(--ink-2)">sum the category estimates</text>
+<rect x="300" y="161" width="173" height="8" rx="2" fill="var(--fail)" opacity="0.85"/>
+<text x="481" y="168" font-size="8" fill="var(--ink-2)">+17% · 0.3% of requests within 5%</text>
+<text x="30" y="188" font-size="8.5" fill="var(--ink-2)">calibrate the head from request 1</text>
+<rect x="300" y="181" width="109" height="8" rx="2" fill="var(--warn)" opacity="0.85"/>
+<text x="417" y="188" font-size="8" fill="var(--ink-2)">+11% · 27% within 5%</text>
+<text x="30" y="208" font-size="8.5" fill="var(--ink-2)">anchor on the last exact count</text>
+<rect x="300" y="201" width="8" height="8" rx="2" fill="var(--pass)"/>
+<text x="316" y="208" font-size="8" fill="var(--ink-2)">0.8% · 88% within 5% (breaks across compactions)</text>
+<text x="30" y="228" font-size="8.5" fill="var(--ink-2)">per-category factors (held-out half)</text>
+<rect x="300" y="221" width="13" height="8" rx="2" fill="var(--pass)"/>
+<text x="321" y="228" font-size="8" fill="var(--ink-2)">1.3% · 95% within 5% · factors 0.74-0.87</text>
+<rect x="18" y="246" width="684" height="44" rx="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="360" y="264" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">/context: the TOTAL is the provider's (anchored); the CATEGORIES are calibrated estimates,</text>
+<text x="360" y="279" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">scaled to that total, with the residual printed instead of hidden (section 11)</text>
+<line x1="18" y1="306" x2="702" y2="306" stroke="var(--rule)"/>
+<text x="18" y="326" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05), offline and free</text>
+<text x="30" y="346" font-size="8.5" fill="var(--ink-2)">cost: three prices fitted to OpenRouter's reports ($0.0365 / $0.010 / $0.50 per M) match 98% of responses within 1%</text>
+<text x="30" y="364" font-size="8.5" fill="var(--ink-2)">cache: 94% of FIRST requests hit (the shared head) · later requests 92% cached at the median</text>
+<text x="30" y="382" font-size="8.5" fill="var(--ink-2)">compaction: the next request keeps 18% of its tokens in cache · summaries were 13% of all spend</text>
+<text x="30" y="400" font-size="8.5" fill="var(--ink-2)">a model switch makes the next request cold: about 3x its warm input cost at these prices</text>
+<text x="30" y="418" font-size="8.5" fill="var(--ink-2)">HX.md: 0 of 813 recorded sessions had one · git snapshot: 20-25 ms and 130-280 tokens on two real repositories</text>
+<text x="30" y="434" font-size="8.5" fill="var(--ink-3)">/context over the largest recorded history: 35 ms at most, inside M15's 50 ms loop-lag budget</text>
+</g>
+</svg><figcaption>The whole milestone in one picture. A request is mostly tool results and tool schemas. The person types under 15% of it, and the harness assembles the rest. M16&rsquo;s instruments read the session&rsquo;s events. Only <code>/compact</code> and <code>/model</code> change the conversation, and each is recorded as an event. <code>/context</code> is where honesty is hardest: hx&rsquo;s estimator is deliberately conservative, so naive totals overshoot the bill, and the design anchors the total to the provider&rsquo;s exact count. The numbers were measured on hx&rsquo;s recorded sessions before any M16 code was written (&sect;05).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>The instruments</h2>
+  <p class="sub">Milestone plan M16 · Spec CMD-1, CMD-5, CTX-1, CTX-4, CTX-5, CTX-6, MOD-1, MOD-3, MOD-6, GIT-1, CMD-2 (/init, /memory, /diff) · Book 1.3, 1.4, 2.2</p>
+  <div class="measure">
+    <p class="lede">The analysis of Claude Code (<a href="../hx-cli/01-claude-code-analysis.md">Part 1</a>, &sect;12) lists &ldquo;context visibility and control: <code>/context</code>, <code>/compact [focus]</code>, a cost meter and cache-aware assembly&rdquo; as the sixth thing a daily driver cannot do without. The reason is that a long session is a resource that runs out. The context window fills with tool output nobody will read again. Compaction then throws away something somebody needed, and the bill grows with every request whether or not the agent is getting anywhere. A person who can see the window can compact before the agent loses the thread, with a focus that says what matters. A person who can see the cost can stop a session that is not worth its price, or move it to a cheaper model.</p>
+    <p>The milestone plan states the thesis: <em>the user steers the context window, so give them the instruments</em>. Three of this milestone&rsquo;s properties follow from treating them as instruments rather than conveniences.</p>
+    <ul>
+      <li><strong>An instrument is calibrated against the thing it measures.</strong> <code>/context</code>&rsquo;s total is checked against the provider&rsquo;s count of the same request, and <code>/cost</code> against the provider&rsquo;s bill. CTX-6&rsquo;s acceptance check is &ldquo;within 5% of the provider-reported input tokens&rdquo;. MOD-3&rsquo;s is &ldquo;totals equal the sum of the trace&rsquo;s usage events&rdquo;.</li>
+      <li><strong>Reading an instrument changes nothing.</strong> <code>/cost</code>, <code>/context</code>, <code>/status</code> and <code>/help</code> record nothing and move nothing, so they may run at any time, even mid-turn (CMD-5).</li>
+      <li><strong>A control is recorded where it acted.</strong> <code>/compact</code> rewrites the history and <code>/model</code> changes who answers. Both move the cached prefix, the one thing PR-3 says may move only when the person chooses, and then &ldquo;the move is recorded and its cost is shown&rdquo;.</li>
+    </ul>
+    <p>The milestone also finishes something M4 started. Memory and the session&rsquo;s environment belong in the <em>opening message</em>, not the system prompt. Then the system prompt and the tool block, about 2,000 tokens that every request carries, are identical across every project and every session, and a provider&rsquo;s prefix cache can share them. Claude Code delivers CLAUDE.md the same way, as a user message after the system prompt, and for the same reason.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Pillar 1 · CMD-1, CMD-5</div><h4>Commands are engine messages</h4><p>One registry in <code>core/</code>, one parser, the same behaviour in the TUI and in stream-json. Instruments answer at once; controls wait for a boundary (&sect;07, &sect;08).</p></div>
+    <div class="card"><div class="k">Pillar 2 · CTX-1, CTX-4</div><h4>The opening carries the project</h4><p>The HX.md hierarchy and a git snapshot go into the opening message, recorded, so the head stays shared and the Gym stays machine-independent (&sect;09, &sect;10).</p></div>
+    <div class="card"><div class="k">Pillar 3 · CTX-6</div><h4>Numbers that add up</h4><p><code>/context</code>&rsquo;s total is the provider&rsquo;s count. Its categories are calibrated estimates scaled to that total, with the residual shown (&sect;11, &sect;12).</p></div>
+    <div class="card"><div class="k">Pillar 4 · CTX-5, MOD-1, 3, 6</div><h4>Window, price, model</h4><p>Compaction keyed to the real window, <code>/compact [focus]</code>, a pricing table, and <code>/model</code> switches recorded with their cache cost (&sect;13&ndash;&sect;15).</p></div>
+  </div>
+  <div class="note key">
+    <span class="h">What M16 deliberately does not build</span>
+    <p>No <code>/rewind</code>, <code>/branch</code> or <code>/rename</code> (M17). No custom commands from <code>.hx/commands/</code> and no skills as commands (M19); the registry built here is the one they join. No nested HX.md files loaded on demand and no <code>AGENTS.md</code> fallback (M19, CTX-2 and CTX-3). No auto memory written by the agent (CTX-8, P2). No fallback model chain and no effort controls (MOD-5, MOD-7, P2 exercises). No <code>/config</code> (M22). And no live call to refresh the price and window tables: they are committed files with a source and a date, and refreshing them is a script someone runs on purpose (&sect;14).</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/1-3-context-assembly-and-memory.html">Book 1.3, context assembly and memory</a></td><td class="wrap">Layers ordered by how often they change, memory as conventions rather than content, and why the opening message is the right home for project memory.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/1-4-context-engineering-under-pressure.html">Book 1.4, context engineering under pressure</a></td><td class="wrap">The six compaction strategies and what each forgets. <code>/compact [focus]</code> is the person choosing what the summariser keeps.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/2-2-slash-commands-and-output-styles.html">Book 2.2, slash commands</a></td><td class="wrap">Commands as a second input channel: what makes one a message, what makes one a control, and why both belong to the engine.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="m4-context-caching.html">The M4 walkthrough</a> and <a href="m5-compaction.html">the M5 walkthrough</a></td><td class="wrap">The prefix property, the cache plan, and the estimator&rsquo;s fitting history (v1&ndash;v3). Every instrument in this milestone is built on those two.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;3, &sect;6, &sect;11</td><td class="wrap">CLAUDE.md delivered as a user message, <code>/context</code>&rsquo;s grid, <code>/compact</code> with instructions, local cost computed from token counts, <code>/model</code> precedence.</td><td class="mono">30 m</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;7, &sect;10, &sect;15, &sect;17</td><td class="wrap">The rows this milestone closes and their acceptance checks: 5% for <code>/context</code>, the trace&rsquo;s sum for <code>/cost</code>, a recorded switch, a git snapshot in request 1.</td><td class="mono">20 m</td></tr>
+        <tr><td>OpenRouter docs: <em>usage accounting</em> and the <em>models</em> endpoint</td><td class="wrap">Where reported cost comes from, and where a model&rsquo;s <code>context_length</code> and its support for tools are published (the source the window table is refreshed from).</td><td class="mono">20 m</td></tr>
+        <tr><td>Provider docs on prompt caching (OpenAI automatic caching, Anthropic <code>cache_control</code>)</td><td class="wrap">What a cache read costs against a fresh input token, how long an entry lives, and why a different model can never read another model&rsquo;s cache. This is the arithmetic behind <code>/model</code>&rsquo;s warning.</td><td class="mono">30 m</td></tr>
+        <tr><td><code>git-status(1)</code> <code>--porcelain=v1 -b</code>; <code>gitignore(5)</code>, <code>.git/info/exclude</code></td><td class="wrap">A stable, machine-readable snapshot, and how <code>HX.local.md</code> stays out of commits without editing a project&rsquo;s <code>.gitignore</code>.</td><td class="mono">20 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="hn">03</span>Words to agree on</h2>
+  <p class="sub">The vocabulary of the milestone. Each word names something the code keeps separate on purpose.</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Word</th><th>Meaning in hx</th><th>Not to be confused with</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">command</td><td class="wrap">Input that starts with <code>/</code> and names an entry in <code>core/commands.REGISTRY</code>. It is handled by the engine, not sent to the model.</td><td class="wrap">A message that happens to contain a slash. Only the start of the input counts (CMD-5).</td></tr>
+        <tr><td class="mono">instrument / control</td><td class="wrap">An instrument reads the session and changes nothing (<code>/cost</code>, <code>/context</code>, <code>/status</code>, <code>/help</code>). A control changes the conversation (<code>/compact</code>, <code>/model</code>, <code>/clear</code>, <code>/resume</code>).</td><td class="wrap">Fast and slow. A control can be quick; what matters is whether it must be recorded.</td></tr>
+        <tr><td class="mono">window / budget</td><td class="wrap">The window is the model&rsquo;s hard limit, from the model table. The budget is hx&rsquo;s own ceiling (M5), never more than the window minus the output reserve.</td><td class="wrap">Each other. M5&rsquo;s default budget of 131,072 was set without knowing any window.</td></tr>
+        <tr><td class="mono">anchor</td><td class="wrap">The provider&rsquo;s exact <code>input_tokens</code> for the last request. Everything hx reports about the window starts from it (M5&rsquo;s <code>project()</code>).</td><td class="wrap">An estimate. Only new content since the anchor is estimated.</td></tr>
+        <tr><td class="mono">category / factor</td><td class="wrap">A category is a slice of a request (system, tools, memory, opening, messages, tool results, compacted). A factor is a fitted multiplier that turns its estimate into tokens.</td><td class="wrap">The estimator&rsquo;s character classes. Those cost characters; factors correct whole categories.</td></tr>
+        <tr><td class="mono">cost source</td><td class="wrap">Where a response&rsquo;s cost came from: <code>reported</code> (the provider said), <code>table</code> (hx priced it), or <code>null</code> (unknown).</td><td class="wrap">Zero. An unknown cost is never added as 0.</td></tr>
+        <tr><td class="mono">cold request</td><td class="wrap">A request whose prefix the provider has not cached for this model: the first after a model switch, after a compaction, or after the cache expired.</td><td class="wrap">The first request of a session, which in the corpus is usually warm: 94% of them hit (&sect;05).</td></tr>
+        <tr><td class="mono">context layout</td><td class="wrap">Where memory, environment and git snapshot are placed in a request. A versioned number recorded in <code>session_start</code> (v1: memory in the system; v2: in the opening).</td><td class="wrap">The tool shape version (M12). Same idea, different layer.</td></tr>
+        <tr><td class="mono">git snapshot</td><td class="wrap">Branch, short status (capped) and the last five commit subjects, taken once at open and recorded.</td><td class="wrap">Live git state. The snapshot is what the session started from; <code>/diff</code> shows now.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M15 leaves you</h2>
+  <p class="sub">The instruments&rsquo; raw materials all exist. References are to hx <code>54fb0b4</code> (M15 merged).</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What exists</th><th>Where</th><th>What M16 does with it</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><code>discover()</code>: <code>~/.hx/HX.md</code> only with <code>HX_MEMORY_USER=1</code>, then the workspace&rsquo;s <code>HX.md</code>; <code>@imports</code>, depth 5, 4,000 chars a file</td><td class="mono">core/memory.py:44</td><td class="wrap">The CLI hierarchy: user file on for the CLI profile, every HX.md from the repository root down to the workspace, <code>HX.local.md</code> (&sect;09)</td></tr>
+        <tr><td class="wrap"><code>assemble()</code> puts memory in a <em>system</em> layer with its own cache breakpoint; the opening is env + task</td><td class="mono">core/context.py:87, 92</td><td class="wrap">Layout v2: memory and the git snapshot move into the opening message; v1 kept for replay (&sect;09)</td></tr>
+        <tr><td class="wrap"><code>Env.capture()</code>: date, platform, sandbox, once per session, recorded</td><td class="mono">core/session.py:360</td><td class="wrap">Joined by <code>GitSnapshot.capture()</code>, recorded beside it (&sect;10)</td></tr>
+        <tr><td class="wrap"><code>Budget(tokens=131,072, high=0.80, low=0.45)</code>, from <code>HX_CONTEXT_BUDGET</code></td><td class="mono">core/compact.py:38, config.py:90</td><td class="wrap">Capped by the model&rsquo;s real window from the model table (&sect;13)</td></tr>
+        <tr><td class="wrap"><code>compact()</code> with triggers <code>projected</code>, <code>forced</code>, <code>context_length</code>; <code>SUMMARY_ASK</code>, four headings, 400 words</td><td class="mono">core/compact.py:544, 701</td><td class="wrap">Gains the trigger <code>manual</code>, a focus, and HX.md&rsquo;s <code>## Compact instructions</code> (&sect;13)</td></tr>
+        <tr><td class="wrap"><code>project(last, appended)</code>: the anchor plus estimated new content; <code>estimate()</code> by character class (v3)</td><td class="mono">core/compact.py:164</td><td class="wrap">The basis of <code>/context</code> (&sect;11)</td></tr>
+        <tr><td class="wrap">Cost is summed only from <code>reply.usage.cost_usd</code>; <code>None</code> counts as unpriced</td><td class="mono">core/session.py:755</td><td class="wrap">Falls back to the pricing table, with <code>cost_source</code> recorded (&sect;14)</td></tr>
+        <tr><td class="wrap"><code>--max-budget-usd</code> refused unless the provider reports cost</td><td class="mono">core/cli.py:34</td><td class="wrap">Allowed for any model with a table price (&sect;14)</td></tr>
+        <tr><td class="wrap">The model is chosen at open and never changes; <code>HX_MODEL</code> defaults to <code>anthropic/claude-sonnet-4.5</code></td><td class="mono">core/config.py:19</td><td class="wrap"><code>/model</code> switches between exchanges, recorded as <code>model_switch</code> (&sect;15)</td></tr>
+        <tr><td class="wrap">The TUI&rsquo;s registry: <code>/help</code>, <code>/permissions</code>, <code>/exit</code>, deferred while busy</td><td class="mono">core/tui/commands.py:44, app.py:193</td><td class="wrap">Moves into <code>core/commands.py</code>, reachable from stream-json, with instruments that run at once (&sect;07, &sect;08)</td></tr>
+        <tr><td class="wrap">The footer: &ldquo;Two numbers are approximations until M16&rdquo;</td><td class="mono">core/tui/footer.py:9</td><td class="wrap">Reads the same report <code>/context</code> and <code>/cost</code> do</td></tr>
+        <tr><td class="wrap"><code>rebuild()</code> drives each recorded exchange with recorded doubles; steers arrive through <code>RecordedSteers</code></td><td class="mono">core/replay.py:536</td><td class="wrap">Also applies recorded controls between exchanges (<code>RecordedControls</code>, &sect;13, &sect;15)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>One of these deserves a moment. M4 put memory in the system prompt, behind a cache breakpoint of its own, and the M4 walkthrough said why: memory changes less often than the conversation, so it belongs above it. That is still true, but it misses something the cross-session numbers in &sect;05 show. Everything above the opening message is shared by every session that has the same system prompt and tools. A project-specific layer in the system prompt makes that shared head project-specific. Measurement 10 is the reason this can be fixed now and not later: no recorded session has ever had an HX.md, so moving memory changes no recorded prefix.</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Thirteen measurements, all offline and free, each one a design decision</p>
+  <div class="measure">
+    <p>The corpus is the one M14 and M15 used: hx&rsquo;s own <code>traces/</code> at <code>54fb0b4</code>, restricted to the <strong>813 sessions</strong> a real model ran (DeepSeek V4 Flash through OpenRouter, served by one upstream). The new tool is replay. Each session was rebuilt with <code>core.replay.rebuild()</code>, with the recorded model wrapped so that it kept a copy of every request the session assembled: the system prompt, the cache layers, the tools and the history, exactly as the loop built them. That gives <strong>12,696 requests</strong>, each with the provider&rsquo;s own <code>input_tokens</code> beside it, and no model was called. The scripts are read-only over the traces.</p>
+
+    <h3>1. What a request is made of</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Category</th><th>What it is</th><th class="mono">mean share</th><th class="mono">p90 share</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">tool results</td><td class="wrap">Every <code>ToolStep</code>&rsquo;s output, as the model saw it (inside M9&rsquo;s boundary)</td><td class="mono">45.5%</td><td class="mono">79.0%</td></tr>
+        <tr><td class="mono">tool schemas</td><td class="wrap">The tool block, rendered as the OpenAI dialect sends it</td><td class="mono">27.4%</td><td class="mono">57.9%</td></tr>
+        <tr><td class="mono">compacted</td><td class="wrap">M5&rsquo;s block, in requests that have one</td><td class="mono">13.2%</td><td class="mono">21.1%</td></tr>
+        <tr><td class="mono">messages</td><td class="wrap">Assistant text and tool calls, later user messages</td><td class="mono">11.6%</td><td class="mono">25.4%</td></tr>
+        <tr><td class="mono">system</td><td class="wrap">The system prompt</td><td class="mono">11.2%</td><td class="mono">25.0%</td></tr>
+        <tr><td class="mono">opening</td><td class="wrap">Environment and the task</td><td class="mono">3.2%</td><td class="mono">6.7%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The shares are of the estimated total and come from the estimator, so their absolute values carry its bias (measurement 5). Their order is robust. <strong>Decision:</strong> <code>/context</code> reports these categories, with memory and the git snapshot split out of the opening, because these are the ones a person can act on. Tool results get evicted by compaction, schemas are fixed, and messages are what a focus preserves.</p>
+
+    <h3>2. Adding up hx&rsquo;s estimates misses the bill</h3>
+    <p>Summing <code>estimate()</code> over the categories of each rebuilt request and dividing by the provider&rsquo;s count: <strong>+17.3% at the median</strong>, +20.9% at p90, and only <strong>0.27% of requests within 5%</strong>. On the first request of each session, which holds just the head and the opening, the sum is +20.6%. <strong>Decision:</strong> CTX-6&rsquo;s 5% cannot be met by adding estimates. Its acceptance check would fail on 99.7% of requests.</p>
+
+    <h3>3. The head is exact once</h3>
+    <p>The first request of a session holds only the system prompt, the tools and the opening, and the provider counts it exactly. Subtracting the opening&rsquo;s estimate leaves the head: <strong>2,022 tokens at the median</strong> (945&ndash;2,326 across tool sets). The estimator puts the same head <strong>22% higher</strong>. A head calibrated that way still leaves later requests <strong>+10.9% over</strong>, so the bias is not only in the schemas. <strong>Decision:</strong> calibrating one piece is not enough. The bias is everywhere, by design (measurement 5).</p>
+
+    <h3>4. Anchoring works, until a compaction</h3>
+    <p>M5&rsquo;s projection takes the previous request&rsquo;s exact count and estimates only what was added since. Applied to every request: <strong>0.8% off at the median</strong>, 87.6% within 5%. The failures are the requests right after a compaction, where the history shrank and an &ldquo;added since&rdquo; difference means nothing (errors of &minus;290% to +199%). <strong>Decision:</strong> <code>/context</code>&rsquo;s <em>total</em> is anchored, exactly as M5&rsquo;s projection is. After a compaction it re-anchors on <code>after_tokens</code> until the next response reports a count.</p>
+
+    <h3>5. One factor per category</h3>
+    <p>A least-squares fit of the provider&rsquo;s count against the five category estimates (head, opening, messages, tool results, compacted) gives factors of <strong>0.86, 0.74, 0.87, 0.85 and 0.82</strong>. Every category is over-estimated by 13&ndash;26%, which is M5&rsquo;s estimator doing what it was fitted to do: never be more than 2% under, even if that means being over. Fitted on the even-numbered sessions and tested on the odd ones: <strong>1.3% median absolute error, 95.1% of requests within 5%</strong>, 3.9% at p90. <strong>Decision:</strong> the breakdown uses calibrated estimates, scaled to the anchored total. The factors are committed beside the estimator&rsquo;s version and re-fitted by a script when it changes (&sect;11).</p>
+
+    <h3>6. A price table reproduces the bill</h3>
+    <p>12,493 responses carry OpenRouter&rsquo;s <code>cost_usd</code>, and 234 carry none. Fitting three prices (uncached input, cached input, output) to the reported costs gives <strong>$0.0365, $0.010 and $0.50 per million tokens</strong>. Those three numbers reproduce <strong>97.9% of responses within 1%</strong> and 99.8% within 5%, and the corpus total of $4.26 within <strong>0.06%</strong>. They are what this corpus implies for one model through one upstream, not a list price. <strong>Decision:</strong> a committed pricing table with three or four prices per model is enough to price providers that report nothing. Reported cost still wins when there is one, and each response records which it used.</p>
+
+    <h3>7. The head is shared across sessions</h3>
+    <p><strong>763 of 813 first requests (94%) hit the provider&rsquo;s cache</strong>, with a median of 95.4% of their tokens cached, before the session had sent anything else. Later requests are 92.4% cached at the median. The Gym repeats tasks, so its openings repeat too, but the head alone is about 2,000 tokens that every session sends. <strong>Decision:</strong> nothing project-specific goes above the opening message. Memory moves out of the system prompt (layout v2), so the head stays byte-identical across every project.</p>
+
+    <h3>8. What compaction costs</h3>
+    <p>91 sessions compacted 724 times, all by summary (694 projected, 30 forced), at round 28 at the median, from 21,019 projected tokens down to 9,672. <strong>The summaries cost $0.66 of the corpus&rsquo;s $4.92, 13% of all spend</strong>. The request after a compaction kept a median of <strong>18% of its tokens in cache</strong>, against 92% normally. <strong>Decision:</strong> <code>/compact</code> says what it will cost before it runs (one summary call and a mostly cold next request). <code>/context</code> shows how close the automatic trigger is, so the person can choose the moment and the focus.</p>
+
+    <h3>9. What a model switch costs</h3>
+    <p>A different model can never read another model&rsquo;s cache, so the request after a switch is cold. At the fitted prices a cached token costs 0.27 of an uncached one. At the median request (7,582 tokens, 92% cached), the next request&rsquo;s input therefore costs <strong>about 3&times;</strong> what it would have, and the factor grows with the cache discount of the model switched to. <strong>Decision:</strong> <code>/model</code> prints the estimated cost of the cold request before it switches, using the anchor and the new model&rsquo;s table prices, and records it on <code>model_switch</code>.</p>
+
+    <h3>10. Nobody has an HX.md yet</h3>
+    <p><strong>0 of 813</strong> recorded sessions had project memory (<code>session_start.memory</code> is empty in all of them), because the Gym never ships one. <strong>Decision:</strong> moving memory from the system prompt to the opening message changes no recorded prefix. The layout is versioned anyway (<code>context_layout</code> in <code>session_start</code>), because CLI sessions recorded under M13&ndash;M15 in someone&rsquo;s <code>~/.hx/projects/</code> may have one, and replay must rebuild those the way they were sent.</p>
+
+    <h3>11. A git snapshot is small and quick</h3>
+    <p><code>git status --porcelain=v1 -b</code> and <code>git log -5 --format='%h %s'</code> on the two repositories at hand take <strong>20&ndash;25 ms</strong> and estimate at <strong>131 and 280 tokens</strong> (2 and 12 status lines). A repository with thousands of untracked files would not be small, so the status is capped at 20 lines plus a count. <strong>Decision:</strong> take the snapshot once at open, inside NFR-1&rsquo;s start budget, and record it.</p>
+
+    <h3>12. <code>/context</code> is cheap enough to run any time</h3>
+    <p>Estimating every category of a request takes <strong>1.2 ms at the median, 11.6 ms at p99 and 35 ms at most</strong> over the largest recorded history. <strong>Decision:</strong> no caching is needed. <code>/context</code> runs on the event loop and stays inside M15&rsquo;s 50 ms loop-lag budget even at the worst case measured. A per-step memo is the first optimisation if histories grow.</p>
+
+    <h3>13. The budget, against the requests</h3>
+    <p>The largest recorded request was <strong>100,649 tokens</strong>, and the median was 7,582. The default budget, 131,072 tokens, was chosen in M5 without consulting any model&rsquo;s window. <strong>Decision:</strong> a per-model window table (MOD-6) caps the budget at the window minus the output reserve. A model whose window is smaller than the configured budget then compacts in time, instead of meeting <code>context_length</code> errors and M5&rsquo;s emergency path.</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The surface, eight rules and the module map</p>
+  <div class="file"><span class="path">what changes for a user</span><span class="tag">after M16</span></div>
+<pre><code data-lang="text">instruments: answer at once, even while hx works; record nothing
+  /context            the window by category; total = the provider's count, anchored
+  /cost               this session: tokens, cache, cost by model, each with its source
+  /status             model, mode, trust, sandbox, memory files, git branch, session id
+  /help               keys, and every command in the registry
+
+controls: wait for the exchange to end; recorded where they act
+  /compact [focus]    compact now, keeping what the focus names; shows the price first
+  /model [name]       switch model for the next exchange; shows the cold-cache cost
+  /clear              close this session, open a fresh one here
+  /resume [id]        switch to another session of this project
+
+project tools
+  /init               ask the agent to draft HX.md from the codebase (a normal exchange)
+  /memory             the memory files loaded, with sizes; open one in $EDITOR
+  /diff               the working tree's diff in $PAGER
+
+print mode: a user line that starts with "/" is a command
+  {"type": "user", "text": "/cost"}   -&gt;  {"type": "command_result", "name": "/cost", ...}
+  hx -p "/context" --output-format json</code></pre>
+  <div class="measure">
+    <h3>Eight rules</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Rule</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">K1</td><td class="wrap"><strong>Commands are engine messages.</strong> One registry in <code>core/commands.py</code>, one parser, one dispatch, used by the TUI, line mode and stream-json alike. A command is recognised only at the start of the input.</td><td class="wrap">PR-1 and CMD-1&rsquo;s acceptance check: &ldquo;each has a test through the stream-json channel (commands are messages)&rdquo;.</td></tr>
+        <tr><td class="mono">K2</td><td class="wrap"><strong>An instrument records nothing and changes nothing,</strong> so it may answer at any moment, even mid-exchange.</td><td class="wrap">CMD-5. Reading a gauge must not be able to break the engine.</td></tr>
+        <tr><td class="mono">K3</td><td class="wrap"><strong>A control waits for a boundary and is recorded where it acts.</strong> Replay applies it there (<code>RecordedControls</code>).</td><td class="wrap">M11&rsquo;s I6 and M15&rsquo;s rule: input is display until the engine records it at a point where the conversation is whole.</td></tr>
+        <tr><td class="mono">K4</td><td class="wrap"><strong>The total is the provider&rsquo;s.</strong> <code>/context</code> anchors its total on the last exact count. Its categories are calibrated estimates scaled to that total, and the residual is printed.</td><td class="wrap">CTX-6. Measurement 2: an unanchored sum misses by 17%.</td></tr>
+        <tr><td class="mono">K5</td><td class="wrap"><strong>Cost is reported, else tabled, else unknown, and never zero.</strong> Every response records its <code>cost_source</code>, and every total says what it includes.</td><td class="wrap">MOD-3. A missing price that silently counts as $0 makes a budget limit a lie.</td></tr>
+        <tr><td class="mono">K6</td><td class="wrap"><strong>The prefix moves only when the person chooses it, and the move is shown with its price before and recorded after.</strong> Only <code>/compact</code> and <code>/model</code> move it.</td><td class="wrap">PR-3, word for word.</td></tr>
+        <tr><td class="mono">K7</td><td class="wrap"><strong>Memory is a message.</strong> The opening carries environment, git snapshot and HX.md. The system prompt and tools are byte-identical across projects (layout v2, recorded).</td><td class="wrap">CTX-1 (&ldquo;delivered as the opening user message&rdquo;) and measurement 7.</td></tr>
+        <tr><td class="mono">K8</td><td class="wrap"><strong>The Gym stays machine-independent.</strong> The user&rsquo;s <code>~/.hx/HX.md</code> and the git snapshot belong to the CLI profile. The Gym&rsquo;s sessions keep M15&rsquo;s layout, byte for byte.</td><td class="wrap">CTX-1&rsquo;s own check, and M16&rsquo;s fourth item of done: numbers stay comparable across milestones.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono wrap">core/commands.py</td><td><span class="pill p">new</span></td><td class="wrap">The registry, <code>parse()</code>, <code>dispatch()</code>, <code>CommandResult</code>; every built-in command</td></tr>
+        <tr><td class="mono wrap">core/report.py</td><td><span class="pill p">new</span></td><td class="wrap"><code>context_report()</code> (categories, factors, anchor, residual) and <code>cost_report()</code>; the footer reads both</td></tr>
+        <tr><td class="mono wrap">core/models.py, core/models.json</td><td><span class="pill p">new</span></td><td class="wrap">Per model: window, max output, tool calling, prices, with source and date; <code>lookup()</code>, <code>price()</code></td></tr>
+        <tr><td class="mono wrap">core/memory.py</td><td><span class="pill m">changed</span></td><td class="wrap">The hierarchy: user, repository root down to the workspace, <code>HX.local.md</code>; <code>Memory</code> keeps the files and their sizes; <code>## Compact instructions</code></td></tr>
+        <tr><td class="mono wrap">core/gitsnap.py</td><td><span class="pill p">new</span></td><td class="wrap"><code>GitSnapshot.capture()</code>, capped, recorded, rendered</td></tr>
+        <tr><td class="mono wrap">core/context.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>LAYOUT = 2</code>; <code>assemble()</code> places memory and the snapshot by layout</td></tr>
+        <tr><td class="mono wrap">core/session.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>compact_now(focus)</code>, <code>switch_model()</code>, <code>cost_source</code>, the window-capped budget, <code>context_layout</code> and <code>git</code> in <code>session_start</code></td></tr>
+        <tr><td class="mono wrap">core/compact.py</td><td><span class="pill m">changed</span></td><td class="wrap">The <code>manual</code> trigger; focus and instructions in the summary request</td></tr>
+        <tr><td class="mono wrap">core/replay.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>RecordedControls</code>: manual compactions and model switches between exchanges; layout v1 for old traces</td></tr>
+        <tr><td class="mono wrap">core/cli.py, output.py, profile.py</td><td><span class="pill m">changed</span></td><td class="wrap">Commands in stream-json and <code>-p</code>; <code>command_result</code>; <code>--max-budget-usd</code> with table prices; the CLI profile turns on user memory and the snapshot</td></tr>
+        <tr><td class="mono wrap">core/tui/</td><td><span class="pill m">changed</span></td><td class="wrap">The registry moves out; instruments run while busy; <code>/model</code> and <code>/compact</code> confirmations; the footer made exact</td></tr>
+        <tr><td class="mono wrap">evals/test_commands.py, test_context.py, test_cost.py, fit_context.py, fit_prices.py</td><td><span class="pill p">new</span></td><td class="wrap">Every command through stream-json; the 5% property on the corpus; the cost sum; the two fitting scripts behind the committed numbers</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="commands">
+  <h2><span class="hn">07</span>Step 1: commands are engine messages</h2>
+  <p class="sub">CMD-1 and K1: one registry, one parser, every front end</p>
+  <div class="measure">
+    <p>M15 built a small registry inside the TUI with three commands. That was the right size for M15 and the wrong place for M16. A command that compacts the conversation or switches the model changes the <em>session</em>, and PR-1 says a behaviour that exists only in the TUI is a bug. CMD-1&rsquo;s acceptance check makes the point concrete: &ldquo;each has a test through the stream-json channel (commands are messages)&rdquo;. So the registry moves to <code>core/commands.py</code>. The TUI, line mode and print mode all parse input with the same function and dispatch it through the same table.</p>
+  </div>
+  <div class="file"><span class="path">core/commands.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M16 -- slash commands: one registry for every front end (spec CMD-1, CMD-5;
+walkthrough sections 07-08, 16).
+
+A command is input that starts with "/" and names an entry here. It is never
+sent to the model. Four kinds, and the kind decides WHEN it may run (K2, K3):
+
+    instrument   reads the session, changes nothing, records nothing: any time
+    control      changes the conversation; waits for the exchange to end and
+                 is recorded where it acts (compaction, model_switch)
+    session      ends or replaces the session (the front end acts on `then`)
+    project      reads or edits the workspace on the person's behalf
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable
+
+KINDS = ("instrument", "control", "session", "project")
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str                          # "/compact"
+    kind: str
+    help: str
+    args: str                          # "[focus]", for /help and completion
+    run: Callable[..., Awaitable["CommandResult"]]
+
+
+@dataclass
+class CommandResult:
+    name: str
+    text: str                          # what a person reads
+    data: dict = field(default_factory=dict)   # what a program reads (stream-json)
+    ok: bool = True
+    then: str | None = None            # "send" | "clear" | "resume" | "exit": the front end's part
+    message: str | None = None         # for then="send": the message to send (/init)
+
+
+class UnknownCommand(ValueError):
+    pass
+
+
+class MustWait(RuntimeError):
+    """A control typed while an exchange runs (CMD-5)."""
+
+
+REGISTRY: dict[str, Command] = {}
+
+
+def command(name: str, kind: str, help: str, args: str = ""):
+    assert kind in KINDS and name.startswith("/")
+    def register(fn):
+        REGISTRY[name] = Command(name, kind, help, args, fn)
+        return fn
+    return register
+
+
+def parse(text: str) -&gt; tuple[Command, str] | None:
+    """Only the START of the input names a command; "/" inside a message is text.
+    A path is not a command: "/etc/hosts is wrong" is a message."""
+    if not text.startswith("/"):
+        return None
+    name, _, rest = text.strip().partition(" ")
+    if "/" in name[1:]:
+        return None
+    cmd = REGISTRY.get(name)
+    if cmd is None:
+        raise UnknownCommand(name)
+    return cmd, rest.strip()
+
+
+async def dispatch(session, text: str) -&gt; CommandResult:
+    found = parse(text)
+    if found is None:
+        raise ValueError("not a command")
+    cmd, args = found
+    if session.busy and cmd.kind != "instrument":
+        raise MustWait(cmd.name)
+    return await cmd.run(session, args)</code></pre>
+  <div class="measure">
+    <p>Three decisions are hidden in those sixty lines. A path is not a command: <code>/etc/hosts is wrong</code> is a message, because its first word contains a second slash. An unknown name is an error, not a message to the model: typing <code>/comapct</code> sends nothing and says so, the input stays in the line, and the person fixes the typo instead of paying for a reply to it. And the engine never performs a front end&rsquo;s part. <code>/clear</code> returns <code>then="clear"</code>, and it is the front end that closes this session and opens the next, because only the front end knows how it was started.</p>
+    <p>In print mode, a <code>user</code> line whose text starts with <code>/</code> is dispatched instead of sent, and the answer is one <code>command_result</code> line (&sect;17). <code>hx -p "/context" --output-format json</code> opens the session, answers, and closes, without a model call. The session-kind commands are refused in print mode with a reason. A print-mode process is one session, so <code>/clear</code> is a new process and <code>/resume</code> is <code>-r</code>, and the refusal says that. That keeps the stream&rsquo;s one-init-per-process shape (M12&rsquo;s C4) intact.</p>
+  </div>
+</section>
+
+<section id="timing">
+  <h2><span class="hn">08</span>Step 2: when a command may run</h2>
+  <p class="sub">CMD-5: instruments answer at once; controls wait for the exchange to end</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Command</th><th>Kind</th><th>While hx works</th><th>What is recorded</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">/context, /cost, /status, /help</td><td>instrument</td><td class="wrap"><span class="pill p">at once</span></td><td class="wrap">nothing (K2)</td></tr>
+        <tr><td class="mono">/compact [focus]</td><td>control</td><td class="wrap"><span class="pill w">after the exchange</span></td><td class="wrap"><code>compaction{trigger: "manual", focus}</code></td></tr>
+        <tr><td class="mono">/model [name]</td><td>control</td><td class="wrap"><span class="pill w">after the exchange</span></td><td class="wrap"><code>model_switch{old, new, cold_tokens, est_cost_usd}</code></td></tr>
+        <tr><td class="mono">/clear, /resume, /exit</td><td>session</td><td class="wrap"><span class="pill w">after the exchange</span></td><td class="wrap"><code>session_end{stop_reason: "clear" | "resume" | "closed"}</code></td></tr>
+        <tr><td class="mono">/init</td><td>project</td><td class="wrap"><span class="pill w">after the exchange</span></td><td class="wrap">an ordinary exchange (it sends a message)</td></tr>
+        <tr><td class="mono">/memory, /diff, /permissions</td><td>instrument</td><td class="wrap"><span class="pill p">at once</span></td><td class="wrap">nothing</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The rule is M15&rsquo;s, generalised: input that changes the conversation enters only where the conversation is whole. For steering, that point was a batch boundary. For controls it is the end of an exchange, for two reasons that are not about invariants. First, a control often changes how the next request is built: a different model with a different window, a compacted history. Doing that between two rounds of one exchange would leave the exchange half under one regime and half under another. Second, the person asked for the control after reading what the agent had done, and the agent is still doing it. Claude Code makes the same call: slash commands typed mid-turn wait until the turn ends.</p>
+    <p>In the TUI this is M15&rsquo;s deferred list, now told the kind. An instrument typed while busy runs at once and commits its answer above the live region. A control is queued, shown in the queue band as <code>⏵ after this exchange: /compact tests</code>, and given back by Esc like any queued input (H4). In stream-json, an instrument line is answered at once by the reader, the way an <code>interrupt</code> acts at once. A control line goes to the inbox and runs between exchanges, the way <code>user</code> lines always have.</p>
+  </div>
+</section>
+
+<section id="memory">
+  <h2><span class="hn">09</span>Step 3: the memory hierarchy</h2>
+  <p class="sub">CTX-1 and K7: every HX.md from the user down to the workspace, delivered in the opening message</p>
+  <div class="measure">
+    <p>CTX-1 asks for three changes to M4&rsquo;s memory. Load more files. Load the user&rsquo;s own file by default in the CLI but never in the Gym. And deliver it all as the opening user message rather than in the system prompt. The first two are discovery; the third is assembly, and it is the one with consequences for replay.</p>
+  </div>
+  <div class="file"><span class="path">core/memory.py</span><span class="tag">discovery, as a hierarchy</span></div>
+<pre><code data-lang="py">FILENAME, LOCAL = "HX.md", "HX.local.md"
+
+
+@dataclass(frozen=True)
+class Memory:
+    text: str                                   # what the opening message carries
+    files: tuple[tuple[str, int, str], ...]     # (path as shown, chars, sha) -- /memory, the banner
+    compact_instructions: str = ""              # the "## Compact instructions" section (section 13)
+
+
+def discover(workspace: Path, *, user: bool) -&gt; list[Path]:
+    """Least specific first; a later file wins a disagreement by being read last.
+
+        ~/.hx/HX.md               the person's own conventions   (CLI: on; Gym: off -- K8)
+        &lt;root&gt;/HX.md ... ws/HX.md every directory from the repository root down
+        ws/HX.local.md            this checkout only; never committed
+    """
+    from .store import hx_home
+    paths = [hx_home() / FILENAME] if user else []
+    ws = Path(workspace).resolve()
+    root = repo_root(ws) or ws                  # the nearest parent with .git, or ws itself
+    chain = [ws, *ws.parents]
+    for d in reversed(chain[: chain.index(root) + 1]):
+        paths.append(d / FILENAME)
+    paths.append(ws / LOCAL)
+    return paths
+
+
+def load(paths: list[Path]) -&gt; Memory:
+    """M4's expansion (imports, cycles, depth 5, 4,000 chars a file), unchanged,
+    plus the record of which files contributed."""
+    ...</code></pre>
+  <div class="measure">
+    <p>M4&rsquo;s rules for a single file all stay: <code>@imports</code>, cycle detection, depth 5, 4,000 characters, and errors rather than silent truncation. The user file moves from <code>Path.home()</code> to <code>store.hx_home()</code>, so <code>HX_HOME</code> redirects it, and a test can never read the developer&rsquo;s real file. <code>HX.local.md</code> is for notes that belong to one checkout. hx does not write the repository&rsquo;s <code>.gitignore</code> or <code>.git/info/exclude</code> on its own; <code>/memory</code> warns when <code>git check-ignore</code> says the file would be committed.</p>
+    <h3>Layout v2: memory is a message</h3>
+    <p>M4 put memory in the system prompt, behind its own cache breakpoint. Measurement 7 shows what that costs once memory exists. The head (system prompt plus tools, about 2,000 tokens) is cached across sessions: 94% of first requests hit before sending anything else. A project-specific layer above the opening makes the head project-specific, and every project then pays for its own copy. Layout v2 moves memory into the opening message, between the environment and the task. That is where Claude Code puts CLAUDE.md and where CTX-1 asks for it.</p>
+  </div>
+  <div class="file"><span class="path">core/context.py</span><span class="tag">assemble(), by layout</span></div>
+<pre><code data-lang="py">LAYOUT = 2     # M16. Recorded in session_start as context_layout; replay passes the recorded one.
+
+
+def assemble(state: dict, env: Env | None, cfg: ContextConfig, layout: int = LAYOUT) -&gt; Assembled:
+    """v1 (M4-M15): memory is a system layer with its own breakpoint.
+    v2 (M16): memory and the git snapshot are part of the opening message, so
+    the system prompt and tools are byte-identical across every project (K7).
+    The memory LAYER stays in v2, empty: a session without memory then has the
+    same layers, the same wire bytes and the same prefix_sha in both layouts."""
+    in_system = layout == 1 and bool(cfg.memory)
+    layers = (
+        CacheLayer("system", cfg.system, breakpoint=True),
+        CacheLayer("memory", f"Project memory (HX.md):\n{cfg.memory}" if in_system else "",
+                   breakpoint=in_system),
+    )
+    first, rest = state["history"][0], state["history"][1:]
+    parts = [render_env(env)] if env is not None else []
+    if layout &gt;= 2 and cfg.git:
+        parts.append(cfg.git)                                    # section 10, marked as data
+    if layout &gt;= 2 and cfg.memory:
+        parts.append(f"&lt;project-memory&gt;\n{cfg.memory}\n&lt;/project-memory&gt;")
+    opening = UserStep("\n\n".join([*parts, first.text])) if parts else first
+    return Assembled(layers=layers, history=(opening, *rest))</code></pre>
+  <div class="measure">
+    <p>Three properties make this safe to ship, and each has a test.</p>
+    <ul>
+      <li><strong>A session without memory or a snapshot is byte-identical in both layouts.</strong> The empty memory layer stays, so the layers, the wire bytes and <code>prefix_sha</code> do not move. Every Gym session is one of these (K8, measurement 10), and so is every recorded trace.</li>
+      <li><strong>An old trace replays in its own layout.</strong> <code>session_start</code> gains <code>context_layout</code>. A trace without it is layout 1, and replay passes the recorded number to <code>assemble()</code>, exactly as M12 passes recorded tool shapes.</li>
+      <li><strong>The opening stays protected.</strong> M5 never rewrites the opening message, so memory in the opening survives every compaction verbatim, with no work. In the system prompt it survived for the same reason; nothing is lost by the move.</li>
+    </ul>
+  </div>
+  <div class="note warn">
+    <span class="h">Memory from an untrusted folder</span>
+    <p>HX.md is the one piece of workspace text hx treats as instructions rather than data; that is what project memory is for. M4 loaded it, and Claude Code loads CLAUDE.md, without a trust prompt. M16 keeps that, and names every memory file in the banner and in <code>/memory</code>. It is still a channel a hostile repository can use, but what it can achieve is bounded by the gate and the sandbox, which do not read it. M19&rsquo;s hard question re-runs M9&rsquo;s injection suite with hostile repositories, trusted and untrusted, and that is where the cost of this choice is measured (&sect;22).</p>
+  </div>
+</section>
+
+<section id="git">
+  <h2><span class="hn">10</span>Step 4: the git snapshot</h2>
+  <p class="sub">CTX-4 and GIT-1: where the person left off, in the opening message, recorded</p>
+  <div class="measure">
+    <p>A coding agent that starts without knowing the branch, the uncommitted work or the last few commits spends its first rounds running <code>git status</code> and <code>git log</code>. CTX-4 asks for the snapshot in the opening message instead. Measurement 11 sizes it: 20&ndash;25 ms to collect and 130&ndash;280 tokens on real repositories. That is cheaper than one round, and it is taken before the person types.</p>
+  </div>
+  <div class="file"><span class="path">core/gitsnap.py</span><span class="tag">new</span></div>
+<pre><code data-lang="py">"""M16 -- the git snapshot at session start (spec CTX-4, GIT-1; walkthrough section 10).
+
+Captured ONCE at open, like Env: never re-read mid-session (the opening is
+protected, and a prefix that changed with `git status` would miss the cache
+every round). Recorded in session_start.git, so replay and resume rebuild the
+same bytes. Commit subjects are other people's text -- data, so the block is
+marked with the session's boundary (M9). Capped: a repository with 4,000
+untracked files gets 20 lines and a count, not 4,000 lines.
+"""
+MAX_STATUS, MAX_LOG, TIMEOUT_S = 20, 5, 2.0
+
+
+@dataclass(frozen=True)
+class GitSnapshot:
+    branch: str                      # "main...origin/main [ahead 1]", from status -b
+    status: tuple[str, ...]          # porcelain v1 lines, the first MAX_STATUS
+    more: int                        # lines not shown
+    log: tuple[str, ...]             # "4220acb Merge pull request #3 ..."
+
+    @classmethod
+    def capture(cls, ws: Path) -&gt; "GitSnapshot | None":
+        """None when ws is not inside a repository, or git is missing or slow."""
+        def git(*a):
+            return subprocess.run(["git", "-C", str(ws), *a], capture_output=True, text=True,
+                                  timeout=TIMEOUT_S, stdin=subprocess.DEVNULL)
+        try:
+            st = git("status", "--porcelain=v1", "-b", "--untracked-files=normal")
+            if st.returncode != 0:
+                return None
+            lg = git("log", f"-{MAX_LOG}", "--format=%h %s")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        lines = st.stdout.splitlines()
+        head, body = (lines[0][3:] if lines and lines[0].startswith("## ") else "?"), lines[1:]
+        return cls(head, tuple(body[:MAX_STATUS]), max(0, len(body) - MAX_STATUS),
+                   tuple(lg.stdout.splitlines()))
+
+    def render(self, nonce: str | None) -&gt; str:
+        body = [f"branch: {self.branch}", "status at session start:"]
+        body += [f"  {x}" for x in self.status] or ["  clean"]
+        if self.more:
+            body.append(f"  ... and {self.more} more")
+        body += ["recent commits:", *[f"  {x}" for x in self.log]]
+        text = "\n".join(body)
+        return "&lt;git&gt;\n" + (boundary.mark(text, nonce) if nonce else text) + "\n&lt;/git&gt;"</code></pre>
+  <div class="measure">
+    <p>The snapshot belongs to the CLI profile (K8). The Gym&rsquo;s workspaces are fresh copies, some of them repositories that M8&rsquo;s shifts commit to, and a snapshot there would make the opening depend on what the previous shift did. So the Gym keeps M15&rsquo;s opening, byte for byte, and its numbers stay comparable. <code>--bare</code> turns the snapshot off too, as it turns off memory. CTX-4&rsquo;s acceptance check, &ldquo;present in <code>session_start</code> and in request 1&rdquo;, is a test that opens a session in a throwaway repository with one commit and one modified file. It then reads both the recorded <code>git</code> field and the first request the scripted model receives.</p>
+  </div>
+</section>
+
+<section id="proof">
+  <h2><span class="hn">11</span>The hard question</h2>
+  <p class="sub">How can <code>/context</code> report categories that add up to what the provider actually counted?</p>
+  <div class="measure">
+    <p>The milestone plan names the trap: this &ldquo;reuses and audits M5&rsquo;s estimator&rdquo;. The audit is &sect;05&rsquo;s measurements 2&ndash;5, and its result is uncomfortable. M5&rsquo;s estimator is good at what it was built for and wrong for this. It was fitted to never be more than 2% <em>under</em> on the next request, so that compaction never sends a request over the budget. It meets that by being consistently <em>over</em>, by 13&ndash;26% depending on the kind of text. Inside M5 that bias costs almost nothing, because only the new content since the anchor is estimated. Added up over a whole request, it is 17% too much.</p>
+  </div>
+  <figure>
+<svg viewBox="0 0 720 268" role="img" aria-label="How the context report is built. Raw estimates per category are multiplied by a fitted factor per category, giving calibrated estimates whose sum S is within 5 percent of the provider's count for 95 percent of held-out requests. The total T is the anchor: the last request's exact count plus estimated new content, M5's projection. Each category is then shown as T times its calibrated share, so the displayed categories sum to T exactly, and the residual S over T minus one is printed beside them rather than hidden.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">The total comes from the provider; the shares come from hx</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">estimates are good at proportions and bad at totals; the anchor is the other way round</text>
+<rect x="18" y="56" width="200" height="74" rx="7" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="118" y="76" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">raw estimates</text>
+<text x="118" y="92" font-size="8" text-anchor="middle" fill="var(--ink-3)">estimate() per category</text>
+<text x="118" y="106" font-size="8" text-anchor="middle" fill="var(--ink-3)">of the request as assembled</text>
+<text x="118" y="120" font-size="8" text-anchor="middle" fill="var(--fail)">sum: +17% (measurement 2)</text>
+<path d="M218,93 L252,93" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M252,89 L258,93 L252,97 Z" fill="var(--ink-3)"/>
+<rect x="260" y="56" width="200" height="74" rx="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="360" y="76" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--accent)">× factor per category</text>
+<text x="360" y="92" font-size="8" text-anchor="middle" fill="var(--accent)">head 0.86 · opening 0.74</text>
+<text x="360" y="106" font-size="8" text-anchor="middle" fill="var(--accent)">messages 0.87 · results 0.85</text>
+<text x="360" y="120" font-size="8" text-anchor="middle" fill="var(--accent)">sum S: 95% within 5%</text>
+<path d="M460,93 L494,93" stroke="var(--ink-3)" stroke-width="1.2"/>
+<path d="M494,89 L500,93 L494,97 Z" fill="var(--ink-3)"/>
+<rect x="502" y="56" width="200" height="74" rx="7" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="602" y="76" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--pass)">shown: T × share</text>
+<text x="602" y="92" font-size="8" text-anchor="middle" fill="var(--pass)">share = calibrated / S</text>
+<text x="602" y="106" font-size="8" text-anchor="middle" fill="var(--pass)">categories sum to T exactly</text>
+<text x="602" y="120" font-size="8" text-anchor="middle" fill="var(--pass)">residual S/T - 1 printed</text>
+<rect x="502" y="160" width="200" height="74" rx="7" fill="var(--surface)" stroke="var(--rule-2)"/>
+<text x="602" y="180" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--ink)">T, the anchored total</text>
+<text x="602" y="196" font-size="8" text-anchor="middle" fill="var(--ink-3)">last request's exact count</text>
+<text x="602" y="210" font-size="8" text-anchor="middle" fill="var(--ink-3)">+ estimated new content</text>
+<text x="602" y="224" font-size="8" text-anchor="middle" fill="var(--ink-3)">M5's project(): 0.8% median</text>
+<path d="M602,160 L602,134" stroke="var(--pass)" stroke-width="1.4"/>
+<path d="M598,138 L602,132 L606,138 Z" fill="var(--pass)"/>
+<rect x="18" y="160" width="442" height="74" rx="7" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<text x="239" y="180" font-size="9" font-weight="700" text-anchor="middle" fill="var(--warn)">after a compaction, nothing is exact until the next response</text>
+<text x="239" y="198" font-size="8" text-anchor="middle" fill="var(--warn)">T = the compaction's after_tokens (an estimate), basis "estimated",</text>
+<text x="239" y="212" font-size="8" text-anchor="middle" fill="var(--warn)">shown as such; the next model_response re-anchors it</text>
+<text x="239" y="226" font-size="8" text-anchor="middle" fill="var(--warn)">(measurement 4: anchoring across a compaction misses by up to 290%)</text>
+<text x="18" y="256" font-size="8.5" fill="var(--ink-3)">the factors are committed beside ESTIMATOR = "char-classes-v3" and re-fitted by evals/fit_context.py when it changes</text>
+</g>
+</svg><figcaption>The report&rsquo;s construction. Estimates are kept for the one thing they do well, telling the categories apart. The total, the one thing a person compares with a bill, comes from the provider through M5&rsquo;s anchor. Scaling the calibrated shares to the anchored total makes the display add up exactly. Printing the residual says how much scaling was needed, so a broken estimator shows up as a growing residual instead of disappearing into the scaling.</figcaption>
+  </figure>
+  <div class="measure">
+    <h3>Why not simply re-fit the estimator?</h3>
+    <p>Because it has a job, and that job needs the bias. Lowering the character costs until totals come out right would move M5&rsquo;s projection to the dangerous side. Requests would sometimes go over the budget, and the provider&rsquo;s <code>context_length</code> error and M5&rsquo;s emergency path would become routine. Two consumers with opposite needs get two corrections. <code>project()</code> keeps the conservative estimator for compaction, and <code>/context</code> applies a calibration on top for display. The estimator itself, and every recorded <code>after_tokens</code> computed from it, stays as it is, so no compaction in any recorded trace moves.</p>
+    <h3>Why factors per category, and not one?</h3>
+    <p>Because the bias differs by kind of text: 0.74 for the opening, 0.87 for messages. One overall factor would get the total right and the shares wrong, and the shares are what a person acts on. Five factors, fitted on half the sessions and tested on the other half, give a median error of 1.3% and 95.1% of requests within 5%. That is CTX-6&rsquo;s bar, met by the breakdown <em>before</em> any scaling. Scaling then removes the remaining error from the display and moves it into the printed residual.</p>
+    <h3>What the acceptance check checks</h3>
+    <p>CTX-6 asks that &ldquo;the breakdown sums to within 5% of the provider-reported input tokens on a recorded session&rdquo;. After scaling, the displayed breakdown sums to the anchored total by construction, so a test of that would test arithmetic. <code>evals/test_context.py</code> therefore checks the two things that can actually fail. First, on every recorded request, the <em>calibrated, unscaled</em> sum is within 5% for at least 95% of requests: the estimator and the factors together are still honest. Second, the anchored total is within M5&rsquo;s own bounds, never more than 2% under and more than 15% over on at most 0.1% of requests. If someone changes the estimator without re-fitting the factors, the first check fails. If someone breaks the anchor, the second does.</p>
+  </div>
+</section>
+
+<section id="context">
+  <h2><span class="hn">12</span>Step 5: <code>/context</code></h2>
+  <p class="sub">CTX-6: what the next request will carry, by category, adding up to the provider&rsquo;s count</p>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>hx&gt; /context
+<span class="hi">context</span>   23,418 tokens in the next request · 18% of the 131,072 budget · compaction at 104,857
+<span class="dim">basis     anchored: the last request counted 22,976 (21,880 cached, 95%) + new content since</span>
+<span class="dim">window    deepseek/deepseek-v4-flash: not in core/models.json -- the budget alone applies</span>
+
+  category              tokens    share
+  system                 1,212     5.2%
+  tool schemas           2,951    12.6%   7 tools
+  memory                   310     1.3%   HX.md, HX.local.md
+  git snapshot             164     0.7%
+  opening (env + task)     420     1.8%
+  messages               3,904    16.7%   23 replies, 1 steer
+  tool results          14,457    61.7%   41 results; largest: read_file tests/test_calc.py (2,140)
+  compacted                  0       --
+  <span class="dim">─────────────────────────────────────</span>
+  total                 23,418   100.0%   <span class="dim">calibrated estimates agree within +1.1% (residual)</span>
+
+<span class="dim">tool results are 62%: /compact keeps the ledger, the facts and a summary, and drops old results</span></pre></div>
+  <div class="measure">
+    <p>Every number on that screen has a source a test can check. The total and the basis come from the anchor. The budget and the trigger come from the recorded <code>Budget</code>. The window comes from the model table, which here has no entry, and says so instead of guessing. The categories are calibrated shares of the anchored total, and the residual is the calibrated sum against that total, printed. The per-category details (tool count, files, replies, the largest result) are read from the history the shares were computed from. And the advice line appears only when one category is over half of the request.</p>
+  </div>
+  <div class="file"><span class="path">core/report.py</span><span class="tag">context_report()</span></div>
+<pre><code data-lang="py"># M16: estimate -&gt; tokens, per category, fitted by evals/fit_context.py on the
+# recorded corpus (walkthrough section 05, measurement 5). Valid ONLY for the
+# estimator they were fitted against; test_context fails if ESTIMATOR changes
+# and these do not.
+FACTORS_FOR = "char-classes-v3"
+FACTORS = {"head": 0.862, "opening": 0.737, "messages": 0.868,
+           "tool_results": 0.845, "compacted": 0.817}
+GROUP = {"system": "head", "tools": "head", "memory": "opening", "git": "opening",
+         "opening": "opening", "messages": "messages", "tool_results": "tool_results",
+         "compacted": "compacted"}
+
+
+def categories(view, specs) -&gt; dict[str, int]:
+    """Raw estimate() per category of the request `view` as assembled."""
+    ...
+
+
+def context_report(s) -&gt; dict:
+    """An instrument (K2): reads the session, changes nothing."""
+    assert ESTIMATOR == FACTORS_FOR, "re-fit the factors: evals/fit_context.py"
+    view = s.view_now()                              # assemble(), as the next request would be
+    raw = categories(view, s.session_specs)
+    cal = {k: v * FACTORS[GROUP[k]] for k, v in raw.items()}
+    S = sum(cal.values())
+    if s.last is not None and s.last.input_tokens and not s.compacted_since_anchor:
+        T, basis = project(s.last, s.appended, reply=s.last_reply), "anchored"   # M5, unchanged
+    elif s.compacted_since_anchor:
+        T, basis = s.after_tokens, "estimated (compacted since the last count)"
+    else:
+        T, basis = round(S), "estimated (nothing counted yet)"
+    shown = {k: round(T * v / S) for k, v in cal.items()}
+    shown[max(shown, key=shown.get)] += T - sum(shown.values())    # rounding, onto the largest
+    return {"total": T, "basis": basis, "categories": shown, "residual": S / T - 1,
+            "budget": s.budget.tokens, "high_water": s.budget.high_water,
+            "window": models.lookup(s.model.name).window,
+            "last": {"input": s.last.input_tokens, "cached": s.last.cached_tokens} if s.last else None}</code></pre>
+  <div class="measure">
+    <p><code>evals/fit_context.py</code> is the script behind <code>FACTORS</code>. It rebuilds every recorded session through replay, as &sect;05 did, and fits the five factors on even-numbered sessions. It prints the held-out error on the odd ones and writes the numbers only when that error passes the 95%-within-5% bar. It is not in the free suite, because it needs the local corpus, which is not in git. What the free suite runs is <code>test_context.py</code> on the committed fixtures, with the same bar.</p>
+  </div>
+</section>
+
+<section id="window">
+  <h2><span class="hn">13</span>Step 6: the real window and <code>/compact</code></h2>
+  <p class="sub">CTX-5 and MOD-6: compaction triggers before the provider would refuse, and the person can compact with a focus</p>
+  <div class="measure">
+    <h3>The model table</h3>
+    <p>M5&rsquo;s budget of 131,072 tokens was a choice about cost, made without knowing any model&rsquo;s window. A model with a smaller window would hit the provider&rsquo;s <code>context_length</code> error long before compaction triggered, and M5&rsquo;s emergency path would become routine. MOD-6 asks for a per-model table. It is a committed JSON file. Every entry carries its source and date, and the prices that &sect;14 uses live in the same entry.</p>
+  </div>
+  <div class="file"><span class="path">core/models.json</span><span class="tag">new; one entry shown</span></div>
+<pre><code data-lang="json">{
+ "schema": 1,
+ "models": {
+  "deepseek/deepseek-v4-flash": {
+   "window": null,
+   "max_output": null,
+   "tools": true,
+   "price": {"input": 0.0365, "cached_input": 0.010, "cache_write": null, "output": 0.50,
+             "per": 1000000, "currency": "USD",
+             "source": "fitted to 12,462 reported OpenRouter costs, served by one upstream (evals/fit_prices.py)",
+             "as_of": "2026-12-05"},
+   "aliases": ["~deepseek/deepseek-flash-latest"],
+   "source": "observed in hx's corpus; window unknown: the budget alone applies"
+  }
+ }
+}</code></pre>
+  <div class="measure">
+    <p>Unknown is a value, not a default. A model with <code>window: null</code> keeps the configured budget, and <code>/context</code> and the banner say the window is unknown. A model with a known window gets <code>budget = min(configured, window &minus; max_output)</code>, recorded in <code>session_start.budget</code> with <code>budget_from: "window"</code>. Replay already uses the recorded budget, so no recorded compaction moves. <code>tools: false</code> refuses to start (exit 2, &ldquo;this model cannot call tools; hx needs one that can&rdquo;), and an unknown model starts with a note. That is MOD-6&rsquo;s capability check without a network call at start. <code>evals/refresh_models.py</code> can update windows and tool support from OpenRouter&rsquo;s public models list. It is run by hand, on purpose, and its diff is read before it is committed, like M14&rsquo;s live captures.</p>
+    <h3><code>/compact [focus]</code></h3>
+    <p>A manual compaction is M5&rsquo;s compaction with a different trigger and two more inputs to the summary. It runs only between exchanges (it is a control). It uses the same cut, ledger, facts and fallback. Its record is the same <code>compaction</code> event with <code>trigger: "manual"</code>.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py, core/compact.py</span><span class="tag">compact_now()</span></div>
+<pre><code data-lang="py">    async def compact_now(self, focus: str = "") -&gt; dict:
+        """M16 (CTX-5): /compact. Between exchanges only (a control, K3)."""
+        if self.busy:
+            raise MustWait("/compact")
+        view = _loop.assemble({"history": self.history}, self.env, self._cfg(), self.layout)
+        return await self._compact(view, "manual", projected=self.projected_now(),
+                                   focus=focus, instructions=self.memory.compact_instructions,
+                                   after_exchange=self.exchange)     # where it acted (K3)
+
+
+# core/compact.py -- the summary request, with the person's two inputs
+def summary_ask(keep: int, focus: str = "", instructions: str = "") -&gt; str:
+    ask = SUMMARY_ASK.format(keep=keep)                    # M5's text, byte for byte
+    if instructions:
+        ask += f"\n\nThe project's compact instructions (HX.md):\n{instructions}"
+    if focus:
+        ask += f"\n\nThe user asked for this compaction and wants you to keep, above all: {focus}"
+    return ask</code></pre>
+  <div class="measure">
+    <p>Four details matter. The base text of <code>SUMMARY_ASK</code> is unchanged, so every automatic compaction in every recorded trace asks exactly what it asked. The focus and the instructions are appended only when present, and recorded as <code>focus</code> and <code>instructions_sha</code> on the event. That satisfies CTX-5&rsquo;s acceptance check, &ldquo;focus text appears in the summariser request&rdquo;, and makes it testable against the scripted model&rsquo;s received history. <code>## Compact instructions</code> applies to automatic compactions too: it is the project&rsquo;s standing focus. <code>NothingToCompact</code> becomes a plain answer, &ldquo;nothing to compact: the newest turn is all there is&rdquo;, with no summary bought.</p>
+    <p>Before it runs, <code>/compact</code> prints its price. The price is one summary call (the current context read mostly from cache, plus up to about 600 output tokens), and a next request that measurement 8 says will be mostly uncached. In the TUI that is a one-line confirmation, Enter or Esc. Through stream-json the command runs and the result carries the same numbers. Replay applies a manual compaction where it happened. <code>RecordedControls</code> reads <code>compaction</code> events with <code>trigger: "manual"</code> and their <code>after_exchange</code>, and the rebuild driver calls <code>compact_now(focus)</code> before the next exchange. The recorded summariser then serves the recorded summary, as it already does for automatic ones.</p>
+  </div>
+</section>
+
+<section id="cost">
+  <h2><span class="hn">14</span>Step 7: prices and <code>/cost</code></h2>
+  <p class="sub">MOD-3 and K5: reported, else tabled, else unknown; totals equal the trace&rsquo;s sum</p>
+  <div class="measure">
+    <p>hx has always recorded what a provider billed (<code>cost_usd</code>) and refused to guess the rest. M12 counted unpriced responses, and M15&rsquo;s footer said <code>+N unpriced</code>. That was honest, but useless for the providers that report nothing: the Anthropic dialect never does (M14), and neither does a gateway that is not OpenRouter. MOD-3 asks for a committed pricing table. Measurement 6 says three prices are enough to reproduce a reported bill within 1% for 98% of responses. The design keeps the recorded meaning of <code>cost_usd</code> exactly as it was, &ldquo;as billed, when the provider says&rdquo;, and adds an estimate beside it.</p>
+  </div>
+  <div class="file"><span class="path">core/models.py</span><span class="tag">price()</span></div>
+<pre><code data-lang="py">def price(model: str, u: Usage) -&gt; tuple[float | None, str]:
+    """(cost in USD, source). Reported wins; then the table; else (None, "unknown").
+    Never 0.0 for unknown (K5): a missing price that counts as free turns every
+    budget limit into a lie."""
+    if u.cost_usd is not None:
+        return u.cost_usd, "reported"
+    p = lookup(model).price
+    if p is None:
+        return None, "unknown"
+    fresh = u.input_tokens - u.cached_tokens - u.cache_write_tokens
+    usd = (fresh * p.input + u.cached_tokens * p.cached_input
+           + u.cache_write_tokens * (p.cache_write or p.input) + u.output_tokens * p.output) / p.per
+    return round(usd, 8), "table"</code></pre>
+  <div class="measure">
+    <p><code>model_response</code> gains <code>cost_source</code> and, when it is <code>table</code>, <code>est_cost_usd</code>. <code>cost_usd</code> stays null for a response the provider did not price, as it always was. The session&rsquo;s running cost, the <code>--max-budget-usd</code> check, M12&rsquo;s <code>Collector</code>, the footer and <code>/cost</code> all read the same <code>price()</code>. MOD-3&rsquo;s acceptance check, &ldquo;totals equal the sum of the trace&rsquo;s usage events&rdquo;, is then a test that recomputes everything from the trace file alone and compares it with <code>/cost</code>&rsquo;s numbers, request by request. M12&rsquo;s refusal of <code>--max-budget-usd</code> for providers that report no cost becomes a refusal for models with no price, which says which model and where to add the price.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>hx&gt; /cost
+<span class="hi">session</span>  1796452210-7c1e04 · 3 exchanges · 31 requests · 1 compaction · 1 m 52 s of model time
+
+  model                          requests     input    cached   output       cost
+  deepseek/deepseek-v4-flash           28   312,410   287,002    8,912    $0.0083   <span class="dim">reported 28</span>
+  example/unpriced-model                3    61,220         0    1,140    unknown   <span class="dim">no table price</span>
+  compaction summaries                  1    21,019    19,604      611    $0.0006   <span class="dim">reported</span>
+  <span class="dim">────────────────────────────────────────────────────────────────────────</span>
+  total                                                                  $0.0089 <span class="wn">+ 3 requests of unknown cost</span>
+<span class="dim">cache: 78% of input tokens read from cache · prices: core/models.json (fitted 2026-12-05)</span></pre></div>
+  <div class="measure">
+    <p>Compaction summaries get a row of their own, because measurement 8 says they were 13% of the corpus&rsquo;s spend, and that is invisible unless it is shown. The unknown row stays unknown: the total says &ldquo;+ 3 requests of unknown cost&rdquo;, and the footer shows <code>$0.0089+</code>. <code>evals/fit_prices.py</code> is the script behind the committed DeepSeek prices: the least-squares fit of &sect;05, with its error written into the entry&rsquo;s <code>source</code>. Prices published by a provider go into the table by hand, with the page and date as their source. hx never fetches a price at run time.</p>
+  </div>
+</section>
+
+<section id="model">
+  <h2><span class="hn">15</span>Step 8: <code>/model</code> and the cache</h2>
+  <p class="sub">MOD-1 and K6: a switch is a choice, priced before and recorded after</p>
+  <div class="measure">
+    <p>Switching model mid-session is the most expensive thing a person can do with one command, because of something they cannot see: no provider lets one model read another model&rsquo;s cache. The next request after a switch pays full price for every token of context (measurement 9: about 3&times; its warm input cost at these prices, more for a model whose cache discount is deeper). The context window may also differ, which can move the budget. And the trace has to say which model answered which request, or replay and <code>/cost</code> lose track.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">switch_model()</span></div>
+<pre><code data-lang="py">    async def switch_model(self, name: str, build=model_build) -&gt; dict:
+        """M16 (MOD-1): /model. Between exchanges only. The system prompt and the
+        tools do not change; the provider's cache does, so the next request is
+        cold, and its price is computed now from the anchor (K6)."""
+        if self.busy:
+            raise MustWait("/model")
+        info = models.lookup(name)
+        if info.tools is False:
+            raise ValueError(f"{name} cannot call tools")
+        T = self.projected_now()
+        old = self.model.name
+        cold, _ = models.price(name, Usage(input_tokens=T))                       # nothing cached
+        warm, _ = models.price(old, Usage(input_tokens=T, cached_tokens=self.cached_share() * T))
+        self.model = build(self.provider, name, deferred=True)
+        self.budget = budget_for(self.configured_budget, info)                   # the new window
+        ev = dict(old=old, new=name, after_exchange=self.exchange, cold_tokens=T,
+                  est_cold_usd=cold, est_warm_usd=warm, budget=self.budget.to_json(),
+                  tools_known=info.tools is not None)
+        self.trace.emit("model_switch", **ev)
+        return ev</code></pre>
+  <div class="measure">
+    <ul>
+      <li><strong>The prefix does not move, the cache does.</strong> hx&rsquo;s system prompt and tool block are not model-specific, so <code>prefix_sha</code> stays the same across a switch. PR-3&rsquo;s &ldquo;the move is recorded and its cost is shown&rdquo; is about the cache, and <code>model_switch</code> records exactly that: <code>cold_tokens</code> and the two estimates.</li>
+      <li><strong>Replay honours the switch</strong> (MOD-1&rsquo;s acceptance check). <code>RecordedModel</code> serves recorded replies whatever the model is called, so what replay must reproduce is the budget. <code>RecordedControls</code> applies each <code>model_switch</code> after its exchange, which installs the recorded budget, and the compactions after it land on the recorded turns. A test switches to a model with a smaller window mid-session and checks exactly that.</li>
+      <li><strong>Resume continues with the last model.</strong> The last <code>model_switch</code> in the trace names it, unless <code>--model</code> says otherwise. The order of precedence is Claude Code&rsquo;s: <code>/model</code>, then <code>--model</code>, then <code>HX_MODEL</code>, then settings.</li>
+      <li><strong>The person sees the price first.</strong> In the TUI, <code>/model</code> with no name lists the table&rsquo;s models with their prices and windows. <code>/model NAME</code> asks once: &ldquo;the next request will be cold: about 23,418 tokens uncached, $0.00085 instead of $0.00027&rdquo;.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="others">
+  <h2><span class="hn">16</span>Step 9: the rest of the registry</h2>
+  <p class="sub">CMD-1&rsquo;s P0 set completed, and CMD-2&rsquo;s <code>/init</code>, <code>/memory</code> and <code>/diff</code></p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Command</th><th>Kind</th><th>What it does</th><th>The decision in it</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">/help</td><td>instrument</td><td class="wrap">Keys, then every command in the registry with its kind and arguments</td><td class="wrap">Generated from <code>REGISTRY</code>, so it cannot list a command that does not exist</td></tr>
+        <tr><td class="mono">/status</td><td>instrument</td><td class="wrap">Session id, model and its table entry, mode, trust, sandbox and egress, memory files, git branch at start, context layout, budget and where it came from</td><td class="wrap">The banner&rsquo;s facts, current: the mode and model may have changed since</td></tr>
+        <tr><td class="mono">/clear</td><td>session</td><td class="wrap">Ends this session (<code>stop_reason: "clear"</code>) and opens a new one in the same directory with the same flags</td><td class="wrap">Not a history wipe inside one trace: one session, one trace, one history (M11). A new session re-reads HX.md, so this is also how a memory edit takes effect.</td></tr>
+        <tr><td class="mono">/resume [id]</td><td>session</td><td class="wrap">With no id, lists this project&rsquo;s sessions (newest first, first message, age, exchanges, cost); with one, closes this session and resumes that one</td><td class="wrap">M11&rsquo;s <code>Session.resume</code>, unchanged; the listing reads trace headers only, so it stays fast</td></tr>
+        <tr><td class="mono">/exit</td><td>session</td><td class="wrap">M15&rsquo;s, now in the registry</td><td class="wrap">&mdash;</td></tr>
+        <tr><td class="mono">/init</td><td>project</td><td class="wrap">Sends a fixed message asking the agent to read the repository and write <code>HX.md</code>: build and test commands, conventions, layout, under 4,000 characters. If one exists, it proposes edits.</td><td class="wrap">An ordinary exchange, not a hidden generator. The write goes through the gate, so in <code>default</code> mode the person sees the diff and approves it.</td></tr>
+        <tr><td class="mono">/memory</td><td>instrument</td><td class="wrap">The memory files loaded, in order, with sizes and import chains; <code>/memory edit N</code> opens one in <code>$EDITOR</code> (TUI)</td><td class="wrap">An edit takes effect in the NEXT session (or after <code>/clear</code>): the opening is protected, and PR-3 forbids moving the prefix silently</td></tr>
+        <tr><td class="mono">/diff</td><td>instrument</td><td class="wrap"><code>git diff --stat</code> and the working tree&rsquo;s diff: in <code>$PAGER</code> in the TUI, capped text in stream-json</td><td class="wrap">Reads the workspace, never the agent&rsquo;s context: nothing is sent to the model</td></tr>
+        <tr><td class="mono">/permissions</td><td>instrument</td><td class="wrap">M13&rsquo;s listing, moved into the registry</td><td class="wrap">&mdash;</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>CMD-1 also lists <code>/rewind</code>, which is M17&rsquo;s, and <code>/permissions</code>, which M13 built. With M16 the P0 list is complete except <code>/rewind</code>. The registry is what M19&rsquo;s custom commands and skills join, under the same parser, the same kinds and the same timing rules.</p>
+  </div>
+</section>
+
+<section id="contract">
+  <h2><span class="hn">17</span>The contract grows</h2>
+  <p class="sub">Everything M16 adds to hx.stream/1, hx.result/1 and the trace, all additive (C4)</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Where</th><th>Addition</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">stdin, <code>user</code></td><td class="wrap">Text starting with <code>/</code> and naming a registered command is dispatched, not sent. Instruments answer at once; others wait for the exchange, as <code>user</code> lines always have. An unknown command is <code>bad_input</code>, exit 1, with the name.</td></tr>
+        <tr><td class="mono">stdout, <code>command_result</code></td><td class="wrap">New line <code>{type, name, ok, text, data}</code>. Not a trace event (no <code>seq</code>), like <code>permission_request</code>, and written without <code>--include-partial-messages</code>, because it answers the client&rsquo;s own input.</td></tr>
+        <tr><td class="mono">recorded kinds</td><td class="wrap"><code>model_switch</code> (<code>old</code>, <code>new</code>, <code>after_exchange</code>, <code>cold_tokens</code>, <code>est_cold_usd</code>, <code>est_warm_usd</code>, <code>budget</code>)</td></tr>
+        <tr><td class="mono">recorded fields</td><td class="wrap"><code>session_start</code>: <code>context_layout</code>, <code>git</code>, <code>memory_files</code>, <code>budget_from</code>. <code>compaction</code>: trigger <code>manual</code>, <code>focus</code>, <code>instructions_sha</code>, <code>after_exchange</code>. <code>model_response</code>: <code>cost_source</code>, <code>est_cost_usd</code>.</td></tr>
+        <tr><td class="mono">hx.result/1</td><td class="wrap"><code>total_cost_usd</code> now includes table-priced responses; new <code>cost_sources</code> (<code>{reported, table, unknown}</code> counts); <code>cost_known</code> keeps its meaning (true only when nothing is unknown)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p><code>cost_usd</code> keeps its recorded meaning, &ldquo;as billed, when the provider says&rdquo;, on purpose. A script that summed it under M12 still gets what it got, and no recorded number changes meaning. The new total is the one that includes estimates, it says how many, and it lives in a new field.</p>
+  </div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">18</span>The tests</h2>
+  <p class="sub">Commands through stream-json, the instruments against the trace, controls through replay</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>File</th><th>What it checks</th><th class="mono">Runs</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evals/test_commands.py</td><td class="wrap">Every command through stream-json and the test bed (CMD-1). The parser: start of input only, paths are messages, unknown names refused. Timing (CMD-5): an instrument answers while a tool runs; a control sent mid-exchange runs after <code>exchange_end</code>; session commands are refused in print mode with a reason. <code>hx -p "/cost"</code> answers without a model call.</td><td class="mono">~15 s</td></tr>
+        <tr><td class="mono">evals/test_context.py</td><td class="wrap">On the committed fixtures, rebuilt through replay: the calibrated, unscaled sum is within 5% of the reported count for &ge; 95% of requests. The anchored total stays within M5&rsquo;s bounds. The displayed categories sum to the total exactly. <code>FACTORS_FOR == ESTIMATOR</code>. After a compaction the basis is &ldquo;estimated&rdquo; until the next count.</td><td class="mono">~3 s</td></tr>
+        <tr><td class="mono">evals/test_cost.py</td><td class="wrap"><code>price()</code>: reported wins, table next, unknown never 0. <code>/cost</code> equals the sum recomputed from the trace file alone (MOD-3). <code>--max-budget-usd</code> stops a table-priced run and refuses an unpriced model. The fitted prices reproduce the committed fixtures&rsquo; reported costs within 1%.</td><td class="mono">~5 s</td></tr>
+        <tr><td class="mono">evals/test_memory.py</td><td class="wrap">The hierarchy&rsquo;s order (user, root &rarr; workspace, local); <code>HX_HOME</code> redirects the user file; the Gym profile never reads it. Layout v2 puts memory and the snapshot in the opening. A session without either is byte-identical in v1 and v2, <code>prefix_sha</code> included. A layout-1 trace with memory replays as layout 1.</td><td class="mono">~2 s</td></tr>
+        <tr><td class="mono">evals/test_gitsnap.py</td><td class="wrap">A throwaway repository with one commit and one change: the snapshot is in <code>session_start.git</code> and in request 1, inside the boundary. The cap is 20 lines plus a count. Not a repository, or no git: no block and no error. Recorded once, never re-read.</td><td class="mono">~2 s</td></tr>
+        <tr><td class="mono">evals/test_session.py (added)</td><td class="wrap"><code>compact_now(focus)</code>: the focus and the HX.md instructions are in the summariser&rsquo;s request; <code>trigger: "manual"</code> is recorded. A manual compaction and a model switch between exchanges both replay identically. A switch to a smaller window moves the budget and replay lands the next compaction on the same turn. <code>tools: false</code> is refused.</td><td class="mono">~5 s</td></tr>
+        <tr><td class="mono">evals/test_tui.py (added)</td><td class="wrap">An instrument typed while busy answers above the live region; a control is queued and given back by Esc. The <code>/model</code> and <code>/compact</code> confirmations work. The footer equals <code>context_report()</code> and <code>cost_report()</code>.</td><td class="mono">~4 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_context.py</span><span class="tag">the CTX-6 property</span></div>
+<pre><code data-lang="py">def test_the_breakdown_adds_up_to_the_provider_count():
+    """CTX-6. Every request of every committed fixture, rebuilt through replay
+    exactly as it was sent: the CALIBRATED, UNSCALED category sum is within 5%
+    of the provider's input_tokens for at least 95% of requests. The display
+    is then scaled to the anchored total; this checks what the scaling hides."""
+    misses = total = 0
+    for fixture in FIXTURES:
+        for view, specs, reported in rebuilt_requests(fixture):      # replay, captured
+            raw = categories(view, specs)
+            cal = sum(v * FACTORS[GROUP[k]] for k, v in raw.items())
+            total += 1
+            misses += abs(cal / reported - 1) &gt; 0.05
+    assert total &gt; 100
+    assert misses / total &lt;= 0.05, f"{misses} of {total} requests off by more than 5%"
+
+
+def test_the_factors_belong_to_this_estimator():
+    from core.compact import ESTIMATOR
+    assert FACTORS_FOR == ESTIMATOR, "the estimator changed: run evals/fit_context.py"</code></pre>
+  <div class="measure">
+    <h3>The regressions</h3>
+    <ul>
+      <li><strong>Replay:</strong> every fixture and every local recording gives M15&rsquo;s verdict. None has memory or a snapshot, so layout v2 assembles them byte-identically, and none has a control.</li>
+      <li><strong>The Gym:</strong> its sessions&rsquo; opening and prefix are unchanged (K8). A test opens one the way <code>evals/run.py</code> does and compares the first request with M15&rsquo;s.</li>
+      <li><strong>M5:</strong> <code>test_estimator.py</code> passes unchanged, because the estimator is unchanged. <code>SUMMARY_ASK</code> is byte-identical for automatic compactions.</li>
+      <li><strong>Print mode:</strong> a run with no command and no table-priced response writes byte-identical stdout. <code>cost_usd</code> keeps its meaning.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="e2e">
+  <h2><span class="hn">19</span>A session, end to end</h2>
+  <p class="sub">A long task, watched through the instruments, compacted with a focus, finished on a cheaper model</p>
+  <div class="measure">
+    <p>A real repository with an <code>HX.md</code>, a bug to chase through several modules, and the person at the prompt. The transcripts are illustrative. The arithmetic in them uses the fitted prices of &sect;14.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># 1. the banner now names the memory files and the snapshot</span>
+<span class="hi">hx 0.16.0</span> · ~/code/ledger
+<span class="dim">model  </span>  deepseek/deepseek-v4-flash via openrouter · window unknown (budget 131,072)
+<span class="dim">memory </span>  ~/.hx/HX.md 380 B · HX.md 2.1 KB · HX.local.md 140 B
+<span class="dim">git    </span>  fix/rounding · 3 changed · last: "rounding: half-even in totals"
+<span class="dim">mode   </span>  default · /help for commands
+
+<span class="dim"># 2. forty rounds later, while a test run is going, an instrument answers at once</span>
+<span class="wn">▸</span> bash  <span class="hi">python -m pytest -q tests/</span>  <span class="dim">· 4.1 s</span>
+hx&gt; /context
+<span class="hi">context</span>   96,240 tokens in the next request · 73% of the 131,072 budget · compaction at 104,857
+  tool results   71,902  74.7%   88 results; largest: read_file ledger/report.py (6,410)
+  ...
+<span class="dim">tool results are 75%: /compact keeps the ledger, the facts and a summary, and drops old results</span>
+
+<span class="dim"># 3. after the exchange: compact now, on the person's terms</span>
+hx&gt; /compact keep the rounding rules and the two failing test names
+<span class="wn">? compact now</span>  one summary call (~$0.0012) · the next request will be mostly uncached
+  <span class="dim">Enter compacts · Esc cancels</span>
+<span class="dim">~ compacted: 41 rounds folded (summary) · 96,240 -&gt; 14,906 · focus kept</span>
+
+<span class="dim"># 4. the hard part is done; the rest is mechanical</span>
+hx&gt; /model example/cheaper-model
+<span class="wn">? switch model</span>  the next request will be cold: about 15,100 tokens uncached
+  <span class="dim">example/cheaper-model: window 64,000 -&gt; budget 48,000 · price from core/models.json</span>
+<span class="dim">· model_switch deepseek/deepseek-v4-flash -&gt; example/cheaper-model (after exchange 6)</span>
+
+<span class="dim"># 5. at the end</span>
+hx&gt; /cost
+  deepseek/deepseek-v4-flash      212 requests   ...   $0.0391   <span class="dim">reported 212</span>
+  example/cheaper-model            31 requests   ...   $0.0042   <span class="dim">table 31</span>
+  compaction summaries              2            ...   $0.0019   <span class="dim">reported</span>
+  total                                                $0.0452   <span class="dim">all priced</span></pre></div>
+  <div class="measure">
+    <p>In the trace, the four moments are, in order: <code>session_start</code> with <code>context_layout: 2</code>, <code>git</code> and <code>memory_files</code>; nothing at all for <code>/context</code>; a <code>compaction</code> with <code>trigger: "manual"</code>, its focus and <code>after_exchange: 6</code>; and a <code>model_switch</code> after exchange 6, with the new budget. <code>hx replay</code> on the file reports identical. It compacts between exchanges 6 and 7, installs the smaller budget after the switch, and its automatic compactions land on the recorded turns.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">20</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the check before each next step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Save the baseline: the free suite, the fixture replays, the corpus replay result, the Gym&rsquo;s first requests</td><td class="wrap">The baseline exists</td></tr>
+        <tr><td class="mono">1</td><td class="wrap"><code>core/commands.py</code>: the registry, parser and dispatch. Move M15&rsquo;s three commands in. Command lines in stream-json and <code>-p</code>; <code>command_result</code>.</td><td class="wrap"><code>test_commands.py</code> for the parser and timing; the TUI tests unchanged</td></tr>
+        <tr><td class="mono">2</td><td class="wrap"><code>core/report.py</code> with the factors; <code>evals/fit_context.py</code> run once on the corpus; <code>/context</code> and <code>/status</code></td><td class="wrap"><code>test_context.py</code>: 95% within 5% on the fixtures, the anchor within M5&rsquo;s bounds</td></tr>
+        <tr><td class="mono">3</td><td class="wrap"><code>core/models.json</code> and <code>models.py</code>; <code>price()</code>; <code>cost_source</code>; <code>/cost</code>; <code>--max-budget-usd</code> on table prices; <code>evals/fit_prices.py</code></td><td class="wrap"><code>test_cost.py</code>; print-mode stdout unchanged for reported-cost runs</td></tr>
+        <tr><td class="mono">4</td><td class="wrap">Layout v2 and the memory hierarchy, without the snapshot yet</td><td class="wrap"><strong>The corpus replay unchanged</strong> (no recorded session has memory); the Gym&rsquo;s first requests byte-identical</td></tr>
+        <tr><td class="mono">5</td><td class="wrap"><code>core/gitsnap.py</code>; the CLI profile turns on the user file and the snapshot</td><td class="wrap"><code>test_gitsnap.py</code>; the Gym still byte-identical (K8)</td></tr>
+        <tr><td class="mono">6</td><td class="wrap">The window-capped budget; <code>compact_now(focus)</code>, the manual trigger and instructions; <code>RecordedControls</code></td><td class="wrap">Manual compactions replay; <code>test_estimator.py</code> unchanged</td></tr>
+        <tr><td class="mono">7</td><td class="wrap"><code>switch_model()</code>, <code>model_switch</code>, resume with the last model; the capability check at start</td><td class="wrap">A switch replays with its budget; a no-tools model is refused</td></tr>
+        <tr><td class="mono">8</td><td class="wrap"><code>/clear</code>, <code>/resume</code>, <code>/init</code>, <code>/memory</code>, <code>/diff</code>; the TUI&rsquo;s confirmations and exact footer; the README</td><td class="wrap">The whole free suite under 5 minutes; version 0.16.0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Step 4 is this milestone&rsquo;s refactor-before-behaviour check, the counterpart of M14&rsquo;s step 2. Layout v2 touches the assembly of every request hx will ever send. On the recorded corpus, which has no memory, it must change nothing at all, so any difference at step 4 is a bug in the refactor.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># every step</span>
+python evals/test_commands.py
+python evals/test_context.py
+python evals/test_cost.py
+python evals/test_memory.py
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+
+<span class="dim"># once, by hand, on the local corpus (not in git)</span>
+python evals/fit_context.py      <span class="dim"># prints the held-out error; writes FACTORS only if it passes</span>
+python evals/fit_prices.py       <span class="dim"># prints the fit and its error; you copy it into core/models.json</span></pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">21</span>Definition of done</h2>
+  <p class="sub">The plan&rsquo;s four items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch: the <code>/context</code> total is within 5% of the provider-reported input tokens; <code>/cost</code> totals equal the trace&rsquo;s sum of usage; manual and automatic compaction are both traced and replayable; the Gym stays independent of the machine it runs on. The list keeps all four and adds what &sect;05 found.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 12</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod">
+    <li><label><input type="checkbox"><span class="txt"><b>Commands are engine messages (CMD-1, K1)</b><span>One registry in <code>core/commands.py</code>. Every command is tested through stream-json, and session commands are refused there with a reason. The TUI holds no registry of its own.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>When a command runs (CMD-5, K2, K3)</b><span>Instruments answer at once, even mid-exchange, and record nothing. Controls wait for the exchange to end and are recorded where they act. An unknown command sends nothing.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>/context</code> adds up (CTX-6, K4)</b><span>The calibrated, unscaled breakdown is within 5% of the reported count for &ge; 95% of requests on the fixtures. The total is anchored, within M5&rsquo;s bounds. The display sums to the total and prints the residual. The factors belong to the current estimator.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>/cost</code> equals the trace (MOD-3, K5)</b><span>Recomputed from the trace file alone, request by request. Each response records <code>cost_source</code>. Unknown is never 0. <code>--max-budget-usd</code> works on table prices.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The price table is evidence</b><span>Every price carries its source and date. The fitted prices reproduce the fixtures&rsquo; reported costs within 1%. Nothing is fetched at run time.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Compaction keyed to the window (CTX-5, MOD-6)</b><span>Budget = min(configured, window &minus; output) when the window is known, recorded with <code>budget_from</code>. Unknown windows say so. A model without tool calling is refused at start.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>/compact [focus]</code> (CTX-5)</b><span>The focus and HX.md&rsquo;s compact instructions are in the summariser&rsquo;s request. <code>trigger: "manual"</code> is recorded with <code>after_exchange</code>. Manual and automatic compactions both replay identically. Automatic compactions ask exactly what they asked before.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b><code>/model</code> (MOD-1, K6)</b><span>Between exchanges only, priced before, recorded as <code>model_switch</code> with the new budget. Replay honours it. Resume continues with the last model.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Memory is a message (CTX-1, K7)</b><span>The hierarchy (user, root &rarr; workspace, local) is in the opening message under layout 2, recorded. A session without memory is byte-identical in both layouts. Layout-1 traces replay as layout 1.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The git snapshot (CTX-4, GIT-1)</b><span>Present in <code>session_start</code> and in request 1, capped at 20 lines, marked as data, captured once.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The rest of the registry (CMD-1, CMD-2)</b><span><code>/help</code>, <code>/status</code>, <code>/clear</code>, <code>/resume</code>, <code>/exit</code>, <code>/init</code> (an ordinary, gated exchange), <code>/memory</code>, <code>/diff</code>, each with a test.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The Gym and everything else unmoved (K8)</b><span>The Gym&rsquo;s first requests are byte-identical to M15&rsquo;s. Every fixture and the corpus replay give M15&rsquo;s verdicts. <code>test_estimator.py</code> is unchanged. The free suite runs in under 5 minutes.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">22</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M16 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M16 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>The <code>/context</code> factors are fitted on one model</td><td class="wrap">The corpus is DeepSeek through one upstream. Another tokenizer will need its own factors, and the residual will show it.</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>Windows are mostly unknown in the committed table</td><td class="wrap">hx has never called a model whose window it could look up offline. Unknown is stated, never guessed; the refresh script exists.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>The DeepSeek prices are fitted, not published</td><td class="wrap">They reproduce the bill within 1% for 98% of responses, and their source says so</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>Workspace HX.md loads without trust</td><td class="wrap">It is what project memory is for, and Claude Code does the same. The gate and the sandbox bound what it can do, and the banner names it.</td><td class="mono"><span class="pill m">M19</span></td></tr>
+        <tr><td>No nested HX.md on demand, no <code>AGENTS.md</code> fallback</td><td class="wrap">CTX-2 and CTX-3 are P1, and loading mid-session needs M19&rsquo;s appended-reminder mechanism</td><td class="mono"><span class="pill m">M19</span></td></tr>
+        <tr><td><code>/clear</code> and <code>/resume</code> refused in print mode</td><td class="wrap">One process, one session keeps the stream&rsquo;s shape. <code>-c</code> and <code>-r</code> already do it.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>A memory edit takes effect only in the next session</td><td class="wrap">Changing the opening mid-session would move the prefix silently (PR-3)</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>No fallback model chain; no effort controls</td><td class="wrap">MOD-5 and MOD-7 are P2</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>No auto memory; no path-scoped rules</td><td class="wrap">CTX-8 and CTX-9 are P2, and are a bridge to the Book&rsquo;s Part 5</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td><code>/context</code> is recomputed on every call</td><td class="wrap">35 ms at worst on the largest recorded history (measurement 12)</td><td class="mono"><span class="pill w">when it matters</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">23</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them an instrument reading the wrong thing</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">/context says 120% of the bill</td><td class="wrap">The categories are summed without the factors, or the total is not anchored (measurement 2)</td></tr>
+        <tr><td class="mono">/context jumps after /compact</td><td class="wrap">Expected once: until the next response is counted, the total is the compaction&rsquo;s estimate, and the basis line says so</td></tr>
+        <tr><td class="mono">test_context fails after an estimator change</td><td class="wrap"><code>FACTORS_FOR</code> no longer matches <code>ESTIMATOR</code>. Run <code>evals/fit_context.py</code>; do not edit the factors by hand.</td></tr>
+        <tr><td class="mono">every Gym prefix_sha changed</td><td class="wrap">Layout v2 dropped the empty memory layer, or the snapshot leaked into the Gym profile (K8)</td></tr>
+        <tr><td class="mono">an old CLI trace diverges at the prefix</td><td class="wrap">It had HX.md under layout 1 and was replayed as layout 2: pass the recorded <code>context_layout</code></td></tr>
+        <tr><td class="mono">replay diverges after a /compact</td><td class="wrap"><code>RecordedControls</code> did not apply the manual compaction before the next exchange, or applied it at the wrong <code>after_exchange</code></td></tr>
+        <tr><td class="mono">/cost total is lower than the provider&rsquo;s dashboard</td><td class="wrap">Unknown costs were added as 0, or compaction summaries are missing from the sum (13% of spend, measurement 8)</td></tr>
+        <tr><td class="mono">--max-budget-usd never trips</td><td class="wrap">The model has no table price and its provider reports none: the run should have been refused at start</td></tr>
+        <tr><td class="mono">a model switch doubled the next request&rsquo;s cost</td><td class="wrap">That is the cold cache (measurement 9), not a bug. The confirmation should have said so.</td></tr>
+        <tr><td class="mono">"/etc/hosts" was treated as a command</td><td class="wrap">The parser must reject a first word with a second slash</td></tr>
+        <tr><td class="mono">/model in the middle of an exchange took effect</td><td class="wrap">It is a control and must wait for <code>exchange_end</code> (K3)</td></tr>
+        <tr><td class="mono">the snapshot shows the developer's home path</td><td class="wrap">M1&rsquo;s write-time redaction applies to <code>session_start.git</code> too; check the field goes through it</td></tr>
+        <tr><td class="mono">tests read the real ~/.hx/HX.md</td><td class="wrap"><code>discover()</code> used <code>Path.home()</code> instead of <code>store.hx_home()</code>, which honours <code>HX_HOME</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">24</span>What M17 changes</h2>
+  <p class="sub">From instruments to undo</p>
+  <div class="measure">
+    <p>M16 ends with a session a person can see into and steer by hand: how full it is, what it costs, when to compact and what to keep, which model answers. M17 makes mistakes cheap to reverse. Each message opens a checkpoint, and files are snapshotted before hx&rsquo;s edit tools first change them. <code>/rewind</code> and Esc Esc can restore the code, the conversation, or both. <code>/branch</code> forks a session, and <code>/rename</code> names one. All of them join the registry built here, under its kinds: <code>/rewind</code> and <code>/branch</code> are controls, recorded where they act.</p>
+    <p>One thing to carry forward. M16 split the question &ldquo;how big is this?&rdquo; into two answers: the provider&rsquo;s exact count, and hx&rsquo;s estimate of the parts. It kept both and showed the gap between them. M17 meets the same split for files. hx knows exactly what its own edit tools changed, and only roughly what a <code>bash</code> command did. Its rewind has to say which is which, the way <code>/context</code> prints its residual.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 16 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;3, &sect;6, &sect;11, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;7, &sect;10, &sect;15, &sect;17) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M16), with Book chapters 1.3, 1.4 and 2.2, and the reading in &sect;02.</p>
+  <p>Written before the build, against hx <code>54fb0b4</code> (M15 merged, tag <a href="https://github.com/ksypinro/hx/tree/m15"><code>m15</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from rebuilding hx&rsquo;s recorded sessions through replay, without a single model call. Notes from the build will be added here when M16 is built. Previous: <a href="m15-interactive-prompt.html">M15 &mdash; The interactive prompt</a> · <a href="index.html">all walkthroughs</a>.</p>
+</footer>
+
+</main>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m16-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
