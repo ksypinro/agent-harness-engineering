@@ -827,6 +827,13 @@ def as_events(resp: dict) -&gt; list[dict]:
     <p>Why is the round trip through <code>json.dumps</code> safe for the non-streaming feed? Because <code>json.loads(json.dumps(x)) == x</code> for any object the API can return, with keys kept in order. So the bytes <code>json.dumps(json.loads(json.dumps(input)))</code> equal <code>json.dumps(input)</code>, which is what the old adapter wrote. For the streaming feed, the model&rsquo;s own JSON text is parsed and re-encoded by the same function, which removes every difference of spacing or escaping. That is exactly measurement 5&rsquo;s point, seen from the other dialect.</p>
     <p>There is one case where the two feeds can still disagree: a reply cut off by <code>max_tokens</code> <strong>in the middle of a tool call&rsquo;s arguments</strong>. Streaming then delivers half a JSON object, which the fold cannot parse. It keeps the raw text and <code>args=None</code>, and M0&rsquo;s repair prompt answers it as it answers any bad JSON. What the non-streaming API returns for the same cut is not documented. This case gets a hand-built fixture and a line in &sect;24, because the 16 recorded <code>length</code> stops (&sect;05) never cut a call in half.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the fold, as built</span>
+      <p>The folds were built as designed, and 14 hand-built fixtures pin them: text, parallel calls, a stream with no usage chunk, non-ASCII arguments and a cut-off call in each dialect, an Anthropic <code>error</code> event, and four defensive quirks. Writing them turned up one Python trap and one real difference. The trap: a test that called <code>dict.setdefault("args", json.loads(raw))</code> parsed <code>raw</code> even when the key was present. <code>setdefault</code> evaluates its default eagerly, so the cut-off fixtures, whose <code>raw</code> does not parse, crashed the test.</p>
+      <p>The difference is cost: the Anthropic dialect has no cost field at all, as M12&rsquo;s <code>COST_REPORTING</code> already knew. So a recorded OpenRouter reply re-encoded as an Anthropic stream comes back with <code>cost_usd: None</code>, and the property test&rsquo;s expectation says so.</p>
+    </div>
+  </div>
 </section>
 
 <section id="adapters">
@@ -865,6 +872,13 @@ def as_events(resp: dict) -&gt; list[dict]:
       <li><strong>Closing the stream on cancel.</strong> <code>async with stream</code> closes the HTTP connection when the task is cancelled, which is what M11&rsquo;s interrupt does. Without it, an interrupted generation would keep running, and keep being billed, until the provider finished.</li>
     </ol>
     <p><code>ModelClient</code> in <code>core/protocol.py</code> gains the optional keyword, documented as &ldquo;may be ignored&rdquo;. <code>RecordedModel</code>, M0&rsquo;s <code>FakeModel</code> and the M5 summariser accept it and ignore it, which is correct under S2: a client that never previews still returns the right Turn. M12&rsquo;s <code>ScriptModel</code> learns to stream, because the TTFV test needs a model with known timing (&sect;20). A script turn may carry <code>"stream": {"first_ms": 300, "every_ms": 20, "size": 4}</code>, and the model then sleeps before the first delta and between pieces.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: two checks, answered offline</span>
+      <p><code>model_dump()</code> keeps OpenRouter&rsquo;s extra fields. That was checked by building SDK objects from documented responses (<code>ChatCompletion.model_validate</code> with <code>provider</code> and <code>usage.cost</code>) and dumping them, with no network. The adapters themselves are tested on a <strong>fake transport</strong>, an object with the SDK client&rsquo;s shape. It returns a whole response or an async stream with <code>model_dump()</code> items. Both branches of both adapters give the same Turn, <code>include_usage</code> is sent, and the stream is closed both after use and when the task is cancelled mid-stream.</p>
+      <p>One older test needed the same treatment. M5&rsquo;s <code>test_native_anthropic_usage_is_normalised</code> faked an Anthropic response as a plain object with attributes. The adapter now calls <code>model_dump()</code> on every response, as every real SDK object allows, so the fake gained one method. The test checks the same normalisation, now through the fold.</p>
+    </div>
   </div>
 </section>
 
@@ -911,6 +925,12 @@ def as_events(resp: dict) -&gt; list[dict]:
   <div class="measure">
     <p>The record does not move. Retries are still recorded as <code>model_retry</code> events after the response, as since M1, now with <code>discarded_chars</code> when a preview was thrown away. The live signal is a separate display-only event, <code>model_retrying</code>, which the session publishes from <code>on_retry</code>. It is the same pattern as deltas: a display event says what is happening now, and a recorded event says what happened. Keeping them apart means the trace of a retried call looks exactly as it did before M14, so every tool that reads traces keeps working.</p>
     <p>One cost is invisible, and the record says so. A stream that broke after 600 characters was billed for those tokens, but no usage ever arrived for it. <code>discarded_chars</code> is the only trace of it. M16&rsquo;s cost work will have to decide whether to estimate it. M14 records the fact and does not guess.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the scripted model sits behind Retrying now</span>
+      <p><code>build("script", ...)</code> now returns <code>Retrying(ScriptModel(...))</code>, so the test bed&rsquo;s model goes through the same retry policy as a live one. A script turn may say <code>"stream": {"fail_after": 10}</code>. The model then raises a transient error once, after 10 characters of text, with <code>Retry-After: 0</code> so the test does not wait out a backoff. The reset test uses this: <code>model_retrying</code> arrives with <code>discarded_chars</code>, <code>model_retry</code> records the same number, and the text after the reset is the record&rsquo;s.</p>
+    </div>
   </div>
 </section>
 
@@ -1005,6 +1025,12 @@ class Previews:
   <div class="measure">
     <p><code>Retrying.complete</code> takes <code>on_retry</code>. A bare client called directly by a test does not, so the session passes it only to <code>Retrying</code> (in practice, <code>build()</code> always returns one). M11&rsquo;s interrupt needs one change, which follows from S1. When a model call is interrupted, the half-received reply is still dropped from history and replaced by the constant placeholder, exactly as in M11. But the <code>interrupted</code> event now records <code>shown_chars</code>: how much of that reply a person saw. The trace then says honestly that the user saw 312 characters the model will never see. That is the one place the screen leaves a mark on the record, and it is a number, not text, so nothing timing-dependent enters the history.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: as built</span>
+      <p><code>Previews</code> was built as designed, with two small additions. It tracks which calls&rsquo; arguments changed since the last flush (<code>dirty</code>), so a flush publishes <code>tool_progress</code> only for calls that grew. And the session passes <code>on_delta</code> and <code>on_retry</code> only to a model whose <code>complete()</code> declares them, checked once with <code>inspect.signature</code>. That is rule S2 made mechanical: every test double with the old signature keeps working, streaming or not. The display kinds M11 reserved now require their fields (<code>turn</code>, <code>text</code>; <code>turn</code>, <code>index</code>, <code>id</code>, <code>name</code>, <code>chars</code>), and <code>model_retrying</code> joined them.</p>
+    </div>
+  </div>
 </section>
 
 <section id="proof">
@@ -1039,6 +1065,14 @@ class Previews:
   <div class="note warn">
     <span class="h">A live call is a cost, and a decision</span>
     <p><code>capture_stream.py</code> spends money. The amount is tiny, but the course&rsquo;s rule is that live calls never run in the free suite, and the README says so for every live script. It runs once, by hand, when someone decides to, and its fixtures are committed. Every later check runs on the committed bytes. Until the direct OpenAI and Anthropic captures exist, the README says plainly which dialect paths are verified against a real stream and which only against the documentation. M12 already says the Anthropic adapter is &ldquo;UNVERIFIED LIVE&rdquo;, and M14 does not get to pretend otherwise.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: level 3 runs offline, for free</span>
+      <p>The design said level 3 needed live captures to bring in an independent fold. It does not. Both SDKs ship accumulators that take parsed events and need no network: <code>openai.lib.streaming.chat.ChatCompletionStreamState</code> and <code>anthropic</code>&rsquo;s <code>accumulate_event</code>. <code>test_the_sdks_own_accumulators_agree</code> runs them on every hand-built fixture and on every re-chunked recorded reply in both dialects, feeds their result through hx&rsquo;s non-streaming feed, and compares. <strong>211 of 213 streams agree.</strong></p>
+      <p>The 2 that differ are the cut-off tool calls, the case &sect;08 said was undocumented. Now it is measured. The Anthropic SDK&rsquo;s partial-JSON parser turns <code>{"path": "a.py", "con</code> into <code>{"path": "a.py"}</code>: a call that looks complete and has silently lost its content. The OpenAI SDK&rsquo;s helper raises <code>LengthFinishReasonError</code>. hx keeps the raw text with <code>args=None</code>, and M0&rsquo;s repair prompt asks the model again. All three disagree, and hx&rsquo;s is the only behaviour that cannot run a half-written call.</p>
+      <p>The independent implementation also caught a bug on its first run, in the test&rsquo;s encoder rather than the fold. The encoder wrote a recorded Turn&rsquo;s OpenAI stop word (<code>tool_calls</code>) into Anthropic streams, and the Anthropic SDK rejected it, because the Anthropic word is <code>tool_use</code>. That is exactly what level 3 is for. The stream replay also ran as designed: <strong>3,164 local recordings, 20,370 replies through a stream, the same verdict for every recording</strong>, in 53 s. <code>capture_stream.py</code> is written and has not been run, because it costs money.</p>
+    </div>
   </div>
 </section>
 
@@ -1104,6 +1138,13 @@ class Style:
         return f"\x1b[{ROLES[role]}m{text}\x1b[0m" if self.color and text else text</code></pre>
   <div class="measure">
     <p>Note that <code>NO_COLOR</code> removes colour but not the live tail. A colourless terminal can still redraw a line, and the convention only promises no colour. A pipe or <code>TERM=dumb</code> removes both.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the renderer, as built</span>
+      <p>The renderer was built as designed: <code>style.py</code>, <code>markdown.py</code>, <code>tools.py</code>, <code>diff.py</code>, <code>live.py</code>, and the old <code>render()</code> and <code>follow()</code> API kept. <code>core/render.py</code> survives as <code>core/render_m11.py</code>. One rule was added. Markdown is <em>transformed</em> (bullets, backticks removed, bold) only when colour is on. Without colour, removing the backticks would lose information and add nothing, so <code>NO_COLOR</code> and pipes get the Markdown as written.</p>
+      <p><code>LiveRenderer</code> also gained <code>pause()</code> and <code>resume()</code>. <code>hx chat</code>&rsquo;s line-mode ask prints below whatever the tail holds, usually the line of the tool about to run. Without a pause, the tail&rsquo;s row count would be wrong after the ask, and the next redraw would erase the wrong rows.</p>
+    </div>
   </div>
 </section>
 
@@ -1402,6 +1443,13 @@ def test_wrap_boundary():
       <li><strong>The Gym does not stream:</strong> a test opens a session the way <code>evals/run.py</code> does and asserts that the model received no <code>on_delta</code>.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the suites, as measured</span>
+      <p>The convergence property holds: for every scripted streaming session, at widths 80 and 37, the live screen equals the trace-show screen with <strong>0 redraws</strong>, and the sessions really do redraw their tails (dozens of CR, erase-line and cursor-up codes each). Time to first visible token: <strong>301 ms</strong> on a pipe for a 300 ms scripted first token (worst of three), and <strong>353 ms after Enter</strong> on a real pseudo-terminal, which also includes the session&rsquo;s own work before the call. The corpus replay of all 2,593 recordings is identical to M13&rsquo;s, verdict for verdict. The free suite is 34 entries in about 155 s.</p>
+      <p>The old render golden changed more than &sect;20 predicted. It gained folded output, and the tool-line format itself changed (<code>✓ read_file  calc.py  · 1 ms</code> instead of M11&rsquo;s two lines). It was re-recorded and the diff read. <code>test_tty.py</code>&rsquo;s first version compared the screen with spaces collapsed, which broke on words cut by the terminal&rsquo;s hard wrap. It now joins the rows exactly as the terminal holds them.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1570,7 +1618,7 @@ hx trace show &lt;id&gt;                            <span class="dim"># the same
 
 <footer class="measure">
   <p>Milestone 14 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;2, &sect;10, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;4, &sect;5, &sect;15) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M14), with Book chapters 1.1, 1.2 and 1.8, and the reading in &sect;02.</p>
-  <p>M14 is not built yet. The code here is the design for the build, written against hx at <code>fa22b79</code> (M13 merged), and every line number refers to that commit. The measurements in &sect;05 are real. They were taken at that commit by read-only scripts over hx&rsquo;s recorded sessions (813 real sessions, 12,727 real responses) and by a prototype fold run over all 19,968 recorded responses, at no cost. The wire-format examples in &sect;07 follow the providers&rsquo; documented shapes; they are not captures. The terminal transcripts in &sect;15 and &sect;21 are illustrative. The definition of done states targets. After the build, &ldquo;Corrected after the build&rdquo; notes will record where it differed, as for M11 to M13. Previous: <a href="m13-settings-trust-permissions.html">M13 &mdash; Settings, trust and permissions</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>e13333d</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m14"><code>m14</code></a>. The design above was written before the build against <code>fa22b79</code> (M13 merged), and its line numbers refer to that commit. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: the SDKs&rsquo; accumulators checking the fold offline, the measured cut-off tool call, the scripted model behind <code>Retrying</code>, and the render golden&rsquo;s new shape. The README&rsquo;s &ldquo;Definition of done for M14&rdquo; has every measured number. The live captures have not been made: they cost money. Previous: <a href="m13-settings-trust-permissions.html">M13 &mdash; Settings, trust and permissions</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
