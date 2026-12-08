@@ -1,0 +1,1821 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 17 — Checkpoints and Rewind</title>
+<meta name="description" content="hx CLI track, milestone 17: a checkpoint for every user message, content-addressed snapshots taken before hx's edit tools first change a file, /rewind and Esc Esc with three actions (code and conversation, conversation only, code only), a rewind event that replay understands, an honest list of what bash changed, a warning before overwriting changes hx did not make, fork, session names and listing, and garbage collection. It closes phase B: every P0 requirement checked off, daily driver v1.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+.flow{counter-reset:f;list-style:none;padding:0;margin:22px 0}
+.flow li{counter-increment:f;position:relative;padding:0 0 0 38px;margin:0 0 12px}
+.flow li::before{content:counter(f);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:100px;background:var(--accent-soft);color:var(--accent);font:700 12px/24px ui-monospace,"SF Mono",Menlo,monospace;text-align:center}
+.vt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px}
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+kbd{font-size:.8em;padding:1px 6px;border:1px solid var(--rule-2);border-bottom-width:2px;border-radius:4px;background:var(--surface);color:var(--ink);white-space:nowrap}
+.term pre.live{background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel));border-top:1px dashed var(--accent)}
+.term .lbl{display:block;padding:6px 18px 0;font:700 9.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.term .lbl.lv{color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel))}
+.ft{color:var(--ink-3);border-top:1px solid var(--rule-2);display:inline-block;width:100%}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 17</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>An undo you can trust</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#words"><span class="n">03</span><span>Words to agree on</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M16 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#store"><span class="n">07</span><span>Step 1: checkpoints and snapshots</span></a>
+    <a href="#bash"><span class="n">08</span><span>Step 2: what bash changed</span></a>
+    <a href="#state"><span class="n">09</span><span>Step 3: the conversation at a checkpoint</span></a>
+    <a href="#proof"><span class="n">10</span><span>The hard question</span></a>
+    <a href="#rewind"><span class="n">11</span><span>Step 4: the three actions</span></a>
+    <a href="#external"><span class="n">12</span><span>Step 5: changed outside hx</span></a>
+    <a href="#replay"><span class="n">13</span><span>Step 6: replay, resume and the trace tools</span></a>
+    <a href="#fork"><span class="n">14</span><span>Step 7: fork</span></a>
+    <a href="#names"><span class="n">15</span><span>Step 8: names and the session list</span></a>
+    <a href="#gc"><span class="n">16</span><span>Step 9: garbage collection</span></a>
+    <a href="#tui"><span class="n">17</span><span>Step 10: Esc Esc and the menu</span></a>
+    <a href="#contract"><span class="n">18</span><span>The contract grows</span></a>
+    <a href="#tests"><span class="n">19</span><span>The tests</span></a>
+    <a href="#e2e"><span class="n">20</span><span>A session, end to end</span></a>
+    <a href="#run"><span class="n">21</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">22</span><span>Definition of done</span></a>
+    <a href="#v1"><span class="n">23</span><span>Daily driver v1: the P0 audit</span></a>
+    <a href="#sins"><span class="n">24</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">25</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">26</span><span>What M18 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M17 · Undo: checkpoints and rewind</span>
+  <h1>An agent you can take back is an agent you can trust with your repository</h1>
+  <p class="standfirst">After M16 a person can see into a session and steer it: how full the window is, what it costs, when to compact and which model answers. They still cannot take anything back. If the agent rewrites the wrong module, or a message sends it down the wrong road, the only way back is git, by hand, and only for work that was committed. This milestone makes mistakes cheap. Every message opens a <em>checkpoint</em>. Before hx&rsquo;s edit tools first change a file inside a checkpoint, the file&rsquo;s exact bytes are saved. <code>/rewind</code> and Esc Esc restore the code, the conversation, or both, to any checkpoint. Around that core it builds fork (<code>/branch</code>, <code>--fork-session</code>), session names (<code>/rename</code>, <code>--name</code>), <code>hx sessions</code>, and garbage collection for old checkpoints. The hard part is honesty, twice over. hx can undo only what its own tools did, and <code>bash</code> can write anything: 72% of the recorded sessions ran programs that could. So the menu lists, file by file, what it cannot restore. And the trace is append-only while the conversation goes backwards, so replay has to reproduce a session that rewound from a file that never did. With this milestone every P0 requirement in the spec is met, and hx becomes a daily driver: version 1.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>7&ndash;9 days</dd></div>
+    <div><dt>Measured first</dt><dd>813 sessions, 16,645 tool calls</dd></div>
+    <div><dt>Spec</dt><dd>CKP-1&middot;5, SES-7&middot;8, CMD-2 (/rewind, /branch, /rename), TUI-6 (Esc Esc), OBS-1 (rewinds)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 462" role="img" aria-label="One session of four messages and one rewind, seen three ways. The trace is append-only: exchange 1 (turns 1 to 3), exchange 2 (turns 4 to 7), exchange 3 (turns 8 and 9), a rewind event to checkpoint 2 restoring code and conversation, then exchange 4 (turns 4 to 6 again). Exchange numbers never repeat but turn numbers do, so replay finds each recorded answer by branch and turn. The conversation is a path through a tree: checkpoints 2 and 3 are branch 0, kept in the trace but dropped from the conversation; branch 1 continues from the end of exchange 1 with message 4. The workspace is one timeline: src/report.py was snapshotted in exchange 2 before its first edit and is written back; notes.md was created in exchange 3, its snapshot is absent, and the rewind deletes it; build/out.txt was written by bash and is listed as changed outside hx's edit tools, not restorable. Measurements: 72 percent of 813 sessions ran programs that could write anything while parsing commands finds writes in only 23 percent; snapshots are 162 bytes per session at the median and 14 kilobytes at p99, and take 0.2 to 0.4 milliseconds; 59 percent of first touches create a file; all 12,727 recorded answers are on branch 0.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">One session, three views: time only moves forward, the conversation can go back</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">four messages and one rewind, as M17 records them</text>
+
+<text x="18" y="60" font-size="9" font-weight="700" fill="var(--ink-2)">TRACE · append-only, in the order things happened</text>
+<rect x="18" y="68" width="128" height="32" rx="5" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="82" y="81" font-size="8.5" text-anchor="middle" fill="var(--ink)">exchange 1</text>
+<text x="82" y="93" font-size="8" text-anchor="middle" fill="var(--ink-3)">turns 1-3</text>
+<rect x="152" y="68" width="128" height="32" rx="5" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="216" y="81" font-size="8.5" text-anchor="middle" fill="var(--ink)">exchange 2</text>
+<text x="216" y="93" font-size="8" text-anchor="middle" fill="var(--ink-3)">turns 4-7</text>
+<rect x="286" y="68" width="128" height="32" rx="5" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="350" y="81" font-size="8.5" text-anchor="middle" fill="var(--ink)">exchange 3</text>
+<text x="350" y="93" font-size="8" text-anchor="middle" fill="var(--ink-3)">turns 8-9</text>
+<rect x="420" y="68" width="118" height="32" rx="5" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<text x="479" y="81" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--warn)">rewind to #2</text>
+<text x="479" y="93" font-size="8" text-anchor="middle" fill="var(--warn)">code + conversation</text>
+<rect x="544" y="68" width="158" height="32" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="623" y="81" font-size="8.5" text-anchor="middle" fill="var(--accent)">exchange 4</text>
+<text x="623" y="93" font-size="8" text-anchor="middle" fill="var(--accent)">turns 4-6, again</text>
+<text x="18" y="118" font-size="8" fill="var(--ink-3)">exchange numbers never repeat; turn numbers do. Replay finds each recorded answer by (branch, turn), not by turn.</text>
+
+<line x1="18" y1="130" x2="702" y2="130" stroke="var(--rule)"/>
+<text x="18" y="148" font-size="9" font-weight="700" fill="var(--ink-2)">CONVERSATION · the path the next request is built from</text>
+<line x1="91" y1="172" x2="207" y2="172" stroke="var(--ink-3)" stroke-dasharray="4 3"/>
+<line x1="225" y1="172" x2="341" y2="172" stroke="var(--ink-3)" stroke-dasharray="4 3"/>
+<circle cx="82" cy="172" r="9" fill="var(--surface)" stroke="var(--ink-2)"/>
+<text x="82" y="175" font-size="8" text-anchor="middle" fill="var(--ink)">1</text>
+<circle cx="216" cy="172" r="9" fill="var(--surface)" stroke="var(--ink-3)" stroke-dasharray="2 2"/>
+<text x="216" y="175" font-size="8" text-anchor="middle" fill="var(--ink-3)">2</text>
+<circle cx="350" cy="172" r="9" fill="var(--surface)" stroke="var(--ink-3)" stroke-dasharray="2 2"/>
+<text x="350" y="175" font-size="8" text-anchor="middle" fill="var(--ink-3)">3</text>
+<text x="370" y="175" font-size="8" fill="var(--ink-3)">branch 0 · still in the trace, out of the conversation</text>
+<path d="M 86 180 C 100 204, 120 206, 150 206 L 612 206" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+<circle cx="623" cy="206" r="9" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="623" y="209" font-size="8" text-anchor="middle" fill="var(--accent)">4</text>
+<text x="160" y="222" font-size="8" fill="var(--accent)">branch 1 · exchange 1 + message #4: a prefix the provider has already seen</text>
+
+<line x1="18" y1="236" x2="702" y2="236" stroke="var(--rule)"/>
+<text x="18" y="254" font-size="9" font-weight="700" fill="var(--ink-2)">WORKSPACE · one timeline, files are not branched</text>
+<text x="18" y="276" font-size="8.5" fill="var(--ink)">src/report.py</text>
+<rect x="160" y="267" width="11" height="11" rx="2" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="177" y="276" font-size="8" fill="var(--ink-2)">snapshot a3f1, then edited</text>
+<text x="322" y="276" font-size="8" fill="var(--ink-2)">edited again</text>
+<text x="430" y="276" font-size="8" font-weight="700" fill="var(--pass)">a3f1 written back</text>
+<text x="18" y="298" font-size="8.5" fill="var(--ink)">notes.md</text>
+<rect x="294" y="289" width="11" height="11" rx="2" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="311" y="298" font-size="8" fill="var(--ink-2)">created: snapshot "absent"</text>
+<text x="458" y="298" font-size="8" font-weight="700" fill="var(--pass)">deleted</text>
+<text x="18" y="320" font-size="8.5" fill="var(--ink)">build/out.txt</text>
+<text x="311" y="320" font-size="8" fill="var(--ink-2)">bash: make</text>
+<text x="420" y="320" font-size="8" font-weight="700" fill="var(--fail)">not restorable</text>
+<text x="514" y="320" font-size="8" fill="var(--fail)">listed: changed outside hx's edit tools</text>
+
+<rect x="18" y="336" width="684" height="44" rx="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="360" y="354" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">/rewind: write back the earliest snapshot of every file hx's tools changed since #2, truncate the</text>
+<text x="360" y="369" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">conversation to #2, append one rewind event, and list every file that changed some other way</text>
+
+<line x1="18" y1="394" x2="702" y2="394" stroke="var(--rule)"/>
+<text x="18" y="412" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05), offline and free</text>
+<text x="30" y="430" font-size="8.5" fill="var(--ink-2)">bash: 72% of 813 sessions ran programs that could write anything; parsing finds writes in 23% → watch the files</text>
+<text x="30" y="445" font-size="8.5" fill="var(--ink-2)">snapshots: 162 B per session at the median, 14 KB at p99, 0.2-0.4 ms each → taken before every first write</text>
+<text x="30" y="460" font-size="8.5" fill="var(--ink-2)">59% of first touches create a file → "absent" is a snapshot · 12,727 recorded answers, all branch 0</text>
+</g>
+</svg><figcaption>The whole milestone in one picture. The trace records what happened in the order it happened, and nothing in it is ever erased. The conversation is a path through a tree of checkpoints: a rewind starts a new branch, and the old one stays in the file as evidence. The workspace has one timeline, because files are not branched. A restore writes back the bytes hx saved before its own first write to each file. For changes it did not make, it can only report them. The numbers were measured on hx&rsquo;s recorded sessions before any M17 code was written (&sect;05).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>An undo you can trust</h2>
+  <p class="sub">Milestone plan M17 · Spec CKP-1&ndash;5, SES-7, SES-8, CMD-2 (/rewind, /branch, /rename), TUI-6 · Book 3.3</p>
+  <div class="measure">
+    <p class="lede">The analysis of Claude Code (<a href="../hx-cli/01-claude-code-analysis.md">Part 1</a>, &sect;12) lists seven things a daily driver cannot do without. The fourth is &ldquo;persistent transcripts with resume, and checkpoints with rewind, so mistakes are cheap.&rdquo; M11 built the first half. This milestone builds the second. The reason it matters is not convenience. It changes what a person is willing to hand over. Someone who knows the last ten minutes can be taken back gives the agent a bigger task. They approve an edit without reading every line twice, and they try the risky refactor instead of the safe one. Without undo, every approval dialog M13 built is a decision that can&rsquo;t be reversed, and people treat it that way.</p>
+    <p>The milestone plan states the thesis: <em>an agent you can take back is an agent you can trust with your repository</em>. It also names what the milestone teaches: Book 3.3&rsquo;s state artifacts and commit discipline, and &ldquo;the limit of any undo that only sees its own tools&rdquo;. Three properties follow from taking both seriously.</p>
+    <ul>
+      <li><strong>An undo restores exactly.</strong> A restored file is byte-identical to what was there, with the same permission bits. A file the agent created is restored to <em>not existing</em>. CKP-1&rsquo;s acceptance check is a property test: random edit sequences, then a restore, must give a byte-identical tree for every tracked file.</li>
+      <li><strong>An undo says what it cannot undo.</strong> hx sees every write its edit tools make and none of the writes a <code>bash</code> command makes. CKP-3 makes the limit visible: files changed only by bash are listed as &ldquo;changed outside hx&rsquo;s edit tools&rdquo;. The plan&rsquo;s words are &ldquo;reported, never silently lost&rdquo;.</li>
+      <li><strong>An undo is itself on the record.</strong> A rewind is an event in the trace. Replay reproduces it, and the branch it abandoned stays in the file as evidence. A trace that rewrote itself to hide a rewind could no longer be replayed, resumed or trusted (M1).</li>
+    </ul>
+    <p>Book 3.3 places checkpoints correctly. Git is the durable, queryable memory of a project, and a commit is a deliberate act with a message. Checkpoints sit underneath it. They are short-lived and automatic, one per message, and they cover the stretch between commits where agents do most of their damage. Claude Code&rsquo;s documentation says it plainly: checkpoints are &ldquo;not a replacement for git&rdquo;. hx&rsquo;s are not either, and the menu never pretends otherwise.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Pillar 1 · CKP-1</div><h4>Snapshot before write</h4><p>Every message opens a checkpoint. Before an edit tool first changes a file inside it, the file&rsquo;s bytes and mode are stored by content hash. Absence counts as a snapshot too (&sect;07).</p></div>
+    <div class="card"><div class="k">Pillar 2 · CKP-2, 3, 4</div><h4>Rewind, with its limits shown</h4><p>Three actions, a list of what bash changed, and a question before hx overwrites a change it did not make (&sect;08, &sect;11, &sect;12).</p></div>
+    <div class="card"><div class="k">Pillar 3 · CKP-2, OBS-1</div><h4>A record that went backwards</h4><p>One <code>rewind</code> event. Replay finds recorded answers by (branch, turn). Old traces are all branch 0, so nothing about them changes (&sect;10, &sect;13).</p></div>
+    <div class="card"><div class="k">Pillar 4 · SES-7, SES-8, CKP-5</div><h4>Sessions you can handle</h4><p>Fork into a self-contained copy, name a session, list a project&rsquo;s sessions from the files themselves, and collect old checkpoints (&sect;14&ndash;&sect;16).</p></div>
+  </div>
+  <div class="note key">
+    <span class="h">What M17 deliberately does not build</span>
+    <p>No git-stash checkpoint of the whole tree (CKP-3&rsquo;s optional P2 half, an exercise in &sect;24). No &ldquo;summarise from here&rdquo;, the fourth action Claude Code&rsquo;s menu offers, which is not in hx&rsquo;s spec. No tracking of edits made by subagents beyond the parent&rsquo;s own tools (M20; Claude Code mostly doesn&rsquo;t track them either). No rewind of an exchange that is still running: a rewind is a control, so Esc comes first. No undo of changes a person makes in their own editor, which are reported as changed outside hx like any other. And no limit on the number of checkpoints. Claude Code keeps the 100 most recent; hx keeps everything inside <code>cleanupPeriodDays</code>, because &sect;05 measured how small snapshots are.</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/3-3-state-artifacts-and-commit-discipline.html">Book 3.3, state artifacts and commit discipline</a></td><td class="wrap">Durable state against scratch state, hash-chained logs, git as queryable memory. Checkpoints are the scratch layer under commits; the trace is the log you never rewrite.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/1-8-the-observability-plane.html">Book 1.8, the observability plane</a></td><td class="wrap">Why a trace is evidence, and why an append-only record makes a rewind an event rather than an erasure.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="m1-replayable-traces.html">The M1 walkthrough</a> and <a href="m11-sessions-not-runs.html">the M11 walkthrough</a></td><td class="wrap">Recorded doubles and &ldquo;never a counter on self&rdquo;; exchanges, resume, the session lock and crash safety. The hard question (&sect;10) is an extension of both.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="m2-tool-layer.html">The M2 walkthrough</a></td><td class="wrap">The edit tools you are about to hook, and the read-before-edit precondition (<code>read_at</code>) that already protects a model from editing a file it has not seen.</td><td class="mono">20 m</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;9</td><td class="wrap">Claude Code&rsquo;s checkpoints: one per prompt, snapshots before its edit tools change a file, the rewind menu and its limits.</td><td class="mono">15 m</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;5, &sect;8, &sect;11, TUI-6, OBS-1</td><td class="wrap">The rows this milestone closes and their acceptance checks: the property test, each action tested, the bash list, the fork&rsquo;s parent unchanged by hash, a listing that matches the files.</td><td class="mono">20 m</td></tr>
+        <tr><td><em>Pro Git</em>, &sect;10.2 &ldquo;Git Objects&rdquo;</td><td class="wrap">Content-addressed storage: a blob named by the hash of its bytes, stored once however many trees point at it. The snapshot store is the same idea, without trees.</td><td class="mono">30 m</td></tr>
+        <tr><td>git&rsquo;s <code>Documentation/technical/racy-git.txt</code></td><td class="wrap">Why &ldquo;the size and mtime did not change&rdquo; can still hide a change, and how git copes. The fingerprint in &sect;08 has the same weakness.</td><td class="mono">20 m</td></tr>
+        <tr><td>SQLite, &ldquo;Atomic Commit In SQLite&rdquo;; <code>rename(2)</code></td><td class="wrap">Write-ahead: make the old state durable before you destroy it. Snapshot, then manifest, then edit is a tiny write-ahead log, and a rename is what makes each step all-or-nothing.</td><td class="mono">30 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="hn">03</span>Words to agree on</h2>
+  <p class="sub">The vocabulary of the milestone. Two of these words clash with git&rsquo;s, so read this table twice.</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Word</th><th>Meaning in hx</th><th>Not to be confused with</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">checkpoint</td><td class="wrap">The moment just before a user message is handled: the conversation as it was then, plus a snapshot of every file hx&rsquo;s edit tools first change afterwards, until the next message. It is named by its exchange number, <code>#n</code>.</td><td class="wrap">A git commit, which is deliberate and complete. A checkpoint is automatic and covers only what hx touched.</td></tr>
+        <tr><td class="mono">snapshot, blob</td><td class="wrap">The exact bytes of a file before hx&rsquo;s first write to it within a checkpoint, stored once under their sha256. A file that did not exist has the snapshot <em>absent</em>.</td><td class="wrap">The diff in <code>tool_call_end</code>. That diff is for a person to read, and it is cut at 400 lines.</td></tr>
+        <tr><td class="mono">manifest</td><td class="wrap">One small JSON file per checkpoint, listing each file it snapshotted: blob, mode, the directories it created, and the hash of what hx last wrote.</td><td class="wrap">The trace. The trace says what happened; the manifest says where the bytes are.</td></tr>
+        <tr><td class="mono">tracked file</td><td class="wrap">A file hx&rsquo;s edit tools changed in this session. Only tracked files can be restored.</td><td class="wrap">A file git tracks. Most files git tracks are never touched by hx, and are not tracked here.</td></tr>
+        <tr><td class="mono">changed outside</td><td class="wrap">A file whose size or mtime moved although hx&rsquo;s edit tools did not write it: a <code>bash</code> command, the person&rsquo;s editor, a formatter, a build. Listed, never restored.</td><td class="wrap">An error. Changing files with bash is normal; not saying so would be the error.</td></tr>
+        <tr><td class="mono">fingerprint</td><td class="wrap"><code>(mtime_ns, size)</code> for every file in the workspace outside a skip list, taken when a checkpoint opens.</td><td class="wrap">A hash of the contents, which would cost a read of every file.</td></tr>
+        <tr><td class="mono">exchange / turn</td><td class="wrap">An exchange is one user message handled, numbered in time order; numbers never repeat. A turn is a model round&rsquo;s <em>position</em> in the conversation; after a rewind, positions are reused.</td><td class="wrap">Each other. Before M17 they never disagreed, so nothing had to tell them apart.</td></tr>
+        <tr><td class="mono">branch</td><td class="wrap">In replay, the number of conversation rewinds that come before an event in the trace. A trace that never rewound is entirely branch 0.</td><td class="wrap">A git branch, and the <code>/branch</code> command. The command&rsquo;s name comes from the spec and Claude Code, and it makes a <em>fork</em>.</td></tr>
+        <tr><td class="mono">fork</td><td class="wrap">A new session whose trace begins with a byte-for-byte copy of another session&rsquo;s events up to the fork point.</td><td class="wrap">A branch inside one session. A fork has its own id, its own file and its own name.</td></tr>
+        <tr><td class="mono">restore point</td><td class="wrap">A snapshot that a code restore takes of everything it is about to overwrite, so the restore can be undone too.</td><td class="wrap">A checkpoint. A restore point follows a rewind, not a message, and holds no conversation.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M16 leaves you</h2>
+  <p class="sub">Every hook M17 needs is one line away from where it goes. References are to hx <code>ff5c1e7</code> (M16 merged).</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What exists</th><th>Where</th><th>What M17 does with it</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><code>edit_file</code>: reads text, checks <code>read_at</code>, writes with <code>p.write_text(updated)</code></td><td class="mono">core/tools/layer.py:303, 341</td><td class="wrap">A <code>before_write</code> hook just before line 341 takes the snapshot; an <code>after_write</code> hook records what hx wrote (&sect;07)</td></tr>
+        <tr><td class="wrap"><code>write_file</code>: notes <code>existed</code> for the diff, creates parent directories, writes</td><td class="mono">core/tools/layer.py:355&ndash;362</td><td class="wrap">The same two hooks; the manifest records the directories it created, so a restore can remove them (&sect;07)</td></tr>
+        <tr><td class="wrap"><code>read_at</code>: path &rarr; sha of what the model last saw, the read-before-edit precondition</td><td class="mono">core/tools/layer.py:81</td><td class="wrap">Becomes part of the conversation state a checkpoint saves, so the precondition stays true after every kind of rewind (&sect;09)</td></tr>
+        <tr><td class="wrap"><code>bash</code> always returns <code>changed=True</code>: hx cannot know what it wrote</td><td class="mono">core/tools/layer.py:537</td><td class="wrap">The fingerprint watches the files instead of guessing from the command (&sect;08)</td></tr>
+        <tr><td class="wrap"><code>send()</code> writes <code>exchange_start</code>; <code>if n == 1:</code> the message becomes the opening</td><td class="mono">core/session.py:564, 577</td><td class="wrap">A checkpoint opens here. The opening rule becomes &ldquo;the history is empty&rdquo;, because a rewind to #1 empties it (&sect;09)</td></tr>
+        <tr><td class="wrap">Each round sets <code>self.turn = turn_index(self.history) + 1</code></td><td class="mono">core/session.py:770; protocol.py:121</td><td class="wrap">Unchanged. Truncate the history and the turn follows: the loop needs no change at all (&sect;10)</td></tr>
+        <tr><td class="wrap"><code>session_start</code> already has <code>fork_of</code>, used by M5&rsquo;s re-run arms</td><td class="mono">core/session.py:522</td><td class="wrap">CLI forks fill it, with the parent&rsquo;s hash (&sect;14)</td></tr>
+        <tr><td class="wrap"><code>session_end.turns</code> is <code>self.turn</code></td><td class="mono">core/session.py:1183</td><td class="wrap">After a rewind it is a position, not a count of work. Listings count responses instead (&sect;15)</td></tr>
+        <tr><td class="wrap"><code>RecordedModel</code> answers with <code>self.turns[turn_index(history)]</code></td><td class="mono">core/replay.py:188, 228</td><td class="wrap">Every turn-keyed table becomes (branch, turn)-keyed. Without this, the first reply after a rewind would be the old branch&rsquo;s (&sect;10, &sect;13)</td></tr>
+        <tr><td class="wrap"><code>RecordedControls</code>: manual compactions and model switches, applied after the exchange they followed</td><td class="mono">core/replay.py:166</td><td class="wrap">Also applies <code>rewind</code>, through the session&rsquo;s own code (&sect;13)</td></tr>
+        <tr><td class="wrap"><code>rebuild()</code> drives each recorded exchange with the doubles; nothing executes</td><td class="mono">core/replay.py:564</td><td class="wrap">Captures each checkpoint&rsquo;s conversation as it goes, which is how checkpoints survive resume (&sect;13)</td></tr>
+        <tr><td class="wrap"><code>project_dir()</code>, <code>sessions()</code>, <code>find(ref)</code> by id or path</td><td class="mono">core/store.py:38, 44, 56</td><td class="wrap">Gains the checkpoint store, <code>find</code> by name, <code>fork()</code> and <code>gc()</code> (&sect;14&ndash;&sect;16)</td></tr>
+        <tr><td class="wrap"><code>LATER = {"--fork-session": "M17", "--name": "M17"}</code></td><td class="mono">core/cli.py:38</td><td class="wrap">Both flags become real (&sect;14, &sect;15)</td></tr>
+        <tr><td class="wrap"><code>cleanupPeriodDays</code> listed as arriving in M17, ignored with a warning</td><td class="mono">core/settings.py:31</td><td class="wrap">A validated key, default 30 (&sect;16)</td></tr>
+        <tr><td class="wrap"><code>/resume</code> lists sessions from their first lines</td><td class="mono">core/commands.py:256, 318</td><td class="wrap">One listing function, shared with <code>hx sessions</code>, with names, costs and forks (&sect;15)</td></tr>
+        <tr><td class="wrap">Esc: answers No in a dialog, interrupts while busy, does nothing at idle</td><td class="mono">core/tui/keys.py:31, 36</td><td class="wrap">At idle on an empty prompt, a second Esc within 0.5 s opens the rewind menu (&sect;17)</td></tr>
+        <tr><td class="wrap"><code>hx trace show --turn N</code>; metrics keyed by turn</td><td class="mono">hx.py:278; evals/metrics.py:93, 347</td><td class="wrap">Understand branches, as OBS-1 has asked since M11 (&sect;13)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Two rows deserve a moment. The first is line 770. M5 decided that the turn number is <em>derived from the history</em> rather than counted, because compaction folds turns away. That decision, made for a different reason twelve milestones ago, is what makes a conversation rewind almost free in the live session. The loop never asks &ldquo;what turn is it?&rdquo;; it asks the history, and a truncated history gives the right answer. The cost moves to replay, which looks up recorded answers by that same number, and a rewind makes the number repeat. &sect;10 is about that cost.</p>
+    <p>The second is <code>read_at</code>. M2 added it so that the model cannot edit a file it has not read. A rewind changes either the files or the model&rsquo;s memory of them, and possibly both. If <code>read_at</code> did not move with them, the precondition would say the model had seen content it never saw. &sect;09 shows that saving it with the conversation keeps the precondition true after all three actions, with no special cases.</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Fourteen measurements, all offline and free, each one a design decision</p>
+  <div class="measure">
+    <p>The corpus is the one M14&ndash;M16 used: hx&rsquo;s <code>traces/</code> at <code>ff5c1e7</code>, restricted to the <strong>864 trace files</strong> a real model wrote (DeepSeek V4 Flash through OpenRouter), <strong>813</strong> of which got at least one response. Together they made <strong>16,645 tool calls</strong>. Nothing in the corpus has ever been rewound, so the measurements are about what a rewind would have to undo: which files the agent touched, how, and how big they were. Snapshot sizes are estimated from the <code>read_file</code> output that preceded each first edit, with line numbers stripped. The scripts are read-only over the traces, and the timing benchmarks ran on the laptop this was written on.</p>
+
+    <h3>1. What the agent does to files</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Tool</th><th class="mono">calls</th><th>Changes files?</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">read_file</td><td class="mono">7,266</td><td class="wrap">no</td></tr>
+        <tr><td class="mono">bash</td><td class="mono">3,372</td><td class="wrap">perhaps: hx cannot tell (measurement 2)</td></tr>
+        <tr><td class="mono">edit_file</td><td class="mono">1,636</td><td class="wrap"><strong>yes, and hx sees every byte</strong></td></tr>
+        <tr><td class="mono">list_dir</td><td class="mono">1,610</td><td class="wrap">no</td></tr>
+        <tr><td class="mono">write_file</td><td class="mono">1,277</td><td class="wrap"><strong>yes, and hx sees every byte</strong></td></tr>
+        <tr><td class="mono">skill, grep, search</td><td class="mono">1,484</td><td class="wrap">no</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p><strong>Decision:</strong> the two edit tools are the whole of what hx can snapshot, and they are 17% of all calls. Hooking them is a few lines (&sect;07). Everything else this milestone does about files is about the 20% that is bash.</p>
+
+    <h3>2. bash cannot be parsed into a list of files</h3>
+    <p>Each completed bash command was classified with M13&rsquo;s own parser (<code>units_of</code>) plus a pattern for common writers. <strong>503</strong> were read-only (<code>ls</code>, <code>cat</code>, <code>grep</code>). <strong>525</strong> wrote files explicitly (<code>rm</code>, <code>mv</code>, <code>sed -i</code>, redirections). <strong>2,343</strong> ran a program (<code>python</code>, <code>pytest</code>, <code>make</code>, <code>node</code>) that can write anything at all. By session: <strong>189 sessions (23%)</strong> wrote files explicitly through bash, and <strong>589 (72%)</strong> ran a program. <strong>Decision:</strong> reading the command cannot produce CKP-3&rsquo;s list. For 72% of sessions the honest answer would be &ldquo;possibly anything&rdquo;. So hx watches the files instead: it takes a fingerprint when each checkpoint opens and compares (&sect;08).</p>
+
+    <h3>3. A session edits few files</h3>
+    <p>Distinct files changed by the edit tools, per session: <strong>p50 1, p90 4, p99 12, max 16</strong>. 62 sessions changed nothing. <strong>Decision:</strong> the cost of a checkpoint scales with files touched, not with the size of the repository. That is why snapshots are taken at the moment of the first write, never by copying the tree when a checkpoint opens.</p>
+
+    <h3>4. Most first touches create a file</h3>
+    <p>Of the 1,624 first writes to a file in a session, <strong>966 (59%) created it</strong> and 658 changed an existing one. <strong>Decision:</strong> <em>absent</em> is a first-class snapshot, recorded as <code>"before": null</code>. Restoring it means deleting the file and removing any directory <code>write_file</code> created for it, if that directory is now empty. An undo that could only restore contents would leave most of the agent&rsquo;s files behind.</p>
+
+    <h3>5. Snapshots are small</h3>
+    <p>Bytes snapshotted per session: <strong>p50 162 B, p90 1.3 KB, p99 14 KB, max 53 KB</strong>. Per file: p99 11 KB, max 30 KB. Over the whole corpus, 852 KB in total, which content addressing stores as <strong>58 distinct blobs, 355 KB</strong>. The dedup ratio says more about the Gym than about hx: Gym tasks start from the same fixture files, so the same bytes recur. In a real repository, sharing comes from many sessions over the same files. <strong>Decision:</strong> store every snapshot, uncompressed, content-addressed, with no cap on the number of checkpoints. A 30-day window is the only limit needed (&sect;16).</p>
+
+    <h3>6. Taking a snapshot costs under half a millisecond</h3>
+    <p>Read, sha256, write to a temporary file, rename into place: median of 30 runs, <strong>0.23&ndash;0.39 ms up to 200 KB</strong> and <strong>2.6 ms at 2 MB</strong>. With an <code>fsync</code> before the rename it was 0.17&ndash;0.34 ms up to 200 KB on this laptop&rsquo;s SSD. <strong>Decision:</strong> the snapshot is taken synchronously, inside the edit tool, before the write. No background queue, no batching, and no window in which the edit has happened but the snapshot has not.</p>
+
+    <h3>7. The edit tool does not preserve bytes</h3>
+    <p>A probe through the real <code>ToolLayer</code>: <code>edit_file</code> on a file with CRLF line endings rewrote <strong>every</strong> line ending to LF (<code>one\r\ntwo\r\n</code> came back as <code>one\nTWO\n</code>), because <code>read_text</code> translates newlines. On a Latin-1 file, the byte <code>0xE9</code> came back as <code>EF BF BD</code>, the replacement character. <code>write_file</code> on an executable kept mode <code>0755</code>, but a file created by write-then-rename gets <code>0644</code>. <strong>Decision:</strong> a snapshot is the file&rsquo;s <em>bytes</em>, read with <code>read_bytes()</code>, plus its mode. A snapshot of the text the tool read would restore a different file. A restore that renames without a <code>chmod</code> would make scripts unrunnable. The property test generates CRLF, non-UTF-8 and executable files on purpose (&sect;19).</p>
+
+    <h3>8. When bash touches hx&rsquo;s files, it is mostly cleaning up</h3>
+    <p>172 bash commands wrote to a file that the edit tools had already changed in the same session: <strong><code>rm</code> 113, <code>unlink</code> 44, <code>mv</code> 9, other 6</strong>. The agent writes a scratch script with <code>write_file</code>, runs it, then deletes it. <strong>Decision:</strong> CKP-4&rsquo;s warning compares three things, not two: what is on disk now, what hx last wrote, and what the restore wants. A scratch file deleted by bash and restored to &ldquo;absent&rdquo; is already where the restore wants it, so there is nothing to overwrite and nothing to ask (&sect;12).</p>
+
+    <h3>9. Watching the workspace costs one walk</h3>
+    <p>Walking the tree and calling <code>lstat</code> on every file, skipping <code>.git</code>, <code>.venv</code>, <code>node_modules</code> and <code>__pycache__</code>: <strong>41&ndash;171 ms for 7,843 files</strong> (hx itself) and <strong>45&ndash;69 ms for 8,345 files</strong> (the course repository), depending on how warm the file cache is. <code>git status -uall</code> takes 20&ndash;30 ms, but it only exists in repositories and it ignores ignored files. The fingerprint of hx is 684 KB as JSON, 285 KB gzipped. <strong>Decision:</strong> the walk runs in a thread when a checkpoint opens, overlapped with the first model call, which takes 700 ms or more. Only the <em>difference</em> between two fingerprints is stored in a manifest. The full one lives in memory and is written once, when the session closes (&sect;08).</p>
+
+    <h3>10. A trace is cheap to copy</h3>
+    <p>Trace sizes: <strong>p50 31 KB, p90 81 KB, p99 418 KB, max 503 KB</strong>. Copying the largest takes <strong>1.7 ms</strong>. <strong>Decision:</strong> a fork copies its parent&rsquo;s events into its own file and needs nothing else to replay. A fork that only pointed at its parent would stop working the day the parent was deleted, and copying costs less than a frame (&sect;14).</p>
+
+    <h3>11. Listing sessions from the files is fast enough</h3>
+    <p>Parsing all 864 traces in full: <strong>877 ms, about 1 ms per session</strong>. Reading only the first line and the last 4 KB of each: 58 ms. <strong>Decision:</strong> <code>hx sessions</code> derives every column from the trace files, every time. SES-8&rsquo;s check is &ldquo;listing matches the trace files on disk&rdquo;, and a list computed from the files matches them by construction. A cache keyed by size and mtime is the first optimisation if a project ever has thousands of sessions (&sect;15).</p>
+
+    <h3>12. Every recorded answer is on branch 0</h3>
+    <p>The corpus holds <strong>12,727 model responses</strong> and no rewinds, so under (branch, turn) keys every one of them is <code>(0, turn)</code>. <strong>Decision:</strong> the key change in replay must leave every existing recording&rsquo;s verdict identical, and that is checked at step 0 of &sect;21, before any rewind exists.</p>
+
+    <h3>13. The corpus cannot say how often people rewind</h3>
+    <p>Every recorded session is a Gym task: one message, no <code>exchange_start</code> events, and so exactly one checkpoint. Nobody has rewound, and nobody has sent a second message. <strong>Decision:</strong> nothing in the design may depend on how many checkpoints a session has or how often it rewinds. The tests generate sessions with many messages and random rewinds (&sect;19), and the first CLI sessions recorded under M17 will be the first real data.</p>
+
+    <h3>14. Replay can already check every request&rsquo;s history, almost</h3>
+    <p>Each <code>context_assembled</code> event carries a <code>context_sha</code>: a hash of the whole history the request was built from. Replay records it but never compares it. Rebuilding the corpus and comparing request by request: <strong>781 of 813 sessions (12,739 requests) match exactly</strong>. In 31 of the other 32, the first difference comes after a compaction. The comments at <code>core/protocol.py:152&ndash;158</code> record that M11 changed the canonical form of a step, which is the likely cause, though not a confirmed one. Every one of the 32 still replays with the same verdict. <strong>Decision:</strong> this hash is the byte-level check on a rewind&rsquo;s truncation (&sect;10). M17 compares it for every request <em>after</em> a rewind, where no old trace can differ, and leaves the 32 alone, listed here instead of hidden.</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The surface, nine rules, the store on disk and the module map</p>
+  <div class="file"><span class="path">what changes for a user</span><span class="tag">after M17</span></div>
+<pre><code data-lang="text">every message opens a checkpoint (#1, #2, ...); hx's edit tools snapshot before they write
+
+/rewind               the menu: checkpoints newest first, files changed, what bash changed
+Esc Esc               the same menu, from an empty prompt at idle
+  restore code and conversation   files back to #n, conversation back to #n, the message back in the prompt
+  restore conversation            conversation back to #n; files stay as they are
+  restore code                    files back to #n; the conversation stays
+  ↶ undo the last code restore    every code restore is itself restorable
+
+/branch [name]        fork this session into a new one, and switch to it
+/rename NAME          name this session
+hx -r ID --fork-session            resume a copy, leave the original untouched
+hx --name NAME                     name a new session
+hx -r NAME                         resume by name
+hx sessions [--json]               this project's sessions: id, name, first prompt, age, exchanges, cost
+
+print mode
+  {"type": "user", "text": "/rewind"}           -&gt;  command_result with the checkpoints
+  {"type": "user", "text": "/rewind 3 code"}    -&gt;  command_result with what was restored and skipped</code></pre>
+  <div class="measure">
+    <h3>Nine rules</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Rule</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">R1</td><td class="wrap"><strong>Snapshot, then manifest, then write.</strong> The bytes and mode are stored under their hash, the manifest that points at them is renamed into place, and only then does the edit tool write. Each step is atomic.</td><td class="wrap">A crash at any point leaves the old content recoverable. Measurement 6: it costs under half a millisecond.</td></tr>
+        <tr><td class="mono">R2</td><td class="wrap"><strong>Bytes, mode and absence.</strong> A snapshot is <code>read_bytes()</code> and <code>st_mode</code>, or <em>absent</em> with the directories the write created.</td><td class="wrap">Measurements 4 and 7: 59% of first touches create a file, and the edit tool itself rewrites line endings.</td></tr>
+        <tr><td class="mono">R3</td><td class="wrap"><strong>Restore what hx wrote; report the rest.</strong> Only tracked files are restored. Every other changed file is listed as changed outside hx&rsquo;s edit tools, found by fingerprint, never by parsing commands.</td><td class="wrap">CKP-3. Measurement 2: parsing would say &ldquo;possibly anything&rdquo; for 72% of sessions.</td></tr>
+        <tr><td class="mono">R4</td><td class="wrap"><strong>Never overwrite a change hx did not make without asking.</strong> If the file on disk is neither what hx last wrote nor what the restore wants, the person decides. Headless, it is skipped and reported.</td><td class="wrap">CKP-4. Measurement 8: comparing against the target too keeps the question rare.</td></tr>
+        <tr><td class="mono">R5</td><td class="wrap"><strong>The trace only grows.</strong> A rewind is one event appended after the exchange it followed. Exchange numbers keep counting; nothing is deleted, rewritten or moved to another file.</td><td class="wrap">M1 and SES-5: the trace is evidence and is crash-safe because it is append-only.</td></tr>
+        <tr><td class="mono">R6</td><td class="wrap"><strong>A recorded answer is found by (branch, turn).</strong> The branch is the number of conversation rewinds before it, counted in one function by reading the trace in order.</td><td class="wrap">The hard question (&sect;10). Measurement 12: every existing trace is branch 0, so its keys do not change.</td></tr>
+        <tr><td class="mono">R7</td><td class="wrap"><strong>A restore is an edit.</strong> Before a code restore writes, it snapshots what it will overwrite as a restore point, so the restore can be undone the same way.</td><td class="wrap">An undo that cannot itself be undone turns one wrong keypress into lost work.</td></tr>
+        <tr><td class="mono">R8</td><td class="wrap"><strong>A fork is self-contained, and its parent is read-only.</strong> The fork&rsquo;s file starts with a byte-for-byte copy of the parent&rsquo;s events and carries the parent&rsquo;s hash. The parent file is opened only for reading.</td><td class="wrap">SES-7: &ldquo;the parent&rsquo;s file is unchanged by hash&rdquo;. Measurement 10: a copy costs 1.7 ms.</td></tr>
+        <tr><td class="mono">R9</td><td class="wrap"><strong>Derived things are disposable; the record is not.</strong> Checkpoints expire after <code>cleanupPeriodDays</code>. The session list is recomputed from the traces. GC never deletes a trace.</td><td class="wrap">CKP-5 and SES-8. Snapshots hold copies of the person&rsquo;s code and should expire. The trace is how a session is replayed, resumed and audited.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">~/.hx/projects/&lt;project-key&gt;/</span><span class="tag">the store on disk</span></div>
+<pre><code data-lang="tree">&lt;session&gt;.jsonl                  # the trace (M11): append-only, never collected
+&lt;session&gt;.lock                   # M11's lock: GC skips a session that holds one
+checkpoints/
+  blobs/a3/a3f1c09e...           # content-addressed, shared by every session of the project
+  &lt;session&gt;/
+    0001.json                    # manifest of checkpoint #1
+    0002.json                    # manifest of checkpoint #2
+    r0003.json                   # a restore point: what a code restore after exchange 3 overwrote
+    fingerprint.json.gz          # the last full fingerprint, written at close</code></pre>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono wrap">core/checkpoints.py</td><td><span class="pill p">new</span></td><td class="wrap"><code>BlobStore</code>, <code>Manifest</code>, <code>Checkpoints</code> (open, before/after write, plan and apply a restore, restore points), <code>fingerprint()</code> and its difference</td></tr>
+        <tr><td class="mono wrap">core/tools/layer.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>before_write</code> and <code>after_write</code> hooks in <code>edit_file</code> and <code>write_file</code>; nothing else</td></tr>
+        <tr><td class="mono wrap">core/session.py</td><td><span class="pill m">changed</span></td><td class="wrap">A checkpoint per <code>send()</code>; <code>ConversationState</code>; <code>rewind()</code>; the opening rule; <code>rename()</code>; <code>session_start.name</code></td></tr>
+        <tr><td class="mono wrap">core/replay.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>branched()</code>; every double keyed by (branch, turn); <code>RecordedControls</code> applies rewinds; <code>compare_rewinds()</code></td></tr>
+        <tr><td class="mono wrap">core/commands.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>/rewind</code> (control), <code>/rename</code> (control), <code>/branch</code> (session); <code>/resume</code> by name</td></tr>
+        <tr><td class="mono wrap">core/store.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>checkpoints_dir()</code>, <code>find()</code> by name, <code>fork()</code>, <code>listing()</code>, <code>gc()</code></td></tr>
+        <tr><td class="mono wrap">core/cli.py, hx.py, settings.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>--fork-session</code>, <code>--name</code>, <code>hx sessions</code>, <code>cleanupPeriodDays</code>; GC after the prompt is up</td></tr>
+        <tr><td class="mono wrap">core/events.py, core/schemas/</td><td><span class="pill m">changed</span></td><td class="wrap"><code>rewind</code>, <code>session_renamed</code>, <code>session_forked</code>; <code>session_start.name</code></td></tr>
+        <tr><td class="mono wrap">core/tui/keys.py, core/tui/rewind.py</td><td><span class="pill p">new</span></td><td class="wrap">Esc Esc; the menu, the preview and the overwrite question</td></tr>
+        <tr><td class="mono wrap">evals/metrics.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>hx trace show/stats/diff</code> with branches (OBS-1)</td></tr>
+        <tr><td class="mono wrap">evals/test_checkpoints.py, test_rewind.py, test_fork.py, test_sessions.py</td><td><span class="pill p">new</span></td><td class="wrap">The property test, each action through stream-json and replay, the fork&rsquo;s hash, the listing against the files, GC</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="store">
+  <h2><span class="hn">07</span>Step 1: checkpoints and snapshots</h2>
+  <p class="sub">CKP-1 and R1, R2: one checkpoint per message, one snapshot per file per checkpoint, taken before the write</p>
+  <div class="measure">
+    <p>Start with the store, because everything else reads it. A checkpoint does not copy the workspace when it opens. That would cost a walk and a copy of every file for a session that, at the median, changes one (measurement 3). Instead it waits. The first time an edit tool is about to change a file inside the checkpoint, the file&rsquo;s current bytes are saved. Later writes to the same file in the same checkpoint save nothing. The first snapshot already holds what the file was when the checkpoint opened, and the agent&rsquo;s intermediate versions are not states anyone asked to return to.</p>
+    <p>The bytes go into a content-addressed store, the way git stores blobs: the file is named by the sha256 of its contents, so identical contents are stored once, whichever session or checkpoint saw them. A small manifest per checkpoint maps each path to its blob. The order of the writes is the important part. Blob first, then the manifest that points at it, then the edit. Each step is a write to a temporary file followed by a rename, and a rename either happens completely or not at all. A crash between any two steps leaves the old content recoverable. The worst it can leave is an orphan blob, and GC collects those (&sect;16).</p>
+  </div>
+  <div class="file"><span class="path">core/checkpoints.py</span><span class="tag">new &middot; the store</span></div>
+<pre><code data-lang="py">"""M17 -- checkpoints: snapshot before write (spec CKP-1..5; Book 3.3;
+walkthrough sections 07-12, 16).
+
+Every user message opens a checkpoint, named by its exchange number. Before
+hx's edit tools first change a file inside it, the file's prior bytes and mode
+-- or its absence -- are stored, content-addressed, and a manifest says where:
+
+    write-ahead   blob, then manifest, then the edit; each step a rename (R1)
+    exact         bytes, not text, and the mode; "absent" is a snapshot (R2)
+    reversible    a code restore snapshots what it overwrites first (R7)
+
+What hx cannot snapshot -- anything bash writes -- it reports instead, by
+comparing fingerprints (section 08). Nothing here runs during replay: replay
+serves tool results from the trace and never touches a file.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+
+class CheckpointError(OSError):
+    """The snapshot could not be stored, so the edit must not happen."""
+
+
+def sha(data: bytes) -&gt; str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def atomic_write(p: Path, data: bytes, mode: int | None = None) -&gt; None:
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())                  # durable before it is visible
+    if mode is not None:
+        os.chmod(tmp, stat.S_IMODE(mode))      # measurement 7: a new file is 0644
+    os.replace(tmp, p)                         # rename(2): all or nothing
+
+
+class BlobStore:
+    """Bytes named by their hash, shared by every session of a project."""
+
+    def __init__(self, root: Path):
+        self.root = root
+
+    def path(self, h: str) -&gt; Path:
+        return self.root / h[:2] / h
+
+    def put(self, data: bytes) -&gt; str:
+        h = sha(data)
+        p = self.path(h)
+        if not p.exists():                     # stored once, however often seen
+            p.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(p, data)
+        return h
+
+    def get(self, h: str) -&gt; bytes:
+        data = self.path(h).read_bytes()
+        if sha(data) != h:                     # a damaged blob is refused, never restored
+            raise CheckpointError(f"blob {h[:12]} is damaged")
+        return data
+
+
+@dataclass
+class Entry:
+    before: str | None                         # blob hash; None = the file did not exist
+    mode: int | None = None                    # st_mode of the file before
+    dirs: list[str] = field(default_factory=list)   # directories the first write created
+    after: str | None = None                   # sha of what hx last wrote (CKP-4)
+
+
+@dataclass
+class Manifest:
+    exchange: int                              # the checkpoint's name: #exchange
+    prompt: str
+    opened: float
+    kind: str = "message"                      # or "restore": a restore point (R7)
+    files: dict[str, Entry] = field(default_factory=dict)
+    changed: list[str] | None = field(default_factory=list)  # section 08; None = unknown
+
+    @property
+    def order(self) -&gt; tuple[int, int]:
+        """Time order. A restore point after exchange n comes after #n."""
+        return (self.exchange, 1 if self.kind == "restore" else 0)
+
+    def name(self) -&gt; str:
+        return ("r" if self.kind == "restore" else "") + f"{self.exchange:04d}.json"</code></pre>
+  <div class="measure">
+    <p>The <code>Checkpoints</code> object belongs to the session. It opens a manifest at each message and exposes the two hooks the edit tools call. On resume it loads the manifests already on disk, so the file half of every checkpoint survives a restart without replay doing anything (CKP-5).</p>
+  </div>
+<pre><code data-lang="py">class Checkpoints:
+    def __init__(self, workspace: Path, session_dir: Path, blobs: BlobStore):
+        self.ws, self.dir, self.blobs = Path(workspace).resolve(), session_dir, blobs
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.manifests = sorted((self._load(p) for p in self.dir.glob("*.json")),
+                                key=lambda m: m.order)          # survives resume (CKP-5)
+        self.current: Manifest | None = None
+        # CKP-4: what hx itself last put in each file, newest write wins
+        self.last_written = {rel: e.after for m in self.manifests
+                             for rel, e in m.files.items() if e.after}
+        self.fp = read_fingerprint(self.dir)      # None after a crash: a gap, and said so
+
+    def open(self, exchange: int, prompt: str) -&gt; Manifest:
+        m = Manifest(exchange, prompt, time.time())
+        self.manifests.append(m)
+        self.current = m
+        self._save(m)
+        return m
+
+    # ---- the two hooks the edit tools call -------------------------------
+
+    def before_write(self, p: Path) -&gt; None:
+        """After the tool's checks pass, before it writes. Only the FIRST write
+        to a file inside a checkpoint saves anything."""
+        m, rel = self.current, self.rel(p)
+        if m is None or rel in m.files:
+            return
+        try:
+            if p.exists():
+                st = p.stat()
+                e = Entry(self.blobs.put(p.read_bytes()), st.st_mode)   # bytes (R2)
+            else:
+                e = Entry(None, dirs=self._missing_dirs(p.parent))
+            m.files[rel] = e
+            self._save(m)                       # R1: the manifest before the write
+        except OSError as exc:
+            m.files.pop(rel, None)
+            raise CheckpointError(f"could not checkpoint {rel}: {exc}") from exc
+
+    def after_write(self, p: Path) -&gt; None:
+        rel = self.rel(p)
+        h = sha(p.read_bytes())                  # what is on disk, not what was meant
+        self.current.files[rel].after = h
+        self.last_written[rel] = h
+        self._save(self.current)
+
+    # ---- helpers -----------------------------------------------------------
+
+    def rel(self, p: Path) -&gt; str:
+        return Path(p).resolve().relative_to(self.ws).as_posix()
+
+    def _missing_dirs(self, d: Path) -&gt; list[str]:
+        out = []
+        while not d.exists() and d != self.ws:
+            out.append(self.rel(d))
+            d = d.parent
+        return out                              # deepest first: the order rmdir needs
+
+    def _save(self, m: Manifest) -&gt; None:
+        data = json.dumps({"v": 1, **asdict(m)}, sort_keys=True).encode()
+        atomic_write(self.dir / m.name(), data)
+
+    def _load(self, p: Path) -&gt; Manifest:
+        d = json.loads(p.read_text())
+        d.pop("v", None)
+        d["files"] = {k: Entry(**v) for k, v in d["files"].items()}
+        return Manifest(**d)</code></pre>
+  <div class="measure">
+    <p>The tool layer changes in four lines per tool. The hooks are optional attributes, set by the session. A <code>ToolLayer</code> built by a test, by the Gym or by replay has none, and behaves exactly as before.</p>
+  </div>
+  <div class="file"><span class="path">core/tools/layer.py</span><span class="tag">changed &middot; edit_file and write_file</span></div>
+<pre><code data-lang="py">        updated = text.replace(old_text, new_text, -1 if replace_all else 1)
+        if (bad := self._checkpoint(p)) is not None:
+            return bad                          # M17: no snapshot, no edit
+        p.write_text(updated, encoding="utf-8")
+        if self.after_write:
+            self.after_write(p)
+        ...
+
+    async def write_file(self, path: str, content: str) -&gt; ToolResult:
+        ...
+        existed = p.exists()
+        before = p.read_text(encoding="utf-8", errors="replace") if existed else None
+        if (bad := self._checkpoint(p)) is not None:   # before mkdir: it records new dirs
+            return bad
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        if self.after_write:
+            self.after_write(p)
+        ...
+
+    def _checkpoint(self, p: Path) -&gt; ToolResult | None:
+        """M17 (R1). Fail closed: an undo that silently did not save is worse
+        than none, because the person relies on it."""
+        if self.before_write is None:
+            return None
+        try:
+            self.before_write(p)
+            return None
+        except CheckpointError as exc:
+            return self._fail("checkpoint", "Error: could not checkpoint.",
+                              f"Error: {exc}. The file was not changed. This is a "
+                              "problem with hx's checkpoint store, not with your edit; "
+                              "tell the user.")</code></pre>
+  <div class="measure">
+    <p>Three details are easy to get wrong.</p>
+    <ul>
+      <li><strong>The snapshot is taken after the checks.</strong> An edit that fails because the file was not read, is stale, or has no match changes nothing, so it should save nothing either. Hooking before the checks would fill checkpoints with files that never changed, and the menu would list them.</li>
+      <li><strong><code>write_file</code> hooks before <code>mkdir</code>.</strong> Only then can the hook see which directories do not exist yet. A restore to &ldquo;absent&rdquo; removes them again, deepest first, and only if they are empty: <code>rmdir</code>, never a recursive delete. Something else may have put a file there since.</li>
+      <li><strong><code>after_write</code> hashes the file on disk</strong>, not the string the tool meant to write. Measurement 7 is the reason: the bytes on disk are what a later comparison will read.</li>
+    </ul>
+    <p>The session opens a checkpoint in <code>send()</code>, after <code>exchange_start</code> is written and before the message enters the history. The checkpoint captures the moment <em>before</em> the message. Rewinding to #n therefore means &ldquo;as things were when I was about to send message n&rdquo;. That is why the restored conversation can give the message back to the prompt (&sect;11).</p>
+  </div>
+  <div class="note key">
+    <span class="h">Why a file is snapshotted per checkpoint, not once per session</span>
+    <p>A restore to checkpoint #n needs each file as it was when #n opened. If a file was edited in #2, #5 and #9, a restore to #6 needs its content from before #9&rsquo;s first edit, which no earlier snapshot holds. Saving at the first write inside each checkpoint is exactly enough. The rule in &sect;11 then picks, for each file, the earliest snapshot at or after the target.</p>
+  </div>
+</section>
+
+<section id="bash">
+  <h2><span class="hn">08</span>Step 2: what bash changed</h2>
+  <p class="sub">CKP-3 and R3: watch the files, because the command cannot tell you</p>
+  <div class="measure">
+    <p>CKP-3 is a requirement about honesty. Files changed only by bash are not restorable, and the menu must list them as &ldquo;changed outside hx&rsquo;s edit tools&rdquo;. Its acceptance check is a single command, <code>bash: echo x &gt; f</code>, and that one command would be easy to parse. Measurement 2 says why parsing is the wrong design anyway. In 72% of sessions the agent ran a program (<code>pytest</code>, <code>python script.py</code>, <code>make</code>), and a program can write any file it likes. A parser would pass the acceptance check and then be wrong in most real sessions. It would also be silent about the person&rsquo;s own edits in their editor, which change files too.</p>
+    <p>So hx looks at the files themselves. When a checkpoint opens, it records a <em>fingerprint</em> of the workspace: the size and modification time of every file. Comparing two fingerprints gives every file that changed between them, whatever changed it. Take away the files hx&rsquo;s own tools wrote, and what remains changed outside hx.</p>
+  </div>
+  <div class="file"><span class="path">core/checkpoints.py</span><span class="tag">the fingerprint</span></div>
+<pre><code data-lang="py">SKIP = {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__",
+        ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"}
+MAX_FILES = 50_000                              # beyond this: say so, do not guess
+RACY_NS = 2_000_000_000                         # racy-git: too recent to trust
+
+
+def fingerprint(root: Path) -&gt; dict[str, tuple] | None:
+    """(mtime_ns, size) per file, plus a content hash for files modified in
+    the last two seconds. None: the workspace is too large to watch, and the
+    menu will say that changes outside hx are not known."""
+    started = time.time_ns()
+    out: dict[str, tuple] = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP]
+        for fn in files:
+            p = os.path.join(d, fn)
+            try:
+                st = os.lstat(p)                 # a symlink is itself, never its target
+            except OSError:
+                continue                         # vanished mid-walk; the next walk sees it
+            v = (st.st_mtime_ns, st.st_size)
+            if st.st_mtime_ns &gt;= started - RACY_NS:
+                v += (_hash_file(p),)            # a same-size rewrite within the tick
+            out[os.path.relpath(p, root)] = v
+            if len(out) &gt; MAX_FILES:
+                return None
+    return out
+
+
+def changed(a: dict, b: dict) -&gt; set[str]:
+    """Files added, removed or different between two fingerprints."""
+    return {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}</code></pre>
+  <div class="measure">
+    <p>The fingerprint costs 41&ndash;171 ms on a repository of 8,000 files (measurement 9), too long to block a message on. It does not have to. The walk starts in a thread the moment the checkpoint opens. The first thing an exchange does is call the model, which takes 700 ms or more, so by the time the first tool is ready to run the walk is done. The session awaits it before the first tool call of the exchange, never before the model call. At the median, the added latency is zero.</p>
+  </div>
+<pre><code data-lang="py">    # Session.send(), right after the checkpoint opens
+    self._fp_task = asyncio.create_task(asyncio.to_thread(fingerprint, self.workspace))
+
+    # Session._run_tools(), before the first tool of the exchange (at its end if none ran)
+    if self._fp_task is not None:
+        fp, self._fp_task = await self._fp_task, None
+        self.checkpoints.observe(fp)            # closes the previous checkpoint's delta</code></pre>
+<pre><code data-lang="py">    # Checkpoints
+    def observe(self, fp: dict | None) -&gt; None:
+        """A new fingerprint. What changed since the last one happened while
+        the PREVIOUS checkpoint was current (including the idle time after it)."""
+        prev = self._prev_manifest()
+        if prev is not None:
+            prev.changed = (sorted(changed(self.fp, fp))
+                            if self.fp is not None and fp is not None else None)
+            self._save(prev)
+        self.fp = fp
+
+    def outside_since(self, target: Manifest, fp_now: dict | None) -&gt; tuple[list[str], bool]:
+        """Files changed since `target` opened that no restore can bring back:
+        every recorded difference from then on, minus the files hx snapshotted.
+        The flag is False when any part of that stretch was not watched."""
+        later = [m for m in self.manifests if m.order &gt;= target.order]
+        known, seen = True, set()
+        for m in later:
+            if m.changed is None:
+                known = False
+            else:
+                seen |= set(m.changed)
+        if self.fp is None or fp_now is None:
+            known = False
+        else:
+            seen |= changed(self.fp, fp_now)     # the current checkpoint, up to now
+        tracked = {rel for m in later for rel in m.files}
+        return sorted(seen - tracked), known</code></pre>
+  <div class="measure">
+    <p>Only differences are stored. A full fingerprint of hx is 285 KB gzipped, and keeping one per checkpoint would make the fingerprints, not the snapshots, the biggest thing in the store. The full fingerprint lives in memory and is written once, to <code>fingerprint.json.gz</code>, when the session closes. A resumed session reads it back. If hx was killed, there is no fresh file, so the stretch before the resume was not watched. The menu then says &ldquo;changes made while hx was not running are not known&rdquo; instead of showing a list that looks complete.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What changed a file</th><th>Size or mtime moved?</th><th>hx&rsquo;s tools wrote it?</th><th>In the menu</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><code>edit_file</code> / <code>write_file</code></td><td>yes</td><td>yes</td><td class="wrap"><span class="pill p">restorable</span> from its snapshot</td></tr>
+        <tr><td class="wrap"><code>bash: echo x &gt; f</code>, <code>sed -i</code>, <code>rm</code></td><td>yes</td><td>no</td><td class="wrap"><span class="pill f">changed outside hx&rsquo;s edit tools</span></td></tr>
+        <tr><td class="wrap"><code>bash: pytest</code> writing <code>coverage.xml</code></td><td>yes</td><td>no</td><td class="wrap"><span class="pill f">changed outside</span>; caches like <code>.pytest_cache</code> are skipped</td></tr>
+        <tr><td class="wrap">the person, in their editor</td><td>yes</td><td>no</td><td class="wrap"><span class="pill f">changed outside</span>, the same as bash</td></tr>
+        <tr><td class="wrap">edited by hx, then by bash</td><td>yes</td><td>yes</td><td class="wrap"><span class="pill w">restorable, with a question</span> (CKP-4, &sect;12)</td></tr>
+        <tr><td class="wrap">a same-size rewrite within the same mtime tick</td><td>no</td><td>no</td><td class="wrap">caught only if it happened within two seconds of a walk, where a hash is taken; otherwise missed, like <code>racy-git</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The list is grouped for reading. When more than five files under one directory changed, the menu shows the directory and a count: <code>build/ (214 files)</code>. The full list is in the <code>rewind</code> event and in stream-json&rsquo;s <code>data</code>, because a program reading it should not have to expand a summary.</p>
+  </div>
+  <div class="note warn">
+    <span class="h">The limit, stated once and plainly</span>
+    <p>A fingerprint can say <em>that</em> a file changed, never what it was before. Restoring it would need a snapshot taken before the change, and nothing knew the change was coming. Only a full copy of the tree at each checkpoint could do that. The spec&rsquo;s optional P2 points at the cheap way to get one, <code>git stash create</code> in a repository (&sect;24). M17 reports. That is CKP-3&rsquo;s P0, and the milestone plan&rsquo;s &ldquo;the limit of any undo that only sees its own tools&rdquo;.</p>
+  </div>
+</section>
+
+<section id="state">
+  <h2><span class="hn">09</span>Step 3: the conversation at a checkpoint</h2>
+  <p class="sub">What a conversation rewind puts back, and why it costs a tuple of pointers</p>
+  <div class="measure">
+    <p>The file half of a checkpoint lives on disk. The conversation half lives in memory. When a checkpoint opens, the session saves everything that a rewind to it must put back. That is the history, M5&rsquo;s anchor (so <code>/context</code> and the compaction trigger stay right), and M2&rsquo;s <code>read_at</code>. Every step in the history is a frozen dataclass, so the saved history is a tuple of references to objects that already exist. Nothing is copied but pointers.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">changed</span></div>
+<pre><code data-lang="py">@dataclass(frozen=True)
+class ConversationState:
+    """What a conversation rewind puts back (walkthrough section 09). Steps are
+    frozen, so holding one of these per checkpoint costs a tuple of pointers."""
+    exchange: int
+    prompt: str
+    history: tuple                  # the steps BEFORE this message
+    read_at: dict                   # M2's precondition, as the model knew it then
+    anchor: tuple                   # M5: last, last_reply, appended, compacted_since_anchor, after_tokens
+
+
+    # Session.send()
+        self.trace.emit("exchange_start", exchange=n, ...)
+        self.states[n] = self._state_now(n, text)          # M17: before the message enters
+        self.path.append(n)                                 # the checkpoints this conversation has
+        if self.checkpoints is not None:
+            self.checkpoints.open(n, text)
+            self._fp_task = asyncio.create_task(asyncio.to_thread(fingerprint, self.workspace))
+        if not self.history:                                # M17: was `n == 1`
+            self.history = [UserStep(text)]                 # the opening: protected (M5)
+        else:
+            self.history.append(UserStep(text, exchange=n))
+            self.appended.append(text)
+
+    def _state_now(self, n: int, text: str) -&gt; ConversationState:
+        return ConversationState(n, text, tuple(self.history), dict(self.layer.read_at),
+                                 (self.last, self.last_reply, tuple(self.appended),
+                                  self.compacted_since_anchor, self.after_tokens))</code></pre>
+  <div class="measure">
+    <p>The opening rule changes from <code>n == 1</code> to &ldquo;the history is empty&rdquo;. Before M17 those meant the same thing. After a rewind to #1 they don&rsquo;t: the history is empty, but the next exchange is #5. The message sent then is the new opening. It carries layout 2&rsquo;s environment, memory and git snapshot exactly as the old one did, because those come from <code>session_start</code>, not from the message.</p>
+    <p><code>read_at</code> is the subtle one, and it is worth working through why saving it with the conversation is right for all three actions. The precondition says: an edit is allowed only if the file on disk is what the model last saw (M2).</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Action</th><th>History</th><th>Files</th><th><code>read_at</code></th><th>What the precondition then does</th></tr></thead>
+      <tbody>
+        <tr><td>code and conversation</td><td>as at #n</td><td>as at #n</td><td>as at #n</td><td class="wrap">Matches for every file hx restored, so the model can edit what it remembers. A file bash changed does not match, so the model must re-read it first.</td></tr>
+        <tr><td>conversation only</td><td>as at #n</td><td>as now</td><td>as at #n</td><td class="wrap">Every file that changed since #n is stale, so the model must re-read it before editing. A file that did not change matches what the model remembers.</td></tr>
+        <tr><td>code only</td><td>as now</td><td>as at #n</td><td>as now</td><td class="wrap">Every restored file differs from what the model last saw, so it must re-read before editing. The model cannot edit a version that no longer exists.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>No case needs special code. M2&rsquo;s rule, applied to a state that moved consistently, gives the right answer each time. That is the payoff of treating <code>read_at</code> as part of the model&rsquo;s memory, which is what it always was.</p>
+    <p>The precondition stops a wrong <em>edit</em>. It does not stop wrong <em>reasoning</em>. After a code-only restore, the conversation still says the model wrote the new parser. After a conversation-only rewind, the files contain work the model no longer remembers. So in both cases the next message carries one line saying what moved, through M15&rsquo;s attachment mechanism. The line is in the message text, and <code>exchange_start.attached</code> records where it came from, so replay needs nothing new:</p>
+  </div>
+<pre><code data-lang="text">[hx: the files below were restored to how they were at checkpoint #2, after the
+ conversation you remember. Re-read them before relying on them: src/report.py, notes.md]</code></pre>
+  <div class="measure">
+    <p>The anchor matters for the instruments. M5&rsquo;s projection is &ldquo;the last exact count plus what was appended since&rdquo;. After a rewind, the last count describes a longer conversation than the one that remains, so the projection would overestimate, and the automatic compaction could fire on a conversation that is half full. Restoring the anchor saved at #n makes <code>/context</code> and the trigger exact again, for free. It also has a pleasant consequence. Rewinding to a checkpoint before a compaction gives back the detail the compaction folded away, because the history saved there was never compacted.</p>
+  </div>
+</section>
+
+<section id="proof">
+  <h2><span class="hn">10</span>The hard question</h2>
+  <p class="sub">&ldquo;What does it mean to replay a trace that contains a rewind? The trace is append-only, but the conversation it describes went backwards.&rdquo;</p>
+  <div class="measure">
+    <p>Replay is the strongest check hx has. A recorded session is driven again through today&rsquo;s code, with the model, the tools, the summariser and the hooks all answering from the recording, and every difference is reported (M1). It works because every recorded answer can be found again. RecordedModel finds its reply by asking the history how many turns it holds (<code>turn_index</code>, <code>core/replay.py:228</code>), never by counting calls to itself. That rule is what lets one recording be replayed twice.</p>
+    <p>Now rewind. Exchange 3 ended at turn 9, and the person rewound the conversation to checkpoint #2. The history now holds the turns of exchange 1, three of them. The next request is turn 4 <em>again</em>. In the trace, the new turn 4 comes after the old turns 4&ndash;9, and it is a different reply to a different message. Ask RecordedModel for turn 4 and it answers with the old one. Replay of a session that rewound goes wrong from the first reply after the rewind.</p>
+    <p>There are three ways out. Two of them break something the earlier milestones depend on.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Option</th><th>What it does</th><th>What it breaks</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><span class="pill f">rewrite</span> the trace</td><td class="wrap">Delete the events after the checkpoint, so the file says what the conversation now is.</td><td class="wrap">The trace stops being evidence: a branch that cost money and was abandoned for a reason disappears (M1). It is no longer append-only, so a crash mid-rewrite can lose the whole file (SES-5). The lock-and-append model of resume breaks (M11). Any fork that recorded this file&rsquo;s hash now points at a file that no longer exists (R8).</td></tr>
+        <tr><td class="wrap"><span class="pill w">split</span> the session</td><td class="wrap">At each rewind, close this trace and start a new file that holds the truncated conversation.</td><td class="wrap">One session for the person becomes several on disk. <code>/cost</code>, <code>hx sessions</code>, <code>--continue</code> and resume all have to stitch them together, and the moment of the rewind exists in no single file.</td></tr>
+        <tr><td class="wrap"><span class="pill p">key</span> by position <em>and</em> path</td><td class="wrap">Keep appending. Record one <code>rewind</code> event. Find every recorded answer by (branch, turn), where the branch is the number of conversation rewinds before it in the file.</td><td class="wrap">Nothing. A trace without rewinds is branch 0 throughout, so its keys are <code>(0, turn)</code>: the same as today (measurement 12).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The third option works because it separates two things that were never separate before. An <strong>exchange</strong> is a point in <em>time</em>. Exchange numbers only grow, and the trace&rsquo;s <code>seq</code> only grows. A <strong>turn</strong> is a <em>position</em> in the conversation, and positions can be revisited. Before M17 the two moved together, so the code could use either one. A rewind is the first thing that moves position backwards while time moves on. Every place that looks up a recorded thing by position now has to say which path the position is on.</p>
+    <p>The branch is not written into every event. That would change the shape of every event kind and mean nothing for the traces that already exist. It is derived, in one function, by reading the file in order:</p>
+  </div>
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">the only place that counts rewinds</span></div>
+<pre><code data-lang="py">def branched(rec: Recording) -&gt; list[tuple[int, dict]]:
+    """Each event with its branch: the number of conversation rewinds before it
+    in the file (R6). A code-only rewind leaves the conversation where it was,
+    so it starts no branch. A trace that never rewound is all branch 0, and its
+    keys are exactly the turn-keys every milestone before M17 used."""
+    b, out = 0, []
+    for e in rec.events:
+        out.append((b, e))
+        if e["type"] == "rewind" and e["mode"] in ("both", "conversation"):
+            b += 1                                  # what follows is on the new path
+    return out
+
+
+class RecordedModel:
+    def __init__(self, session: Recording, oracle=None):
+        ...
+        self.turns = {(b, e["turn"]): self._turn(session, e)
+                      for b, e in branched(session) if e["type"] == "model_response"}
+
+    async def complete(self, system, history, tools, *, cache=None, on_delta=None) -&gt; Turn:
+        i = turn_index(history)                     # the position, asked of the history
+        o = self.oracle
+        key = (o.branch, i + 1)                     # ...on the path the driver is on
+        o.check(i + 1, "model")
+        cap = self.last_turn.get(o.exchange)
+        if key not in self.turns or (cap is not None and i + 1 &gt; cap):
+            ...                                     # unchanged: crash, model error, overran
+        return self.turns[key]</code></pre>
+  <div class="measure">
+    <p><code>o.branch</code> follows the same rule as <code>o.exchange</code>, which M11 added for the same reason. The double reads its position from the oracle, and the rebuild driver sets the oracle from the session after each control it applies. The double keeps no counter of its own, so a recording can still be replayed twice. The same change goes into every table built from a trace and keyed by turn: the summariser&rsquo;s compactions, the interrupt oracle, the recorded steers, the model errors, and <code>compare_compactions</code>. Each one is keyed by (branch, turn) from <code>branched()</code>, and nothing else counts rewinds.</p>
+    <p>Keying the answers correctly makes replay <em>possible</em>. Something must also make it <em>strict</em>. If the live session truncated the history one step too short, or kept a tool result it should have dropped, would replay notice? Turn keys would catch a missing assistant turn, because the position would be off by one. They would not catch a dropped user message or a duplicated tool result, because neither changes the turn count. Measurement 14 provides the check. Every request already records <code>context_sha</code>, a hash of the whole history it was built from. After a rewind, replay compares it request by request, keyed by (branch, turn). A truncation that is wrong by a single step changes that hash on the very next request. So a rewind is checked at the byte level, the same as everything else replay checks.</p>
+  </div>
+  <div class="note key">
+    <span class="h">And the cache: a rewind truncates, it does not rewrite</span>
+    <p>After a conversation rewind to #n, the next request is the history saved at #n plus the new message. That history is exactly a prefix of a request already sent: the first request of exchange n, minus message n. By M4&rsquo;s prefix property the provider may still hold it, so the request after a rewind can be mostly cached. A compaction is the opposite case, because it rewrites the middle of the history: its next request kept 18% in cache (M16, measurement 8). This is an argument, not a measurement, because the corpus has no rewinds. One live session would measure it. That costs money, so it is listed in &sect;21 as optional, and running it is your decision.</p>
+  </div>
+  <div class="measure">
+    <p>One more consequence of &ldquo;a turn is a position&rdquo;: <code>session_end.turns</code> is <code>self.turn</code>, and after a rewind that is where the conversation ended, not how many rounds ran. Nothing that counts work reads it. Cost, tokens and <code>/cost</code> all sum <code>model_response</code> events (M16), and so does the session list (&sect;15). The field keeps its value and its meaning is documented: position at close.</p>
+  </div>
+</section>
+
+<section id="rewind">
+  <h2><span class="hn">11</span>Step 4: the three actions</h2>
+  <p class="sub">CKP-2: restore code and conversation, conversation only, or code only, recorded as one event</p>
+  <div class="measure">
+    <p><code>/rewind</code> joins M16&rsquo;s registry as a <em>control</em>. It changes the conversation, so it waits for the exchange to end and is recorded where it acts (M16&rsquo;s K3). With no argument it lists the checkpoints of the current conversation, newest first, each with its prompt, the files hx changed after it, and what changed outside. With a checkpoint and an action it acts. The three actions answer three different regrets:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Action</th><th>The person is saying</th><th>Files</th><th>Conversation</th><th>Branch</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">both</td><td class="wrap">&ldquo;That whole direction was wrong. Take me back to before I asked.&rdquo;</td><td class="wrap">restored to #n</td><td class="wrap">truncated to #n; the message goes back into the prompt, unsent</td><td>new</td></tr>
+        <tr><td class="mono">conversation</td><td class="wrap">&ldquo;The code is fine, but the discussion went off the rails. Keep the work, forget the talk.&rdquo;</td><td class="wrap">unchanged</td><td class="wrap">truncated to #n</td><td>new</td></tr>
+        <tr><td class="mono">code</td><td class="wrap">&ldquo;The agent broke the files, but what it learned is useful. Undo the edits, keep the context.&rdquo;</td><td class="wrap">restored to #n</td><td class="wrap">unchanged; the next message says what moved (&sect;09)</td><td>same</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <h3>Planning a code restore</h3>
+    <p>Files have one timeline, so a code restore walks the manifests in <em>time</em> order, not in conversation order. For each file, the content it had when #n opened is in the <em>earliest</em> snapshot taken at or after #n. Nothing touched the file through hx&rsquo;s tools between #n opening and that first snapshot, or there would be an earlier one. That rule also covers checkpoints on abandoned branches and restore points. They are all moments in time, and the disk went through all of them.</p>
+  </div>
+  <div class="file"><span class="path">core/checkpoints.py</span><span class="tag">plan, then apply</span></div>
+<pre><code data-lang="py">@dataclass
+class Step:
+    rel: str
+    want: str | None                 # the blob to write back; None: the file must not exist
+    mode: int | None
+    dirs: list[str]
+    now: str | None                  # sha on disk now; None: absent
+    external: bool                   # CKP-4: on disk is neither hx's last write nor the target
+
+
+@dataclass
+class Plan:
+    target: Manifest
+    steps: list[Step]                # only files that would actually change
+    unchanged: list[str]             # tracked, and already as they were at #n
+    outside: list[str]               # changed outside hx's edit tools: not restorable
+    outside_known: bool
+
+
+    # Checkpoints
+    def plan(self, target: Manifest, fp_now: dict | None) -&gt; Plan:
+        want: dict[str, Entry] = {}
+        for m in sorted(self.manifests, key=lambda m: m.order):     # time, not branches
+            if m.order &gt;= target.order:
+                for rel, e in m.files.items():
+                    want.setdefault(rel, e)            # the EARLIEST snapshot at or after #n
+        steps, same = [], []
+        for rel, e in sorted(want.items()):
+            p = self.ws / rel
+            now = sha(p.read_bytes()) if p.is_file() else None
+            if now == e.before:
+                same.append(rel)                       # already right: nothing to do, or to ask
+                continue
+            steps.append(Step(rel, e.before, e.mode, e.dirs, now,
+                              external=now != self.last_written.get(rel)))
+        outside, known = self.outside_since(target, fp_now)
+        return Plan(target, steps, same, outside, known)
+
+    def apply(self, plan: Plan, after_exchange: int, overwrite: set[str]) -&gt; dict:
+        todo = [s for s in plan.steps if not s.external or s.rel in overwrite]
+        point = Manifest(after_exchange, f"before the rewind to #{plan.target.exchange}",
+                         time.time(), kind="restore")
+        for s in todo:                                  # R7: what is overwritten, first
+            p = self.ws / s.rel
+            point.files[s.rel] = (Entry(self.blobs.put(p.read_bytes()), p.stat().st_mode,
+                                        after=s.want)
+                                  if p.is_file() else Entry(None, after=s.want))
+        if todo:
+            self.manifests.append(point)
+            self._save(point)
+        for s in todo:
+            p = self.ws / s.rel
+            if s.want is None:
+                p.unlink(missing_ok=True)
+                for d in s.dirs:                        # deepest first; only if empty
+                    try:
+                        (self.ws / d).rmdir()
+                    except OSError:
+                        break
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write(p, self.blobs.get(s.want), s.mode)   # bytes and mode (R2)
+            self.last_written[s.rel] = s.want           # hx wrote this, so CKP-4 counts it as ours
+        return {"restored": [{"path": s.rel, "blob": s.want} for s in todo],
+                "skipped": [s.rel for s in plan.steps if s not in todo],
+                "unchanged": plan.unchanged, "outside": plan.outside,
+                "outside_known": plan.outside_known,
+                "restore_point": point.name()[:-5] if todo else None}</code></pre>
+  <div class="measure">
+    <p>The plan is computed without changing anything, so the menu can show it before the person decides. It shows which files will be written back, which will be deleted, which are already right, which need a question (&sect;12), and which cannot be restored at all. <code>apply</code> writes the restore point <em>before</em> it writes any file, by R1&rsquo;s write-ahead logic. If hx dies halfway through a restore, every file it had overwritten is in the restore point. At the next start, hx finds a restore point with no <code>rewind</code> event after it and says so, and <code>/rewind</code> can put those files back.</p>
+    <h3>The session&rsquo;s half</h3>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">rewind()</span></div>
+<pre><code data-lang="py">    async def rewind(self, to: int, mode: str, *, overwrite=frozenset()) -&gt; dict:
+        """CKP-2. A control (M16's K3): between exchanges only, recorded where
+        it acts, applied by replay at the same place (section 13)."""
+        if self.busy:
+            raise MustWait("/rewind")
+        if to not in self.path:
+            raise ValueError(f"#{to} is not a checkpoint of this conversation")
+        ev = {"after_exchange": self.exchange, "to_exchange": to, "mode": mode}
+        if mode in ("both", "code") and self.checkpoints is not None:   # None in replay
+            fp_now = await asyncio.to_thread(fingerprint, self.workspace)
+            plan = self.checkpoints.plan(self.checkpoints.get(to), fp_now)
+            ev.update(self.checkpoints.apply(plan, self.exchange, set(overwrite)))
+            self.checkpoints.observe(fp_now)
+        if mode in ("both", "conversation"):
+            st = self.states[to]
+            self.history = list(st.history)
+            self.layer.read_at = dict(st.read_at)               # section 09
+            (self.last, self.last_reply, appended,
+             self.compacted_since_anchor, self.after_tokens) = st.anchor
+            self.appended = list(appended)
+            self.path = [x for x in self.path if x &lt; to]       # #to and later leave the path
+            self.branch += 1
+            ev.update(branch=self.branch, turn_after=turn_index(self.history),
+                      prompt=st.prompt)
+        ev["context_tokens"] = self.projected_now()              # the footer folds this (M15)
+        self.trace.emit("rewind", **ev)
+        self.pending_note = rewind_note(mode, ev)                # attached to the next message
+        return ev</code></pre>
+  <div class="measure">
+    <p>The event carries everything a reader needs without the store. It names the target and the action, the branch it opened, what was restored and where each file&rsquo;s bytes came from, what was skipped and why, what could not be restored, and the restore point. The trace stays the record (R5). The store is only where the bytes are.</p>
+  </div>
+  <div class="file"><span class="path">the trace</span><span class="tag">one rewind, as recorded</span></div>
+<pre><code data-lang="json">{"seq": 212, "type": "rewind", "after_exchange": 3, "to_exchange": 2, "mode": "both",
+ "branch": 1, "turn_after": 3, "prompt": "fix the totals so they round half-even",
+ "restored": [{"path": "src/report.py", "blob": "a3f1c09e5b7d..."},
+              {"path": "notes.md", "blob": null}],
+ "skipped": [], "unchanged": ["tests/scratch.py"],
+ "outside": ["build/out.txt"], "outside_known": true,
+ "restore_point": "r0003", "context_tokens": 6120}</code></pre>
+  <div class="measure">
+    <h3>Undoing a restore</h3>
+    <p>Because of R7, a restore point is just another moment in the files&rsquo; timeline. The menu lists the newest one at the top as &ldquo;&#8630; undo the last code restore&rdquo;. Choosing it runs the same <code>plan</code> with the restore point as the target, code only. The earliest snapshot at or after the restore point holds exactly what the restore overwrote. If the person edited files since, the same three-way check asks about each one. No new mechanism is needed: the undo of an undo is the same operation.</p>
+  </div>
+  <div class="note key">
+    <span class="h">Rewinding in print mode</span>
+    <p><code>{"type": "user", "text": "/rewind"}</code> answers with a <code>command_result</code> whose <code>data.checkpoints</code> lists each checkpoint, its files and the outside list. <code>/rewind 2 both</code> acts and answers with the event&rsquo;s fields. Nobody is there to answer CKP-4&rsquo;s question, so files that need one are skipped and listed, the same way HDL-4 denies a headless <code>ask</code>. <code>/rewind 2 code --overwrite</code> is how a script says it has already decided. CMD-1 requires every command to be testable through stream-json, and <code>/rewind</code> is (&sect;19).</p>
+  </div>
+</section>
+
+<section id="external">
+  <h2><span class="hn">12</span>Step 5: changed outside hx</h2>
+  <p class="sub">CKP-4 and R4: never overwrite a change hx did not make without asking, and ask only when it matters</p>
+  <div class="measure">
+    <p>Restoring a file means overwriting what is there. Usually that is hx&rsquo;s own last write, and overwriting it is the whole point. Sometimes it is not. The person fixed a line in their editor after the agent&rsquo;s edit, or a formatter rewrote the file, or bash appended to it. Overwriting those silently would destroy work hx never saw, through the very feature meant to prevent lost work. CKP-4 asks for a warning and a question before that happens.</p>
+    <p>A two-way comparison, &ldquo;is the file different from what hx last wrote?&rdquo;, asks too often. Measurement 8 shows the most common way bash touches hx&rsquo;s files: <code>rm</code> and <code>unlink</code> of the agent&rsquo;s own scratch files, 157 of 172 cases. A restore to before those files existed wants them absent, and they already are. There is nothing to overwrite, so there should be nothing to ask. The comparison is three-way:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>On disk now is&hellip;</th><th>Meaning</th><th>Restore does</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap">the target</td><td class="wrap">Already as it was at #n, whoever made it so (the deleted scratch file)</td><td class="wrap"><span class="pill p">nothing</span>, listed as unchanged</td></tr>
+        <tr><td class="wrap">what hx last wrote</td><td class="wrap">Nobody touched it after hx</td><td class="wrap"><span class="pill p">restore</span>, without a question</td></tr>
+        <tr><td class="wrap">neither</td><td class="wrap">Changed after hx&rsquo;s last write by something else, or hx never recorded its last write because it crashed in between</td><td class="wrap"><span class="pill w">ask</span>: overwrite, skip, or cancel the whole restore</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="wn">? overwrite changes hx did not make</span>
+  src/report.py   edited after hx last wrote it (12:41, 3 lines differ)
+  notes.md        deleted after hx last wrote it
+
+  1  overwrite them, restore everything
+  2  skip these two, restore the rest
+  3  cancel the rewind
+  <span class="dim">Esc cancels · 1-3 or Enter after a moment (the dialog arms after 400 ms)</span></pre></div>
+  <div class="measure">
+    <p>The dialog is M15&rsquo;s permission dialog, with the same 400 ms arming. A person typing fast does not answer a question they have not read, and Esc is &ldquo;no&rdquo;, which here means cancel: H4&rsquo;s rule that refusing is always safe. &ldquo;3 lines differ&rdquo; comes from a diff between hx&rsquo;s last write and the file now. When hx&rsquo;s last write is a blob it knows, that diff is available, and it is the fastest way for a person to see whether the change was theirs.</p>
+    <p>The question is asked once, about the whole set, before anything is written. A restore that stopped halfway to ask about the fourth file would leave the tree half-restored while the person decides. The order is plan, ask, then apply.</p>
+  </div>
+  <div class="note warn">
+    <span class="h">Why &ldquo;hx last wrote&rdquo; must be a hash on disk, not a memory</span>
+    <p>If <code>last_written</code> lived only in memory, a resumed session would not know what hx had written before the restart. Every restore after a resume would then ask about every file. It is written into the manifest by <code>after_write</code>, so it survives. If hx dies between the write and the manifest update, the recorded hash is the previous one. The file then looks changed by someone else, and the person is asked. A crash can only make hx ask more, never overwrite more. That is the direction a failure should go.</p>
+  </div>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">13</span>Step 6: replay, resume and the trace tools</h2>
+  <p class="sub">CKP-2&rsquo;s &ldquo;the trace after a rewind replays&rdquo;, CKP-5&rsquo;s &ldquo;checkpoints survive resume&rdquo;, and OBS-1</p>
+  <div class="measure">
+    <p>&sect;10 settled how the doubles find their answers. What remains is the driver. M16&rsquo;s <code>RecordedControls</code> already applies recorded controls after the exchange they followed. A rewind is one more kind, applied through the session&rsquo;s own <code>rewind()</code>. Replay runs with <code>checkpoints = None</code>, because nothing executes and the workspace is long gone, so only the conversation half acts. The code half is checked against the trace instead.</p>
+  </div>
+  <div class="file"><span class="path">core/replay.py</span><span class="tag">changed</span></div>
+<pre><code data-lang="py">class RecordedControls:
+    CONTROLS = ("model_switch", "rewind")
+
+    def __init__(self, session: Recording):
+        self.after: dict[int, list[dict]] = {}
+        for e in session.events:
+            if (e["type"] == "compaction" and e.get("trigger") == "manual") \
+                    or e["type"] in self.CONTROLS:
+                self.after.setdefault(e.get("after_exchange", 0), []).append(e)
+
+    async def apply(self, s, after_exchange: int, oracle) -&gt; None:
+        for e in self.after.pop(after_exchange, []):      # in recorded order
+            if e["type"] == "model_switch":
+                s.apply_recorded_switch(e)
+            elif e["type"] == "rewind":
+                await s.rewind(e["to_exchange"], e["mode"])   # conversation half only
+            else:
+                await s.compact_now(e.get("focus") or "")
+        oracle.branch = s.branch                          # the doubles read it from here
+
+
+def compare_rewinds(rec: Recording, sink_events: list[dict]) -&gt; list[Divergence]:
+    """The code half, checked without a workspace: the files a restore
+    considered must be exactly the files hx's edit tools changed at or after
+    the target, which the trace knows from its own tool calls."""
+    ...</code></pre>
+  <div class="measure">
+    <p>Three checks make a replayed rewind trustworthy:</p>
+    <ol class="flow">
+      <li><strong>The answers line up.</strong> Every double keyed by (branch, turn), so the reply after the rewind is the one recorded after it.</li>
+      <li><strong>The truncation is exact.</strong> After a rewind, each request&rsquo;s <code>context_sha</code> is compared with the recorded one, by (branch, turn). One step too many or too few changes the hash (measurement 14).</li>
+      <li><strong>The restore set is right.</strong> <code>restored</code>, <code>skipped</code> and <code>unchanged</code> together must equal the set of files the trace&rsquo;s own <code>edit_file</code> and <code>write_file</code> calls changed at or after the target. That catches a <code>plan()</code> that walked the manifests in the wrong order.</li>
+    </ol>
+    <h3>Resume</h3>
+    <p>CKP-5 says checkpoints survive resume, and the design gets that almost for free. M11&rsquo;s resume rebuilds the session by replaying its trace, and then goes live on the same file. During that rebuild, every <code>send()</code> captures its <code>ConversationState</code> exactly as it did live, and every recorded rewind is applied again, so the path and the branch come back too. The conversation half of every checkpoint is rebuilt from the trace. The file half was never in memory: the manifests, the blobs and the last fingerprint are on disk, and <code>Checkpoints.__init__</code> loads them. After a resume, <code>/rewind</code> shows the same menu it showed before the restart.</p>
+    <p>The two halves have different lifetimes, and that is deliberate. When GC removes a session&rsquo;s checkpoints (&sect;16), its trace stays. A resumed old session can still rewind its <em>conversation</em>, and the menu says the code checkpoints expired.</p>
+    <h3>The trace tools (OBS-1)</h3>
+    <p>OBS-1 has asked since M11 for <code>hx trace show/stats/diff</code> to work on interactive sessions, &ldquo;multi-turn, rewinds, model switches&rdquo;. Rewinds are new, and the tools key by turn (<code>evals/metrics.py:93</code>, <code>:347</code>), so they get the same treatment as the doubles.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Tool</th><th>With rewinds</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">hx trace show</td><td class="wrap">A rewind renders as a rule across the transcript: <code>── rewind to #2 · code + conversation · 2 restored · 1 outside ──</code>. <code>--turn 4</code> shows every branch&rsquo;s turn 4, each labelled; <code>--turn 1:4</code> picks branch 1.</td></tr>
+        <tr><td class="mono">hx trace stats</td><td class="wrap"><code>turns</code> counts responses, which is the work done; new <code>rewinds</code> and <code>abandoned_turns</code>. The cache-miss explainer keys its &ldquo;first turn after a compaction&rdquo; exemption by (branch, turn), and adds the same exemption for the first turn after a rewind.</td></tr>
+        <tr><td class="mono">hx trace diff</td><td class="wrap">Aligns two sessions by (branch, turn), so two runs that rewound at different moments are compared path by path, not position by position.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="fork">
+  <h2><span class="hn">14</span>Step 7: fork</h2>
+  <p class="sub">SES-7 and R8: <code>/branch</code> and <code>--fork-session</code> copy history into a new session; the original is untouched</p>
+  <div class="measure">
+    <p>A rewind abandons a path. A fork keeps both. The person wants to try the risky approach without losing the session that got them here, or hand a copy to a colleague, or run two experiments from the same point. SES-7&rsquo;s acceptance check has two parts: &ldquo;the fork&rsquo;s trace references its parent&rdquo;, and &ldquo;the parent&rsquo;s file is unchanged by hash&rdquo;.</p>
+    <p>A fork that only <em>referenced</em> its parent would need the parent to replay. Delete the parent, or let some future GC delete it, and the fork stops working. M5 met the same choice for its compaction experiments and chose self-contained re-runs: the arms record <code>fork_of</code> and carry everything they need. Measurement 10 makes the CLI version cheap. A trace is 31 KB at the median and 503 KB at most, and copying the largest takes 1.7 ms. So the fork&rsquo;s file starts with the parent&rsquo;s events, copied byte for byte, and then records where it came from.</p>
+  </div>
+  <div class="file"><span class="path">core/store.py</span><span class="tag">fork()</span></div>
+<pre><code data-lang="py">def fork(parent: Path, workspace, name: str | None = None) -&gt; Path:
+    """SES-7 (R8). The parent is read once, as bytes, and never opened for
+    writing. The fork is self-contained: its events up to session_forked ARE
+    the parent's lines, so it replays without the parent existing."""
+    data = parent.read_bytes()
+    header, _, events = data.partition(b"\n")
+    if not events.endswith(b"\n"):
+        events = events[:events.rfind(b"\n") + 1]        # a torn last line stays behind
+    new_id = new_session_id()
+    h = json.loads(header)
+    fork_of = {"session": h["session"], "parent_sha256": sha256(data).hexdigest(),
+               "events_sha256": sha256(events).hexdigest(),
+               "events": events.count(b"\n")}
+    out = project_dir(workspace) / f"{new_id}.jsonl"
+    seq = last_seq(events) + 1
+    with open(out, "xb") as fh:                          # O_EXCL: never over an existing file
+        fh.write(json.dumps({**h, "session": new_id, "fork_of": fork_of}).encode() + b"\n")
+        fh.write(events)                                 # byte for byte
+        fh.write(json.dumps({"seq": seq, "ts": time.time(), "session": new_id,
+                             "type": "session_forked", **fork_of,
+                             **({"name": name} if name else {})}).encode() + b"\n")
+    copy_manifests(h["session"], new_id, workspace)      # small JSON; blobs are shared
+    return out</code></pre>
+  <div class="measure">
+    <p>The copied lines keep the parent&rsquo;s session id in their <code>session</code> field. That is the truth: those events happened in the parent. It also makes the reference checkable. <code>events_sha256</code> is the hash of exactly the bytes copied, so anyone can verify that the fork&rsquo;s prefix is the parent&rsquo;s prefix, and <code>parent_sha256</code> pins the parent file as it was. The test hashes the parent before and after a fork, and after the fork has run three more exchanges. All three hashes must be equal.</p>
+    <p>A fork is then <em>resumed</em>, through the ordinary M11 path. Replay rebuilds it from its own file, conversation states and all, and it goes live under its new id. The manifests are copied too, and they point into the shared blob store, so the fork can rewind its code to any checkpoint from before the fork. Copying a manifest copies a few hundred bytes and no file contents.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>How</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">/branch [name]</td><td class="wrap">A <em>session</em> command (M16&rsquo;s kind): at idle only. It closes this session cleanly, forks its file, and switches to the fork. <code>then="resume"</code> with the new id; the front end does the switch, as for <code>/resume</code>.</td></tr>
+        <tr><td class="mono">hx -r ID --fork-session</td><td class="wrap">Resume a copy of ID. The original is opened for reading only, so a fork of a session another hx holds the lock on is allowed, and is the only way to continue it.</td></tr>
+        <tr><td class="mono">hx -c --fork-session</td><td class="wrap">The same, for this project&rsquo;s most recent session.</td></tr>
+        <tr><td class="mono">--fork-session alone</td><td class="wrap">Usage error, exit 2: there is nothing to fork.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note warn">
+    <span class="h">A fork shares the workspace</span>
+    <p>A fork copies the conversation, not the files. Two sessions forked from one point edit the same working tree. If one of them restores code, the other sees files change under it. From each session&rsquo;s point of view, the other&rsquo;s writes are changes made outside hx, so CKP-4&rsquo;s question protects them from each other. To run two experiments on separate files, use two git worktrees, which is GIT-3 and arrives in M22.</p>
+  </div>
+</section>
+
+<section id="names">
+  <h2><span class="hn">15</span>Step 8: names and the session list</h2>
+  <p class="sub">SES-8 and R9: <code>/rename</code>, <code>--name</code>, <code>hx sessions</code>, and resume by name</p>
+  <div class="measure">
+    <p>Ids like <code>1795848805-968358</code> are good for files and bad for people. A session gets a name with <code>--name</code> when it starts, or <code>/rename</code> at any time. The name is an event like everything else. <code>session_start.name</code> holds the first name, and <code>session_renamed {name, old}</code> each later one. The current name is the last one in the file, so the trace remains the only source.</p>
+  </div>
+<pre><code data-lang="py">ID = re.compile(r"^\d{10}-[0-9a-f]{6}$")
+
+def check_name(name: str) -&gt; str:
+    name = name.strip()
+    if not 1 &lt;= len(name) &lt;= 64 or not name.isprintable() or "/" in name:
+        raise BadName("a name is 1-64 printable characters, without '/'")
+    if ID.match(name):
+        raise BadName("that looks like a session id; -r would be ambiguous")
+    return name
+
+
+def find(workspace, ref: str) -&gt; Path:
+    """--resume REF: a path, then an id, then a name (M17). A name two sessions
+    share is an error that lists both ids, never a guess."""
+    ...</code></pre>
+  <div class="measure">
+    <p><code>/rename</code> is a control. It records an event, which M16&rsquo;s instruments never do, so it waits for the exchange to end like the others. Renaming is rarely urgent.</p>
+    <p>The list comes from the files every time (measurement 11). One function, <code>store.listing()</code>, serves <code>hx sessions</code>, <code>/resume</code> without an argument, and name lookup, so the three can never disagree. For each trace it reports: the id; the name; the first prompt, resolved through the trace&rsquo;s text store when it was long enough to be stored by reference; the age from the file&rsquo;s mtime; exchanges; responses, the work done (&sect;10); cost from M16&rsquo;s <code>cost_report()</code>, so it equals <code>/cost</code> for the same session; rewinds; and what it was forked from.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre>$ hx sessions
+<span class="dim">id                 name            age     exch  resp    cost   first prompt</span>
+1796012209-a41c3e  <span class="hi">rounding-fix</span>    4m        6    41  $0.0187  fix the totals so they round half-even
+1796011876-07bd92  <span class="hi">try-decimal</span>     19m       3    22  $0.0094  <span class="dim">(fork of rounding-fix @ #4)</span> use Decimal instead
+1795998001-5c0e11                  3h        1     9  $0.0031  what does report.py do?
+<span class="dim">3 sessions · ~/.hx/projects/ledger-1f9a03c2 · checkpoints kept 30 days (cleanupPeriodDays)</span></pre></div>
+  <div class="measure">
+    <p><code>hx sessions --json</code> prints the same rows as JSON, for scripts. The test for SES-8&rsquo;s &ldquo;listing matches the trace files on disk&rdquo; creates sessions through the test bed, then edits the directory behind the listing&rsquo;s back. It deletes one file, renames one session, and forks another. After each change it compares <code>listing()</code> with a recomputation from the files alone. There is no index to fall out of date, so the check holds by construction, and the test keeps it that way.</p>
+  </div>
+</section>
+
+<section id="gc">
+  <h2><span class="hn">16</span>Step 9: garbage collection</h2>
+  <p class="sub">CKP-5 and R9: checkpoints expire after <code>cleanupPeriodDays</code>; traces never do</p>
+  <div class="measure">
+    <p>Snapshots are copies of the person&rsquo;s code, kept outside the repository, in a directory they never look at. Small as they are (measurement 5), they should not live forever. A deleted secret should not survive in <code>~/.hx</code> for years. CKP-5 sets the policy: collect checkpoints after <code>cleanupPeriodDays</code>, default 30. The key leaves M13&rsquo;s <code>LATER</code> table (<code>core/settings.py:31</code>) and becomes a validated integer, at least 1. CFG-3&rsquo;s rule applies: a bad value is an error that names the file and the key.</p>
+    <p>What GC deletes is a decision. hx&rsquo;s answer is R9: <strong>checkpoints yes, traces no.</strong> The trace is how a session is replayed, resumed, audited and listed, and the Gym&rsquo;s corpus, which every milestone since M10 measured, is made of them. The snapshots are a convenience with a natural expiry. Deleting a trace is a person&rsquo;s decision, made with <code>rm</code>.</p>
+  </div>
+  <div class="file"><span class="path">core/store.py</span><span class="tag">gc()</span></div>
+<pre><code data-lang="py">GRACE = 24 * 3600            # a blob younger than this may belong to a manifest being written
+
+def gc(workspace, days: int, now: float | None = None) -&gt; dict:
+    """Mark and sweep, per project. Never touches a trace (R9)."""
+    now = now or time.time()
+    root = project_dir(workspace) / "checkpoints"
+    removed = 0
+    for d in root.iterdir():
+        if d.name == "blobs" or not d.is_dir():
+            continue
+        trace = project_dir(workspace) / f"{d.name}.jsonl"
+        if lock_alive(trace.with_suffix(".lock")):
+            continue                                  # a running session keeps everything
+        last = trace.stat().st_mtime if trace.exists() else d.stat().st_mtime
+        if now - last &gt; days * 86400:
+            shutil.rmtree(d)                          # manifests and the fingerprint
+            removed += 1
+    live = {e["before"] for m in root.glob("*/*.json")
+            for e in json.loads(m.read_text())["files"].values() if e["before"]}
+    swept = 0
+    for b in (root / "blobs").glob("*/*"):
+        if b.name not in live and now - b.stat().st_mtime &gt; GRACE:
+            b.unlink()
+            swept += 1
+    return {"sessions": removed, "blobs": swept}</code></pre>
+  <div class="measure">
+    <p>The age is the trace&rsquo;s last write, which is how recently the session was active, not when it started. A session resumed yesterday keeps its old checkpoints for another 30 days. Blobs are collected by reference, not by age. A blob shared with a fork, or with another session that saw the same bytes, stays as long as any manifest points at it. The 24-hour grace covers the only race: a session that has just stored a blob but not yet renamed the manifest that points at it.</p>
+    <p>GC runs where it cannot delay anything. In the TUI it runs in a thread after the prompt is drawn, outside NFR-1&rsquo;s one-second start budget. In print mode it runs after the result line is written. A failure is a warning on stderr. Nothing a person is doing depends on GC finishing.</p>
+  </div>
+</section>
+
+<section id="tui">
+  <h2><span class="hn">17</span>Step 10: Esc Esc and the rewind menu</h2>
+  <p class="sub">TUI-6: &ldquo;Esc Esc on an empty prompt opens rewind&rdquo;</p>
+  <div class="measure">
+    <p>M15 left Esc at idle unbound on purpose. M17 fills it. The obvious binding is a two-key sequence, <code>("escape", "escape")</code>, and it is wrong here. M15 made Esc <em>eager</em> with a 50 ms key timeout, so that Esc interrupts at once instead of waiting to see whether it starts an Alt sequence. A two-key binding would make prompt_toolkit wait after every Esc for a possible second one. That brings back exactly the latency M15 removed, on the key that stops a runaway agent. So the double press is timed by hand:</p>
+  </div>
+  <div class="file"><span class="path">core/tui/keys.py</span><span class="tag">changed</span></div>
+<pre><code data-lang="py">DOUBLE_ESC = 0.5                                       # seconds between the two presses
+
+    # ---- Esc at idle, on an empty prompt: twice opens rewind (TUI-6, M17) ----
+    @kb.add("escape", filter=~busy &amp; ~dialog &amp; empty, eager=True)
+    def _(e):
+        now = time.monotonic()
+        if now - ui.last_esc &lt; DOUBLE_ESC:
+            ui.last_esc = 0.0
+            ui.open_rewind()
+        else:
+            ui.last_esc = now</code></pre>
+  <div class="measure">
+    <p>The filter does the safety work. While hx is busy, Esc interrupts (M15), and a second Esc during the interrupt opens nothing. The menu never appears over a running exchange, because a rewind is a control. With text in the prompt, Esc Esc does nothing, so a person who presses Esc twice while composing a message does not lose it to a menu.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="hi">rewind</span> <span class="dim">· ↑↓ choose · Enter select · Esc close</span>
+  <span class="dim">↶ undo the last code restore (after #5)            2 files</span>
+<span class="hi">▸ #5  now also handle negative amounts               1 file   · 3 outside   2m</span>
+  #4  add a test for the rounding edge case          1 file                5m
+  #3  fix the totals so they round half-even         2 files  · 1 outside  9m
+  #2  read report.py and explain the totals          <span class="dim">no files</span>              14m
+  #1  what does this repository do?                  <span class="dim">no files</span>              15m
+
+<span class="wn">? #5 · now also handle negative amounts</span>
+  1  restore code and conversation
+  2  restore conversation
+  3  restore code
+  4  cancel
+
+  <span class="dim">code: src/report.py written back · notes.md deleted</span>
+  <span class="dim">not restorable, changed outside hx's edit tools: build/ (3 files)</span></pre></div>
+  <div class="measure">
+    <p>The menu is a full-height screen in M15&rsquo;s layout. The rows are checkpoints on the current path, newest first, with restore points shown where they fall. Each row says how many files hx would restore and how many changed outside. Choosing one shows the action dialog, armed after 400 ms like every dialog since M15, and under it the plan for the highlighted action, recomputed as the selection moves. The plan is the same <code>plan()</code> the action will run, so the preview cannot disagree with the result. After &ldquo;code and conversation&rdquo; or &ldquo;conversation&rdquo;, the checkpoint&rsquo;s message is put back in the prompt, unsent, so the common case, &ldquo;ask that again, differently&rdquo;, is one edit and Enter.</p>
+    <p>Line mode (M15&rsquo;s non-TTY front end) has no menu. <code>/rewind</code> prints the numbered list, and <code>/rewind 3 both</code> acts. The footer folds the <code>rewind</code> event&rsquo;s <code>context_tokens</code>, so its context gauge drops at once and can still be recomputed from the trace, as M15 requires of every footer value.</p>
+  </div>
+</section>
+
+<section id="contract">
+  <h2><span class="hn">18</span>The contract grows</h2>
+  <p class="sub">Everything M17 adds to hx.stream/1, hx.result/1, the trace and the disk, all additive (C4)</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Where</th><th>Addition</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">stdin, <code>user</code></td><td class="wrap"><code>/rewind</code> lists; <code>/rewind N both|conversation|code [--overwrite]</code> acts; <code>/rename NAME</code>. <code>/branch</code> is a session command and is refused in print mode with the reason: one process is one session, so use <code>-r ID --fork-session</code>.</td></tr>
+        <tr><td class="mono">stdout, <code>command_result</code></td><td class="wrap">For <code>/rewind</code>: <code>data.checkpoints</code> (exchange, prompt, files, outside, outside_known), or the rewind event&rsquo;s fields after acting</td></tr>
+        <tr><td class="mono">recorded kinds</td><td class="wrap"><code>rewind</code> (after_exchange, to_exchange, mode, branch, turn_after, prompt, restored, skipped, unchanged, outside, outside_known, restore_point, context_tokens); <code>session_renamed</code> (name, old); <code>session_forked</code> (session, parent_sha256, events_sha256, events, name)</td></tr>
+        <tr><td class="mono">recorded fields</td><td class="wrap">header and <code>session_start</code>: <code>fork_of</code> for CLI forks; <code>session_start.name</code>; <code>tool_call_end.error_kind: "checkpoint"</code>; <code>exchange_start.attached</code> kind <code>rewind_note</code></td></tr>
+        <tr><td class="mono">meaning, documented</td><td class="wrap"><code>turn</code> is a position and repeats after a rewind; (branch, turn) is unique. <code>session_end.turns</code> is the position at close. <code>num_turns</code> in hx.result/1 already counts rounds run (<code>core/output.py:102</code>) and is unchanged.</td></tr>
+        <tr><td class="mono">CLI</td><td class="wrap"><code>--fork-session</code> (with <code>-r</code> or <code>-c</code>, else exit 2), <code>--name</code>, <code>-r NAME</code> (an ambiguous name exits 2 and lists the ids), <code>hx sessions [--json]</code></td></tr>
+        <tr><td class="mono">settings</td><td class="wrap"><code>cleanupPeriodDays</code>: integer &ge; 1, default 30, in the committed schema</td></tr>
+        <tr><td class="mono">disk</td><td class="wrap"><code>~/.hx/projects/&lt;key&gt;/checkpoints/</code>: <code>blobs/</code>, one directory per session with manifests (<code>"v": 1</code>), restore points and the last fingerprint. The CLI profile only: the Gym writes no checkpoints, as M16&rsquo;s K8 keeps it machine-independent.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">19</span>The tests</h2>
+  <p class="sub">A property test for the store, every action through stream-json and replay, and a test of the tests</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>File</th><th>What it checks</th><th class="mono">Runs</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evals/test_checkpoints.py</td><td class="wrap">CKP-1&rsquo;s property, 500 seeded cases (below). First write per checkpoint only. Absent with created directories, removed again only if empty. Mode kept. CRLF, non-UTF-8 and executable files restored exactly. Fail closed: an unwritable store refuses the edit and leaves the file alone. Restore points and their undo. A damaged blob is refused. GC: age by the trace, shared blobs kept, locked sessions kept, traces never touched.</td><td class="mono">~8 s</td></tr>
+        <tr><td class="mono">evals/test_rewind.py</td><td class="wrap">Each action through stream-json and the test bed (CKP-2, CMD-1). The conversation is truncated and the message is returned. <code>read_at</code> after each action, as in &sect;09&rsquo;s table. <code>bash: echo x &gt; f</code> appears in the outside list (CKP-3&rsquo;s check). The CKP-4 fixture: an external edit is asked about in the TUI, skipped headless and overwritten with <code>--overwrite</code>, and a deleted scratch file asks nothing. Random scripted sessions with random rewinds replay identically. Resume after rewinds shows the same menu.</td><td class="mono">~20 s</td></tr>
+        <tr><td class="mono">evals/test_fork.py</td><td class="wrap">The parent&rsquo;s hash is unchanged before the fork, after it, and after the fork runs three exchanges (SES-7). The fork replays with the parent deleted. <code>events_sha256</code> matches the parent&rsquo;s bytes. A fork rewinds its code to a checkpoint from before the fork. <code>--fork-session</code> alone exits 2.</td><td class="mono">~6 s</td></tr>
+        <tr><td class="mono">evals/test_sessions.py</td><td class="wrap"><code>listing()</code> equals a recomputation from the files after a delete, a rename and a fork (SES-8). <code>--name</code>, <code>/rename</code> and <code>-r NAME</code> work, and an ambiguous name exits 2 with both ids. Each listed cost equals <code>/cost</code> for that session.</td><td class="mono">~5 s</td></tr>
+        <tr><td class="mono">evals/test_tui.py (added)</td><td class="wrap">Esc Esc at idle on an empty prompt opens the menu. With text in the prompt it does nothing, and while busy it only interrupts. The preview equals <code>plan()</code>. The message is back in the prompt after a conversation restore. The overwrite dialog arms after 400 ms.</td><td class="mono">~5 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_checkpoints.py</span><span class="tag">CKP-1&rsquo;s property</span></div>
+<pre><code data-lang="py">def test_restore_is_byte_identical_for_random_edit_sequences():
+    """CKP-1. Random messages, each making random writes through the REAL edit
+    tools: edits, overwrites, new files in new directories, on CRLF, Latin-1
+    and executable files. Then a restore to a random checkpoint must give every
+    tracked file the exact bytes and mode it had when that checkpoint opened.
+    The ground truth is the test's own copy of the tree, never the store's."""
+    for seed in range(500):
+        rnd = random.Random(seed)                       # seeded: a failure names its case
+        ws, cps, layer = fresh_workspace(rnd)           # the awkward files, on purpose
+        truth = {}
+        for n in range(1, rnd.randint(2, 8) + 1):
+            truth[n] = tree_state(ws)                   # {rel: (bytes, mode)}; absent = missing
+            cps.open(n, f"message {n}")
+            for _ in range(rnd.randint(0, 5)):
+                asyncio.run(random_write(rnd, layer, ws))   # reads first, as the model must
+        k = rnd.randint(1, n)
+        target = cps.get(k)
+        cps.apply(cps.plan(target, fingerprint(ws)), n, overwrite=set())
+        tracked = {rel for m in cps.manifests if m.order &gt;= target.order for rel in m.files}
+        for rel in tracked:
+            assert tree_state(ws).get(rel) == truth[k].get(rel), (seed, k, rel)</code></pre>
+  <div class="measure">
+    <p>A property test is only as good as the bugs it can find, so this one is tested too. Two deliberate mutations of <code>checkpoints.py</code> must each fail within the 500 seeds: snapshotting the text the tool read instead of <code>read_bytes()</code> (measurement 7 says this fails on the first CRLF file), and taking the <em>latest</em> snapshot at or after the target instead of the earliest. The same is done for replay&rsquo;s strictness. A session whose live truncation is deliberately one step short must be reported as a divergence by the <code>context_sha</code> comparison. A test that cannot fail proves nothing.</p>
+    <h3>The regressions</h3>
+    <ul>
+      <li><strong>Replay:</strong> every fixture and every local recording gives M16&rsquo;s verdict. Step 1 of &sect;21 changes all the doubles&rsquo; keys before any rewind exists, and nothing may move. Measurement 14&rsquo;s 32 sessions are left exactly as they were.</li>
+      <li><strong>The Gym:</strong> no checkpoints, no fingerprint walks, no writes under <code>~/.hx</code>, and its first requests are byte-identical to M16&rsquo;s.</li>
+      <li><strong>The edit tools:</strong> without hooks (tests, Gym, replay) their outputs and diffs are unchanged, so <code>test_smoke.py</code> and the M2 tests pass untouched.</li>
+      <li><strong>Print mode:</strong> a run with no rewind and no name writes byte-identical stdout, apart from GC&rsquo;s possible warning on stderr.</li>
+      <li><strong>The suite:</strong> the free suite stays free and under 5 minutes (NFR-6). Nothing here calls a model.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="e2e">
+  <h2><span class="hn">20</span>A session, end to end</h2>
+  <p class="sub">A wrong turn taken back, a fork for the risky idea, and the record of both</p>
+  <div class="measure">
+    <p>A real repository, a bug in how totals round, and the person at the prompt. The transcripts are illustrative.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># 1. a named session; checkpoints are silent until you need them</span>
+$ hx --name rounding-fix
+hx&gt; fix the totals so they round half-even
+<span class="wn">▸</span> edit_file  <span class="hi">src/report.py</span>  <span class="dim">+6 -2</span>
+<span class="wn">▸</span> write_file <span class="hi">notes/rounding.md</span>  <span class="dim">created</span>
+<span class="wn">▸</span> bash  <span class="hi">python -m pytest -q</span>  <span class="dim">· 15 passed · 1.9 s</span>
+hx&gt; now also handle negative amounts
+<span class="wn">▸</span> edit_file  <span class="hi">src/report.py</span>  <span class="dim">+31 -14</span>   <span class="dim"># the helper is rewritten, and badly</span>
+<span class="wn">▸</span> bash  <span class="hi">python -m pytest -q</span>  <span class="dim">· 4 failed</span>
+<span class="wn">▸</span> bash  <span class="hi">rm tests/scratch_neg.py</span>
+
+<span class="dim"># 2. Esc Esc: back to before the second message, code and conversation</span>
+<span class="hi">▸ #2  now also handle negative amounts   1 file · 1 outside   1m</span>
+<span class="wn">? #2 · restore code and conversation</span>
+  <span class="dim">code: src/report.py written back · tests/scratch_neg.py already as it was</span>
+  <span class="dim">not restorable, changed outside hx's edit tools: coverage.xml</span>
+<span class="dim">· rewound to #2 · conversation back to after #1 · the message is in the prompt</span>
+hx&gt; now also handle negative amounts, but keep round_half_even() as it is
+<span class="wn">▸</span> edit_file  <span class="hi">src/report.py</span>  <span class="dim">+9 -3</span>
+<span class="wn">▸</span> bash  <span class="hi">python -m pytest -q</span>  <span class="dim">· 17 passed · 2.0 s</span>
+
+<span class="dim"># 3. a risky idea, in a fork; the original stays as it is</span>
+hx&gt; /branch try-decimal
+<span class="dim">· forked rounding-fix into try-decimal (1796011876-07bd92) · now in try-decimal</span>
+
+<span class="dim"># 4. later, from the shell</span>
+$ hx sessions
+1796012209-a41c3e  rounding-fix   12m   3   19  $0.0081  fix the totals so they round half-even
+1796011876-07bd92  try-decimal     4m   1    7  $0.0029  <span class="dim">(fork of rounding-fix @ #3)</span> use Decimal
+$ hx trace show rounding-fix --turn 4
+<span class="dim">── branch 0 · turn 4 ──</span>  edit_file src/report.py +31 -14
+<span class="dim">── branch 1 · turn 4 ──</span>  edit_file src/report.py +9 -3</pre></div>
+  <div class="measure">
+    <p>In <code>rounding-fix</code>&rsquo;s trace, in order: <code>session_start</code> with <code>name</code>; exchanges 1 and 2 with their edits; a <code>rewind</code> after exchange 2 to #2, mode <code>both</code>, branch 1, with <code>src/report.py</code> restored, <code>tests/scratch_neg.py</code> unchanged, <code>coverage.xml</code> outside and restore point <code>r0002</code>; exchange 3, whose turns start again at 4. The fork&rsquo;s file starts with those same lines, byte for byte, then <code>session_forked</code>. <code>hx replay</code> on either file reports identical. On <code>rounding-fix</code> it rewinds after exchange 2, answers exchange 3 from branch 1, and the <code>context_sha</code> of every request after the rewind matches.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">21</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the check before each next step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Save the baseline: the free suite, the fixture replays, the corpus replay result, the Gym&rsquo;s first requests, and measurement 14&rsquo;s list of 32 sessions</td><td class="wrap">The baseline exists</td></tr>
+        <tr><td class="mono">1</td><td class="wrap"><code>branched()</code>, and (branch, turn) keys in every double and in <code>compare_compactions</code>, before any rewind exists</td><td class="wrap"><strong>The corpus replay unchanged</strong>: every key is branch 0 (measurement 12)</td></tr>
+        <tr><td class="mono">2</td><td class="wrap"><code>core/checkpoints.py</code>&rsquo;s store; the layer hooks; <code>send()</code> opens a checkpoint (CLI profile only)</td><td class="wrap">The property test for snapshots; fail closed; the Gym unchanged</td></tr>
+        <tr><td class="mono">3</td><td class="wrap">The fingerprint in a thread, <code>observe()</code>, <code>outside_since()</code>, the gap at resume</td><td class="wrap"><code>echo x &gt; f</code> is listed (CKP-3)</td></tr>
+        <tr><td class="mono">4</td><td class="wrap"><code>ConversationState</code>, the opening rule, <code>rewind()</code>&rsquo;s conversation half, <code>RecordedControls</code>, <code>context_sha</code> after a rewind</td><td class="wrap">Random scripted rewinds replay; the one-step-short mutation is caught</td></tr>
+        <tr><td class="mono">5</td><td class="wrap"><code>plan()</code> and <code>apply()</code>, restore points, undo, the rewind note</td><td class="wrap">The full property test and its two mutations; each action tested</td></tr>
+        <tr><td class="mono">6</td><td class="wrap">CKP-4&rsquo;s three-way rule; headless skip and <code>--overwrite</code></td><td class="wrap">The fixture; a deleted scratch file asks nothing</td></tr>
+        <tr><td class="mono">7</td><td class="wrap">Resume: states rebuilt by replay, manifests and fingerprint from disk; an interrupted restore detected</td><td class="wrap">The same menu after a restart</td></tr>
+        <tr><td class="mono">8</td><td class="wrap"><code>fork()</code>, <code>/branch</code>, <code>--fork-session</code>; names, <code>listing()</code>, <code>find()</code> by name, <code>hx sessions</code></td><td class="wrap"><code>test_fork.py</code>, <code>test_sessions.py</code></td></tr>
+        <tr><td class="mono">9</td><td class="wrap"><code>gc()</code> and <code>cleanupPeriodDays</code></td><td class="wrap">The GC tests</td></tr>
+        <tr><td class="mono">10</td><td class="wrap">Esc Esc and the menu; the trace tools (OBS-1); the README; the P0 audit (&sect;23); version 1.0.0</td><td class="wrap">The whole free suite under 5 minutes; the audit all green</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Step 1 is this milestone&rsquo;s refactor-before-behaviour check, the counterpart of M16&rsquo;s layout step. It changes how every recorded answer is found, and it must change nothing, because no recorded trace has a rewind. A single different verdict at step 1 is a bug in the refactor. Finding it there is much cheaper than finding it after rewinds exist.</p>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># every step</span>
+python evals/test_checkpoints.py
+python evals/test_rewind.py
+python evals/test_fork.py
+python evals/test_sessions.py
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+
+<span class="dim"># optional, live, costs money: your decision. One real session with a rewind,</span>
+<span class="dim"># to measure what §10 only argues: the cache share of the request after it.</span>
+hx --name cache-after-rewind</pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">22</span>Definition of done</h2>
+  <p class="sub">The plan&rsquo;s four items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch: a property test over random edit sequences restores byte-identical files; bash-only changes are reported, never silently lost; traces containing rewinds replay; every P0 requirement in the spec is checked off. The list keeps all four and adds what &sect;05 found.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 15</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod-list">
+    <li><label><input type="checkbox"><span class="txt"><b>A checkpoint per message (CKP-1)</b><span>Opened in <code>send()</code> before the message enters the history. CLI profile only; the Gym writes nothing.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Snapshot before write (R1, R2)</b><span>Blob, manifest, then the edit, each atomic. Bytes and mode; absent with its directories. First write per checkpoint only. Fails closed.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The property test (CKP-1&rsquo;s check)</b><span>500 seeded cases byte-identical, CRLF, non-UTF-8 and executables included. Both deliberate mutations fail it.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The three actions (CKP-2)</b><span>Each tested through stream-json. The conversation restore returns the message to the prompt. <code>read_at</code> moves with the conversation. The next message says what moved.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Bash changes reported, never lost (CKP-3, R3)</b><span><code>echo x &gt; f</code> is listed. Stretches nobody watched are said to be unknown. Grouped for the person, complete in the event.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Changed outside hx (CKP-4, R4)</b><span>The three-way rule. One question before anything is written. Skipped and listed headless; <code>--overwrite</code>. A crash can only make hx ask more.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Restores can be undone (R7)</b><span>A restore point before any file is written. Undo is the same plan. An interrupted restore is found at the next start.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Traces with rewinds replay (CKP-2, R5, R6)</b><span>One <code>rewind</code> event. <code>branched()</code> is the only counter. Every double keyed by (branch, turn). <code>context_sha</code> compared after a rewind. The restore set checked against the trace&rsquo;s own tool calls.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Old traces unmoved</b><span>Every fixture and every local recording gives M16&rsquo;s verdict after step 1 and at the end.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Checkpoints survive resume (CKP-5)</b><span>The conversation half rebuilt by replay, the file half loaded from disk. The same menu after a restart.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Fork (SES-7, R8)</b><span>Self-contained; the parent unchanged by hash at every point; replays with the parent deleted.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Names and the list (SES-8)</b><span><code>--name</code>, <code>/rename</code>, <code>-r NAME</code>; an ambiguous name is an error. The listing equals the files; each cost equals <code>/cost</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Garbage collection (CKP-5, R9)</b><span><code>cleanupPeriodDays</code> validated. Collected by the trace&rsquo;s age. Shared blobs and locked sessions kept. Traces never deleted.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Esc Esc, the menu and the trace tools (TUI-6, OBS-1)</b><span>Idle and empty only; Esc while busy unchanged. Preview equals the plan. <code>hx trace show/stats/diff</code> understand branches.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Every P0 checked off: daily driver v1</b><span>The audit in &sect;23 is all green, each row re-checked rather than remembered. Version 1.0.0.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="v1">
+  <h2><span class="hn">23</span>Daily driver v1: the P0 audit</h2>
+  <p class="sub">&ldquo;Every P0 requirement in the spec is checked off.&rdquo; A checklist to run at the end of the build, not a result to assume</p>
+  <div class="measure">
+    <p>M17 ends phase B. The fifth reason in the milestone planThe milestone plan&rsquo;s fifth principle says why it ends herersquo;s The milestone plan&rsquo;s fifth principle says why it ends hereldquo;why this orderThe milestone plan&rsquo;s fifth principle says why it ends hererdquo; says why it ends here: once mistakes are cheap to reverse, the tool is safe to use every day, so v1 is declared here. Declaring v1 is a claim, and it needs the same evidence as any other: each P0 row&rsquo;s acceptance check, run again against the final code. A row that passed in M12 and has not been run since is a memory, not a check. The table lists every P0 row in the spec, where it was built, and where its check lives. Run it top to bottom. A row that fails blocks v1, whichever milestone it came from.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Rows</th><th>What</th><th class="mono">Built</th><th>Re-run</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">SES-1, 2, 3, 5, 9</td><td class="wrap">Multi-turn sessions, the typed event stream, interrupt &le; 500 ms, incremental persistence that survives <code>kill -9</code>, turn limits as safety nets</td><td class="mono">M11</td><td class="wrap"><code>test_session.py</code>, <code>test_events.py</code>, <code>test_stream.py</code>, <code>test_cancel.py</code></td></tr>
+        <tr><td class="mono">CLI-1, 4, 6</td><td class="wrap">The front door and its flags; install as a command</td><td class="mono">M12, M15</td><td class="wrap"><code>test_cli.py</code>; <code>pipx install .</code> in a clean environment, by hand</td></tr>
+        <tr><td class="mono">HDL-1 to 6</td><td class="wrap">Print mode, stream-json in and out, headless asks denied, limits, exit codes</td><td class="mono">M12</td><td class="wrap"><code>test_cli.py</code>, <code>test_stream.py</code></td></tr>
+        <tr><td class="mono">TUI-1 to 9 (P0 parts)</td><td class="wrap">Prompt, streaming, rendering, approvals, keys (Esc, Ctrl+C/D, Shift+Tab), <code>/</code>, the footer, the banner</td><td class="mono">M14, M15</td><td class="wrap"><code>test_tui.py</code>, <code>test_tty.py</code>, <code>test_render.py</code>; one session by hand in a real terminal</td></tr>
+        <tr><td class="mono">CFG-1 to 3, TRU-1 to 3</td><td class="wrap">Layered settings with a schema, the trust boundary</td><td class="mono">M13</td><td class="wrap"><code>test_settings.py</code>; <code>cleanupPeriodDays</code> now real</td></tr>
+        <tr><td class="mono">PRM-1 to 8, GIT-4</td><td class="wrap">Modes, rules, learnable approvals, never push or reset without an ask</td><td class="mono">M13</td><td class="wrap"><code>test_permissions.py</code>, <code>test_rules.py</code></td></tr>
+        <tr><td class="mono">CMD-1</td><td class="wrap">Commands as engine messages, including <code>/rewind</code></td><td class="mono">M16, M17</td><td class="wrap"><code>test_commands.py</code>, <code>test_rewind.py</code></td></tr>
+        <tr><td class="mono">TOOL-1, 2</td><td class="wrap">The tool set; bash with cwd and timeout</td><td class="mono">M2, M12</td><td class="wrap"><code>test_smoke.py</code>, <code>test_cli.py</code></td></tr>
+        <tr><td class="mono">CTX-1, 4, 5, 6</td><td class="wrap">Memory as the opening, the git snapshot, compaction keyed to the window, <code>/context</code> within 5%</td><td class="mono">M16</td><td class="wrap"><code>test_memory.py</code>, <code>test_context.py</code>, <code>test_commands.py</code></td></tr>
+        <tr><td class="mono">CKP-1, 2, 3</td><td class="wrap">Checkpoints, rewind, the bash report</td><td class="mono">M17</td><td class="wrap"><code>test_checkpoints.py</code>, <code>test_rewind.py</code></td></tr>
+        <tr><td class="mono">HK-4</td><td class="wrap">Hooks fail closed where safety needs it, in the sandbox</td><td class="mono">M6, M9</td><td class="wrap">the M6 and M9 tests in the free suite</td></tr>
+        <tr><td class="mono">MOD-1, 2, 3, 4, 6</td><td class="wrap"><code>/model</code>, streaming adapters, cost, retries, the window table</td><td class="mono">M14, M16</td><td class="wrap"><code>test_stream.py</code>, <code>test_model_retry.py</code>, <code>test_cost.py</code>, <code>test_commands.py</code></td></tr>
+        <tr><td class="mono">GIT-1</td><td class="wrap">The git snapshot in the opening</td><td class="mono">M16</td><td class="wrap"><code>test_memory.py</code></td></tr>
+        <tr><td class="mono">SBX-1</td><td class="wrap">Docker and host backends, their gaps stated</td><td class="mono">M3, M9, M13</td><td class="wrap"><code>test_egress.py</code>; the banner by hand on both backends</td></tr>
+        <tr><td class="mono">OBS-1, 2, 5</td><td class="wrap">Trace tools on interactive sessions (now with rewinds), the CLI&rsquo;s own test bed, no telemetry and redaction</td><td class="mono">M11, M12, M17</td><td class="wrap"><code>test_replay.py</code>, <code>test_trace_redaction.py</code>, the bed itself</td></tr>
+        <tr><td class="mono">NFR-1, 2, 3</td><td class="wrap">Start &le; 1 s, interrupt &le; 500 ms with no orphans, a responsive TUI</td><td class="mono">M15</td><td class="wrap"><code>test_cold_start.py</code>, <code>test_tty.py</code>; numbers on this laptop</td></tr>
+        <tr><td class="mono">NFR-4 to 7</td><td class="wrap">macOS and Linux; dependencies justified; the free suite free and under 5 minutes; teaching docstrings</td><td class="mono">every milestone</td><td class="wrap">the suite on a Linux machine too; a docstring check over every module M17 added</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Three rows cannot be closed from this laptop alone. NFR-4 needs the suite run on Linux. CLI-6 needs an install into an environment that has never seen the repository. TUI-1&rsquo;s keys need a person at a real terminal once, because a pseudo-terminal test cannot cover every terminal&rsquo;s key encoding. Each one is a short job, and the v1 note in the README should say when and where it was done.</p>
+  </div>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">24</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M17 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M17 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>Bash changes are reported, not restored</td><td class="wrap">CKP-3&rsquo;s P0 is the report. A <code>git stash create</code> snapshot of the whole tree at each checkpoint is the P2 half, and only works in repositories</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td><code>edit_file</code> still rewrites line endings and undecodable bytes</td><td class="wrap">Found by measurement 7, and now reversible. Fixing the tool changes its output for every file it touches, so it is its own change with its own replay check</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>No &ldquo;summarise from here&rdquo;</td><td class="wrap">Claude Code&rsquo;s fourth action is not in hx&rsquo;s spec; it is M5&rsquo;s compaction applied to a suffix, a good exercise</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>Subagent edits are not checkpointed separately</td><td class="wrap">A subagent edits through its own layer; until M20 defines subagents properly, its writes show as changed outside</td><td class="mono"><span class="pill m">M20</span></td></tr>
+        <tr><td>The fingerprint can miss a same-size rewrite in the same mtime tick</td><td class="wrap">Only on coarse-timestamp filesystems, outside the two-second hashed window; git has lived with the same limit</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>Workspaces over 50,000 files are not watched</td><td class="wrap">The menu says changes outside hx are not known, and restores still work</td><td class="mono"><span class="pill w">when it matters</span></td></tr>
+        <tr><td>Abandoned branches cannot be returned to</td><td class="wrap">They are in the trace, so <code>/branch</code> from a past branch is possible later; nobody has asked</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>The listing re-reads every trace</td><td class="wrap">About 1 ms per session (measurement 11). A cache keyed by size and mtime is the first fix</td><td class="mono"><span class="pill w">when it matters</span></td></tr>
+        <tr><td>A fork shares the workspace</td><td class="wrap">It is a conversation fork. Separate trees are git worktrees, GIT-3</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>Measurement 14&rsquo;s 32 sessions are not compared by <code>context_sha</code></td><td class="wrap">Their verdicts replay; the likely cause is an M11 change of canonical form, recorded here rather than fixed in passing</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">25</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them a position mistaken for a time</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">the first reply after a rewind is the old one</td><td class="wrap">A double still keys by turn alone. Every table built from a trace goes through <code>branched()</code> (R6)</td></tr>
+        <tr><td class="mono">replay diverges right after a rewind</td><td class="wrap"><code>RecordedControls</code> did not apply it, applied it at the wrong <code>after_exchange</code>, or did not set <code>oracle.branch</code> after applying</td></tr>
+        <tr><td class="mono">context_sha differs after a rewind</td><td class="wrap">The truncation is off: the state was captured after the message entered the history, or the anchor was not restored. Capture before the append</td></tr>
+        <tr><td class="mono">a restored CRLF file differs</td><td class="wrap">The snapshot stored text. Use <code>read_bytes()</code> (measurement 7)</td></tr>
+        <tr><td class="mono">a restored script will not run</td><td class="wrap">The restore renamed a temporary file into place without applying the recorded mode</td></tr>
+        <tr><td class="mono">restore to #2 brings back #4's version</td><td class="wrap"><code>plan()</code> took the latest snapshot, or walked the conversation path instead of time order</td></tr>
+        <tr><td class="mono">a created file survives the restore</td><td class="wrap">The snapshot for a file that did not exist was skipped instead of recorded as absent (measurement 4)</td></tr>
+        <tr><td class="mono">every restore asks about every file</td><td class="wrap"><code>last_written</code> is not persisted, so after a resume nothing counts as hx&rsquo;s. It belongs in the manifest (&sect;12)</td></tr>
+        <tr><td class="mono">the agent's deleted scratch files trigger the question</td><td class="wrap">The comparison is two-way. Compare against the target too (measurement 8)</td></tr>
+        <tr><td class="mono">the outside list is full of .pytest_cache</td><td class="wrap">The skip list is missing a cache directory; add it to <code>SKIP</code>, not to a filter in the menu</td></tr>
+        <tr><td class="mono">a message takes 150 ms longer to start</td><td class="wrap">The fingerprint is awaited before the model call. Await it before the first tool</td></tr>
+        <tr><td class="mono">the edit happened but there is no snapshot</td><td class="wrap">The hook runs after the write, or its error was swallowed. Snapshot before and fail closed (R1)</td></tr>
+        <tr><td class="mono">Esc feels slow again</td><td class="wrap">Esc Esc was bound as a two-key sequence, which makes every Esc wait. Time it by hand (&sect;17)</td></tr>
+        <tr><td class="mono">the parent's hash changed after a fork</td><td class="wrap">The parent was opened for append, or a <code>session_forked</code> marker was written into it. Read once as bytes (R8)</td></tr>
+        <tr><td class="mono">a fork cannot be replayed after its parent is deleted</td><td class="wrap">It referenced the parent instead of copying it</td></tr>
+        <tr><td class="mono">GC deleted a blob a fork still needed</td><td class="wrap">The sweep marked only the expired session&rsquo;s manifests. Mark from every remaining manifest</td></tr>
+        <tr><td class="mono">"/context" is wrong after a rewind</td><td class="wrap">The anchor was not restored with the history, so M5&rsquo;s projection counts the dropped turns</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">26</span>What M18 changes</h2>
+  <p class="sub">From a daily driver to power features</p>
+  <div class="measure">
+    <p>M17 ends phase B with v1: a session a person can steer, measure, interrupt and take back, recorded so that all of it replays. Phase C builds on that core and must not move it. M18 adds plan mode, task lists and questions. Plan mode is a permission mode enforced by the gate (read-only), plus one tool, <code>exit_plan(plan)</code>, whose approval dialog is the one M15 built and M17 reused. The milestone plan&rsquo;s thesis for it is &ldquo;planning is a permission mode plus one tool, not a second agent&rdquo;.</p>
+    <p>One thing to carry forward. M17 had to tell time apart from position. An exchange is when something happened, and a turn is where in the conversation it happened. Before a rewind existed, nothing had to distinguish them. Every later feature that lets the conversation move other than forward will meet the same question: a plan approved and then abandoned, a subagent resumed by id, a background task reporting into a turn that has since been rewound. The answer will be the same: append the event, derive the path, and key by both.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 17 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;9, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;5, &sect;8, &sect;11, TUI-6, OBS-1 and every P0 row for &sect;23) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M17, phase B), with Book chapters 3.3 and 1.8, and the reading in &sect;02.</p>
+  <p>Written before the build, against hx <code>ff5c1e7</code> (M16 merged, tagged <a href="https://github.com/ksypinro/hx/tree/m16"><code>m16</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions and from probes of the real tool layer, without a single model call. Code in this page is the design, not the build: where the build differs, notes marked &ldquo;Corrected after the build&rdquo; will say so.</p>
+</footer>
+
+</main>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m17-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod-list input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
