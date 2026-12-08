@@ -625,6 +625,13 @@ print mode, --permission-prompt stdio
     <span class="h">Why not leave the order and let extensions ask the gate?</span>
     <p>Each extension would have to remember to call <code>decide()</code> for each of its tools. The first one that forgot would be a hole, and nothing would show it. Moving the gate makes the safe behaviour the default for every extension written after this one: M19&rsquo;s skills from the workspace, M20&rsquo;s agents, M21&rsquo;s MCP tools. A tool the gate has no category for is <code>unlisted</code>, which every mode but bypass asks about and plan mode denies. That is the right default for something the gate does not know.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the gate, as built</span>
+      <p>The order is as designed: hooks, then the gate, then the extensions. The planning tools are category <code>read</code> with the rule <code>planning.&lt;name&gt;</code>, as this section says. The module map&rsquo;s &ldquo;a plan category&rdquo; was never built, because a separate category would have needed a row in every mode&rsquo;s table to say what <code>read</code> already says.</p>
+      <p>The extension cannot hold the session, because the CLI profile builds it before the session exists. So <code>_runner_stack</code> passes <code>session=self</code> to any wrap that accepts it, and other extensions&rsquo; wraps are called as before. Every local recording (3,496) replayed with M17&rsquo;s verdict, 0 different, after this step and again at the end.</p>
+    </div>
+  </div>
 </section>
 
 <section id="mode">
@@ -662,6 +669,13 @@ print mode, --permission-prompt stdio
   </div>
   <div class="measure">
     <p>Only crossing the plan boundary earns a note. Switching between <code>default</code> and <code>acceptEdits</code> does not, because nothing the model should do differently depends on it: the gate asks or does not, and the model never has to know. A note for every mode change would be a note the model learns to skip.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the note, as built</span>
+      <p>There is a second wording for plan mode. A session in plan mode whose tools do not include <code>exit_plan</code> (a profile without the planning extension, or a custom extension list) would otherwise be told to call a tool it does not have. Its note ends &ldquo;Research the task and give your plan as your reply&rdquo;. <code>note_text(notes, exit_plan=...)</code> chooses the wording from the session&rsquo;s tool list, which replay rebuilds, so the record needs nothing more.</p>
+      <p><code>/plan</code> with no task only switches the mode, and the note waits for the next message. Shift+Tab into plan shows the transient line described in &sect;17.</p>
+    </div>
   </div>
 </section>
 
@@ -719,6 +733,13 @@ print mode, --permission-prompt stdio
   <div class="note key">
     <span class="h">Headless plan mode is a feature, not a failure</span>
     <p><code>hx -p --permission-mode plan "how would you add negative amounts?"</code> has nobody to approve, so <code>exit_plan</code> returns <em>unattended</em>, the model gives its plan as its final reply, and the plan is print mode&rsquo;s <code>result</code>. That is a read-only, scriptable &ldquo;tell me how you would do it&rdquo;, and it cannot change a file whatever the model does. Approving on the caller&rsquo;s behalf is the one thing this branch must never do: the same rule as M12&rsquo;s headless ask.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the approval, as built</span>
+      <p><code>mode_told</code> is not set by the runner. <code>Session._run_tools</code> sets it when an <code>exit_plan</code> result is <code>ok</code>. Replay never runs the runner, so a runner that set it would leave a replayed session with the wrong <code>mode_told</code>, and a rewind or the next note would come out differently. It is the same rule the &ldquo;four details&rdquo; apply to the approved plan: what the session needs, it reads from the recorded result.</p>
+      <p>The <code>ask</code> payload for a plan carries the options too (<code>{plan, options}</code>), so the TUI, line mode and a stdio client all show the same three choices from one list. An unattended <code>plan_decided</code> records <code>answered: "none"</code>, so every <code>plan_decided</code> has the field.</p>
+    </div>
   </div>
 </section>
 
@@ -842,6 +863,13 @@ class PlanningRunner:
   <div class="measure">
     <p>The system note grows the system prompt by one line, and only for sessions that have the extension. <code>system_for()</code> guarantees that a session without extensions has M17&rsquo;s system prompt byte for byte, which is what keeps the Gym&rsquo;s <code>prefix_sha</code> unchanged.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the extension, as built</span>
+      <p>The words live in <code>ext/planning.py</code>, not in <code>evolve/components/tools/</code>. A component&rsquo;s hash is part of every session&rsquo;s identity (<code>components.versions</code>), so adding three components would have changed every Gym arm&rsquo;s digest, the opposite of K8. M10&rsquo;s loop can therefore not edit these words yet. Each parameter description gained an example (&ldquo;e.g. ...&rdquo;), because the lint requires one.</p>
+      <p>The signature is <code>extension(tools, *, live=False)</code>. A live extension gets <code>wrap(inner, session=None)</code>; replay passes <code>live=False</code> and rebuilds only the prefix. <code>--bare</code> keeps the planning tools: they are core behaviour, like the checkpoints, not customisation. M12&rsquo;s test that the CLI is configured exactly like the Gym now expects the CLI&rsquo;s extra planning extension, and says why.</p>
+    </div>
+  </div>
 </section>
 
 <section id="todo">
@@ -925,6 +953,13 @@ def check_items(items) -&gt; str | None:
   <div class="measure">
     <p>The person sees the list in two places. The footer folds <code>todo</code> calls from the event stream, as M15 requires of every footer value, and shows <code>tasks 2/5</code>. Ctrl+T shows or hides the whole list above the input line (&sect;17). Neither reads the session. Both read events, so <code>hx trace show</code> can draw the same list from the file.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the list on the screen, as built</span>
+      <p>The footer reads events only, and a conversation rewind changes the list without any <code>todo</code> call. So the <code>rewind</code> event carries <code>tasks</code>, the restored list, whenever there was or is one, and the footer folds it. <code>ConversationState</code> copies both the list and <code>mode_told</code>, as designed.</p>
+      <p>The forced-compaction test needed more history than expected. Compaction always keeps the newest six rounds, so the test runs eight <code>list_dir</code> rounds and forces compaction at turn 10.</p>
+    </div>
+  </div>
 </section>
 
 <section id="ask">
@@ -954,6 +989,12 @@ def check_items(items) -&gt; str | None:
   <div class="measure">
     <p>A dismissed question (Esc in the dialog) gets an answer the model can act on, rather than an error it might retry. The person declined to decide, so the model should decide and say what it chose. While the question waits, the exchange is in a tool call. An interrupt therefore lands where M11 put interrupts, and the call is repaired as interrupted, with no new case to handle.</p>
     <p>The <code>ask</code> callback is one function for both kinds of conversation, plans and questions: <code>ask(kind, payload) -&gt; Reply(choice, text, answered)</code>. The front end supplies it, as it supplies M13&rsquo;s permission approver. The TUI shows a dialog, line mode prints numbered options and reads a line, and print mode writes a <code>question_request</code> line (&sect;15). The Gym&rsquo;s plan arm answers automatically. A session with no <code>ask</code> has no <code>ask_user</code> tool (P6), and its <code>exit_plan</code> ends unattended.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: questions, as built</span>
+      <p><code>ask_user</code> in a session with no <code>ask</code> callback returns <code>error_kind: unattended</code>. P6 keeps the tool out of such sessions, so this is a guard, not a path anyone should take. Line mode requires a terminal on stdin, so its test drives a pseudo-terminal and answers each question as it appears.</p>
+    </div>
   </div>
 </section>
 
@@ -994,6 +1035,13 @@ def check_items(items) -&gt; str | None:
   <div class="measure">
     <p>The reminder never fires in the Gym. A Gym task is one exchange, so there is no &ldquo;between&rdquo;, and measurement 8 found no stale edit anywhere. Its tests are fixtures: a scripted session reads a file, the test edits it between two messages, and the second request must carry exactly that line. A file the agent itself rewrote with bash during the first exchange must <em>not</em> be named. After a resume <code>read_at</code> starts empty, as M11 decided, so there is nothing to remind about until the agent reads again.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the reminder, as built</span>
+      <p>The class is <code>Notes</code>, not <code>Reminders</code>, and replay&rsquo;s double is <code>RecordedNotes</code>. It produces both kinds of note, the mode note and <code>files_changed</code>, in one <code>take()</code>.</p>
+      <p>A rewind settles it again. The files a code restore writes are hx&rsquo;s own doing, not someone else&rsquo;s, so they must not be named in the next message. A file whose stat moved but whose hash did not (a touch) is not named either, which the test checks.</p>
+    </div>
+  </div>
 </section>
 
 <section id="print">
@@ -1026,6 +1074,12 @@ def check_items(items) -&gt; str | None:
         <tr><td class="mono">{"type": "user", "text": "/plan add negatives"}</td><td class="wrap" colspan="2">Plan mode, then the task as a message, with the mode note (&sect;08)</td><td class="wrap">As above</td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: print mode, as built</span>
+      <p><code>core/output.py</code> did not change. An unattended plan is the model&rsquo;s final reply, so it is already the result. A <code>question_response</code> whose id is not waiting is refused as <code>bad_input</code> (&ldquo;no question 'q_9' is waiting&rdquo;), like an unknown permission response.</p>
+    </div>
   </div>
 </section>
 
@@ -1142,6 +1196,13 @@ def test_a_skill_script_is_denied_in_plan_mode_and_runs_elsewhere():
       <li><strong>The suite:</strong> free, and under 5 minutes (NFR-6). Only the experiment of &sect;10 calls a model, and it is not in the suite.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tests, as measured</span>
+      <p>In the free suite <code>test_plan.py</code> took 2 s, <code>test_todo.py</code> 1 s, <code>test_ask.py</code> 4 s and <code>test_reminders.py</code> under a second. The five new TUI tests run inside <code>test_tui.py</code>, which takes 20 s in all. The free suite is 48 entries in 237 s. Every local recording, 3,582 by the end, gives M17&rsquo;s verdict. The 86 new ones are 84 identical sessions and 2 files that are not sessions (a workflow run and a header-only trace), the same class as the baseline&rsquo;s errors.</p>
+      <p><code>--plan on</code> refuses a task list that includes g6, for the reason in &sect;10. The snapshot records that its policy rates now count extension calls.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1233,6 +1294,12 @@ python evals/run.py --milestone M18 --tasks g1_single,g2_cross_file,g3_test_driv
     <li><label><input type="checkbox"><span class="txt"><b>Nothing else moved</b><span>Every recording&rsquo;s verdict as M17&rsquo;s; the Gym&rsquo;s first requests byte-identical; the policy-rate denominators recorded; the free suite under 5 minutes.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>The experiment (the hard question, P9)</b><span>The plan arm built and run on the scripted provider. The live run decided by you, and its result, or its absence, written in the README.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the definition of done, as built</span>
+      <p>Eleven of the twelve items are ticked in the README. The twelfth is the live experiment. The arm is built and runs end to end on the scripted provider, but the paid run (five tasks, two arms, ten seeds, about $0.60&ndash;$1) has not been made. The README therefore makes no claim yet that planning helps, and gives the two commands. Version 1.1.0 is in <code>pyproject.toml</code>.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -1292,7 +1359,7 @@ python evals/run.py --milestone M18 --tasks g1_single,g2_cross_file,g3_test_driv
 
 <footer class="measure">
   <p>Milestone 18 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;3, &sect;5, &sect;7, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;9, &sect;10, &sect;12, TUI-6) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M18), with Book chapters 3.5, 3.2 and 1.7, and the reading in &sect;02.</p>
-  <p>Written before the build, against hx <code>1d82863</code> (M17 merged, tagged <a href="https://github.com/ksypinro/hx/tree/m17"><code>m17</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions, re-judged by today&rsquo;s gate with nothing executed, without a single model call. Code on this page is the design, not the build: where the build differs, notes marked &ldquo;Corrected after the build&rdquo; will say so. Previous: <a href="m17-checkpoints-rewind.html">M17 &mdash; Checkpoints and rewind</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>75f9d71</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m18"><code>m18</code></a>, version 1.1.0. The design above was written before the build against <code>1d82863</code> (M17 merged), and its line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions, re-judged by today&rsquo;s gate with nothing executed, without a single model call. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: the planning tools as reads and the session passed to the wrap, a second wording of the plan note, <code>mode_told</code> set from the recorded result, the tool words kept out of the components, the task list on the rewind event, the guard on <code>ask_user</code>, <code>Notes</code> settled again by a rewind, print mode, the test timings, and the experiment not yet run. The README&rsquo;s &ldquo;Definition of done for M18&rdquo; has every number. Previous: <a href="m17-checkpoints-rewind.html">M17 &mdash; Checkpoints and rewind</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
