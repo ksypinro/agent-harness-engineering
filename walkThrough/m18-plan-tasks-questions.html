@@ -1,0 +1,1389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Milestone 18 — Plan Mode, Tasks and Questions</title>
+<meta name="description" content="hx CLI track, milestone 18: plan mode as policy enforced by the gate for every tool, an exit_plan tool whose approval is recorded, a todo task list that survives compaction, rewind and resume, an ask_user tool that exists only when someone can answer, a reminder when a file the agent read changes between messages, and a Gym experiment that measures whether planning first pays.">
+<style>
+:root{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+    --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+    --rule:#2A313C; --rule-2:#3A4351;
+    --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+    --pass:#77C48D; --pass-soft:#16281C;
+    --fail:#E8887B; --fail-soft:#2C1A18;
+    --warn:#D6A64A; --warn-soft:#2A2114;
+    --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101318; --surface:#161A21; --surface-2:#1D222B; --panel:#191E26;
+  --ink:#E6E9EF; --ink-2:#B0B8C6; --ink-3:#7F8896;
+  --rule:#2A313C; --rule-2:#3A4351;
+  --accent:#8FAAF5; --accent-2:#B3C4FA; --accent-soft:#1C2740;
+  --pass:#77C48D; --pass-soft:#16281C;
+  --fail:#E8887B; --fail-soft:#2C1A18;
+  --warn:#D6A64A; --warn-soft:#2A2114;
+  --t-c:#6E7887; --t-s:#7FC4B4; --t-k:#8FAAF5; --t-n:#D6A64A;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -14px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --ground:#F5F6F8; --surface:#FFFFFF; --surface-2:#EBEEF3; --panel:#F0F2F6;
+  --ink:#15181D; --ink-2:#454C58; --ink-3:#727A88;
+  --rule:#D8DDE5; --rule-2:#C3CAD5;
+  --accent:#2B4CC4; --accent-2:#1B3491; --accent-soft:#E4E9FA;
+  --pass:#3F7D4F; --pass-soft:#E4EFE6;
+  --fail:#B03A2E; --fail-soft:#F7E5E2;
+  --warn:#8A5A0B; --warn-soft:#FAF0DC;
+  --t-c:#7A8494; --t-s:#2A6E63; --t-k:#2B4CC4; --t-n:#8A5A0B;
+  --shadow:0 1px 2px rgba(21,24,29,.05),0 8px 24px -12px rgba(21,24,29,.16);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font:400 17px/1.62 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  font-feature-settings:"kern","liga";
+}
+.serif{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+.mono,code,pre,kbd{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,"JetBrains Mono",Consolas,monospace}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 28px;display:grid;grid-template-columns:214px minmax(0,1fr);gap:52px;align-items:start}
+@media (max-width:940px){.shell{grid-template-columns:1fr;gap:0;padding:0 20px}}
+
+.rail{position:sticky;top:0;padding:44px 0 60px;max-height:100vh;overflow-y:auto}
+@media (max-width:940px){.rail{position:static;max-height:none;padding:28px 0 0}}
+.rail-label{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:14px;
+}
+#toc{display:flex;flex-direction:column;gap:1px}
+#toc a{
+  display:flex;gap:10px;align-items:baseline;padding:5px 9px;border-radius:6px;
+  font-size:13.5px;line-height:1.35;color:var(--ink-3);text-decoration:none;border:none;
+  transition:color .12s,background .12s;
+}
+#toc a .n{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;color:var(--rule-2);flex:none;font-weight:600}
+#toc a:hover{color:var(--ink-2);background:var(--surface-2)}
+#toc a.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+#toc a.on .n{color:var(--accent)}
+
+main{padding:44px 0 90px;min-width:0}
+.measure{max-width:70ch}
+header{margin-bottom:14px}
+.badge{
+  display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:var(--accent);
+  background:var(--accent-soft);padding:4px 10px;border-radius:5px;margin-bottom:18px;
+}
+h1{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:clamp(31px,4.6vw,45px);line-height:1.1;letter-spacing:-.021em;font-weight:600;
+  margin:0 0 16px;text-wrap:balance;
+}
+.standfirst{font-size:19.5px;line-height:1.5;color:var(--ink-2);margin:0 0 26px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:0 0 8px;padding:16px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta div{padding-right:34px}
+.meta dt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin-bottom:3px}
+.meta dd{margin:0;font-size:15px;font-weight:600}
+
+figure{margin:34px 0 8px;padding:22px 20px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:11px;box-shadow:var(--shadow)}
+figure svg{display:block;width:100%;height:auto}
+figcaption{margin-top:14px;font-size:13.5px;line-height:1.5;color:var(--ink-3);max-width:68ch}
+
+section{padding-top:40px;margin-top:16px}
+h2{
+  font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  font-size:27px;line-height:1.2;letter-spacing:-.013em;font-weight:600;margin:0 0 4px;
+  display:flex;gap:13px;align-items:baseline;text-wrap:balance;
+}
+.hn{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--rule-2);font-weight:700;flex:none}
+.sub{color:var(--ink-3);font-size:15px;margin:0 0 26px;padding-left:0}
+h3{font-size:18.5px;line-height:1.35;font-weight:600;letter-spacing:-.006em;margin:38px 0 10px;text-wrap:balance}
+h4{font-size:15px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 17px}
+.measure li{margin:0 0 9px}
+ul,ol{padding-left:21px;margin:0 0 17px}
+strong{font-weight:600}
+em{font-style:italic}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+hr{border:none;border-top:1px solid var(--rule);margin:44px 0}
+code{font-size:.885em;background:var(--surface-2);padding:1.5px 5px;border-radius:4px;color:var(--ink)}
+.lede{font-size:18.5px;line-height:1.58;color:var(--ink-2)}
+.lede:first-letter{
+  float:left;font-family:ui-serif,"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:3.1em;line-height:.84;font-weight:600;margin:.06em .1em 0 0;color:var(--accent);
+}
+
+.file{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:30px 0 0;padding:8px 14px;background:var(--surface-2);
+  border:1px solid var(--rule);border-bottom:none;border-radius:8px 8px 0 0;
+}
+.file .path{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ink-2);letter-spacing:-.01em}
+.file .tag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;flex:none}
+@media (max-width:560px){.file{flex-wrap:wrap;gap:2px 12px}.file .path{min-width:0;overflow-wrap:anywhere}}
+pre{
+  margin:0 0 4px;padding:17px 18px;background:var(--panel);border:1px solid var(--rule);
+  border-radius:0 0 8px 8px;overflow-x:auto;font-size:13px;line-height:1.62;
+  color:var(--ink);tab-size:4;
+}
+.file + pre{border-top-color:var(--rule)}
+pre.solo{border-radius:8px;margin-top:24px}
+pre code{background:none;padding:0;font-size:inherit}
+.t-c{color:var(--t-c);font-style:italic}
+.t-s{color:var(--t-s)}
+.t-k{color:var(--t-k)}
+.t-n{color:var(--t-n)}
+
+.note{
+  margin:28px 0;padding:17px 19px;border-radius:9px;border:1px solid var(--rule);
+  background:var(--surface);font-size:15.5px;line-height:1.56;
+}
+.note .h{
+  font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.11em;
+  text-transform:uppercase;font-weight:700;margin-bottom:7px;display:block;
+}
+.note p:last-child{margin-bottom:0}
+.note.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.note.warn .h{color:var(--warn)}
+.note.key{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent)}
+.note.key .h{color:var(--accent)}
+.note.pass{background:var(--pass-soft);border-color:color-mix(in srgb,var(--pass) 30%,transparent)}
+.note.pass .h{color:var(--pass)}
+.note.danger{background:var(--fail-soft);border-color:color-mix(in srgb,var(--fail) 32%,transparent)}
+.note.danger .h{color:var(--fail)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:14px;margin:26px 0}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:9px;padding:18px 19px;box-shadow:var(--shadow)}
+.card .k{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:9px}
+.card h4{margin:0 0 7px;font-size:16px}
+.card p{font-size:14.5px;line-height:1.53;color:var(--ink-2);margin:0}
+.card p + p{margin-top:9px}
+
+.tw{overflow-x:auto;margin:26px 0;border:1px solid var(--rule);border-radius:9px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+th{
+  text-align:left;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;
+  padding:12px 16px;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+td{padding:12px 16px;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.wrap{white-space:normal}
+.pill{display:inline-block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;font-weight:700;padding:2.5px 8px;border-radius:5px;letter-spacing:.03em}
+.pill.m{background:var(--accent-soft);color:var(--accent)}
+.pill.p{background:var(--pass-soft);color:var(--pass)}
+.pill.f{background:var(--fail-soft);color:var(--fail)}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+
+.dod{list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:2px}
+.dod li{margin:0}
+.dod label{
+  display:flex;gap:13px;align-items:flex-start;padding:13px 16px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dod label:hover{border-color:var(--rule-2)}
+.dod input{margin:3px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.dod input:checked ~ .txt{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2)}
+.dod .txt{font-size:15.5px;line-height:1.5}
+.dod .txt code{font-size:.87em}
+.dod .txt b{display:block;font-weight:600;margin-bottom:2px}
+.dod .txt span{color:var(--ink-3);font-size:14px}
+.progress{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:13.5px;color:var(--ink-3)}
+.bar{flex:1;height:5px;background:var(--surface-2);border-radius:100px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:100px;transition:width .3s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.term{
+  margin:26px 0;border-radius:9px;overflow:hidden;border:1px solid var(--rule-2);
+  background:var(--panel);box-shadow:var(--shadow);
+}
+.term .bar2{display:flex;gap:6px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+.term .bar2 i{width:10px;height:10px;border-radius:100px;background:var(--rule-2)}
+.term pre{margin:0;border:none;border-radius:0;background:none;font-size:12.5px;line-height:1.72}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+.dim{color:var(--ink-3)}
+.hi{color:var(--accent);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+
+.flow{counter-reset:f;list-style:none;padding:0;margin:22px 0}
+.flow li{counter-increment:f;position:relative;padding:0 0 0 38px;margin:0 0 12px}
+.flow li::before{content:counter(f);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:100px;background:var(--accent-soft);color:var(--accent);font:700 12px/24px ui-monospace,"SF Mono",Menlo,monospace;text-align:center}
+.vt{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px}
+footer{border-top:1px solid var(--rule);margin-top:80px;padding-top:26px;font-size:14px;color:var(--ink-3)}
+footer p{margin:0 0 8px}
+@media (max-width:560px){main p code,main li code,h2 code{overflow-wrap:anywhere}}
+kbd{font-size:.8em;padding:1px 6px;border:1px solid var(--rule-2);border-bottom-width:2px;border-radius:4px;background:var(--surface);color:var(--ink);white-space:nowrap}
+.term pre.live{background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel));border-top:1px dashed var(--accent)}
+.term .lbl{display:block;padding:6px 18px 0;font:700 9.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.term .lbl.lv{color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 70%,var(--panel))}
+.ft{color:var(--ink-3);border-top:1px solid var(--rule-2);display:inline-block;width:100%}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <div class="rail-label">Milestone 18</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Planning is a mode</span></a>
+    <a href="#read"><span class="n">02</span><span>The one-day read</span></a>
+    <a href="#words"><span class="n">03</span><span>Words to agree on</span></a>
+    <a href="#baseline"><span class="n">04</span><span>Where M17 leaves you</span></a>
+    <a href="#measure"><span class="n">05</span><span>Measure before you build</span></a>
+    <a href="#design"><span class="n">06</span><span>The design on one page</span></a>
+    <a href="#gate"><span class="n">07</span><span>Step 1: the gate sees every tool</span></a>
+    <a href="#mode"><span class="n">08</span><span>Step 2: plan mode, announced</span></a>
+    <a href="#exit"><span class="n">09</span><span>Step 3: exit_plan and the approval</span></a>
+    <a href="#proof"><span class="n">10</span><span>The hard question</span></a>
+    <a href="#ext"><span class="n">11</span><span>Step 4: one extension, three tools</span></a>
+    <a href="#todo"><span class="n">12</span><span>Step 5: the task list</span></a>
+    <a href="#ask"><span class="n">13</span><span>Step 6: ask_user</span></a>
+    <a href="#remind"><span class="n">14</span><span>Step 7: the file-changed reminder</span></a>
+    <a href="#print"><span class="n">15</span><span>Step 8: print mode and stream-json</span></a>
+    <a href="#replay"><span class="n">16</span><span>Step 9: replay and the record</span></a>
+    <a href="#tui"><span class="n">17</span><span>Step 10: the screen</span></a>
+    <a href="#contract"><span class="n">18</span><span>The contract grows</span></a>
+    <a href="#tests"><span class="n">19</span><span>The tests</span></a>
+    <a href="#e2e"><span class="n">20</span><span>A session, end to end</span></a>
+    <a href="#run"><span class="n">21</span><span>Running the milestone</span></a>
+    <a href="#dod"><span class="n">22</span><span>Definition of done</span></a>
+    <a href="#sins"><span class="n">23</span><span>Deliberate shortcuts</span></a>
+    <a href="#trouble"><span class="n">24</span><span>Troubleshooting</span></a>
+    <a href="#next"><span class="n">25</span><span>What M19 changes</span></a>
+  </nav>
+</aside>
+
+<main>
+
+<header class="measure">
+  <span class="badge">M18 · Plan mode, tasks and questions</span>
+  <h1>Planning is a permission mode plus one tool, not a second agent</h1>
+  <p class="standfirst">M17 made hx safe to use every day: whatever the agent does can be taken back. Phase C makes it better at the work itself, and it starts with the three ways a person and an agent agree on what to do. In <em>plan mode</em> the agent may only read. When it knows what it would change, it presents a plan with <code>exit_plan</code>, and a person approves it or sends it back. A <em>task list</em> (<code>todo</code>) shows the steps of a long job as the agent works through them, and it survives compaction, rewind and resume. <code>ask_user</code> lets the agent ask a multiple-choice question in the middle of an exchange instead of guessing. A small fourth piece tells the agent when a file it read was changed by someone else between messages. None of this needs a new loop or a new agent. Plan mode already exists in M13&rsquo;s gate, and M18 turns it into a workflow. The hard part is that each of these is a conversation between a model and a person, and every one has to be recorded so that replay can reproduce it without either of them. One measurement shaped the milestone: the gate that is supposed to keep plan mode read-only never sees the <code>skill</code> tool. Of the 837 skill calls on record, 437 ran a script.</p>
+  <dl class="meta">
+    <div><dt>Read</dt><dd>1 day</dd></div>
+    <div><dt>Build</dt><dd>6&ndash;8 days</dd></div>
+    <div><dt>Measured first</dt><dd>813 sessions, 16,645 calls through the plan-mode gate</dd></div>
+    <div><dt>Spec</dt><dd>PLN-1&middot;2&middot;3, TOOL-4&middot;5, CTX-7, CMD-2 (/plan), TUI-6 (Ctrl+T)</dd></div>
+  </dl>
+</header>
+
+<figure>
+<svg viewBox="0 0 720 478" role="img" aria-label="Planning as a permission mode plus one tool. One session, one agent, the same prompt and tools: plan mode allows read_file, grep, list_dir and read-only bash; the agent calls exit_plan with its plan; a person approves it or keeps planning; then the session runs in acceptEdits or default, where it edits, writes and runs tests. The mode is policy in the gate, the prompt and tool list never change, and the approval is recorded. Replaying 16,645 recorded calls through the plan-mode gate: read_file 7,263 allowed, list_dir 1,607, grep 646; bash 346 allowed and 3,026 denied; edit_file and write_file 2,913 denied; skill 837 calls, of which 400 load text and 437 run a script, which the gate never saw before M18 and denies after it. Three pieces of state the person can see, kept by the harness: the todo task list, sent whole on every call, which survives compaction, rewind and resume; ask_user, a multiple-choice question offered only when someone can answer; and a reminder when a file the agent read changed between messages, recorded. Measurements: the first write comes at turn 5 at the median after 7 reads, and 21 percent of a session's cost is spent before it; the three tools cost about 746 tokens a request, 10 percent of a median request, cached, and the Gym gets none of them; there were 0 stale-file edits in 3,410 traces; plan versus no plan is a live experiment of about 100 sessions costing under one dollar.">
+<g font-family="ui-monospace,SF Mono,Menlo,monospace">
+<text x="18" y="20" font-size="11.5" font-weight="700" fill="var(--ink)">Planning is a permission mode plus one tool, not a second agent</text>
+<text x="18" y="36" font-size="9.5" fill="var(--ink-3)">one session: plan mode, a plan a person approves, then the work</text>
+
+<text x="18" y="60" font-size="9" font-weight="700" fill="var(--ink-2)">ONE SESSION · ONE AGENT · THE SAME PROMPT AND TOOLS THROUGHOUT</text>
+<rect x="18" y="68" width="170" height="36" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="103" y="82" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--accent)">plan mode</text>
+<text x="103" y="96" font-size="7.5" text-anchor="middle" fill="var(--accent)">read · grep · list · read-only bash</text>
+<text x="194" y="90" font-size="10" fill="var(--ink-3)">→</text>
+<rect x="206" y="68" width="112" height="36" rx="5" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="262" y="82" font-size="8.5" text-anchor="middle" fill="var(--ink)">exit_plan(plan)</text>
+<text x="262" y="96" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">the one new step</text>
+<text x="324" y="90" font-size="10" fill="var(--ink-3)">→</text>
+<rect x="336" y="68" width="160" height="36" rx="5" fill="var(--warn-soft)" stroke="var(--warn)"/>
+<text x="416" y="82" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--warn)">a person decides</text>
+<text x="416" y="96" font-size="7.5" text-anchor="middle" fill="var(--warn)">approve · keep planning</text>
+<text x="502" y="90" font-size="10" fill="var(--ink-3)">→</text>
+<rect x="514" y="68" width="188" height="36" rx="5" fill="var(--pass-soft)" stroke="var(--pass)"/>
+<text x="608" y="82" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--pass)">acceptEdits or default</text>
+<text x="608" y="96" font-size="7.5" text-anchor="middle" fill="var(--pass)">edit · write · run the tests</text>
+<text x="18" y="122" font-size="8" fill="var(--ink-3)">the mode lives in the gate; the prompt and the tool list never change (the prefix stays put); the approval is recorded</text>
+
+<line x1="18" y1="134" x2="702" y2="134" stroke="var(--rule)"/>
+<text x="18" y="152" font-size="9" font-weight="700" fill="var(--ink-2)">WHAT THE GATE ALLOWS IN PLAN MODE · 16,645 recorded calls replayed through it</text>
+<text x="18" y="172" font-size="8" fill="var(--ink-2)">read_file</text>
+<rect x="104" y="164" width="420" height="10" rx="2" fill="var(--pass)" opacity="0.8"/>
+<text x="530" y="172" font-size="8" fill="var(--ink-2)">7,263 allowed</text>
+<text x="18" y="188" font-size="8" fill="var(--ink-2)">list_dir · grep</text>
+<rect x="104" y="180" width="130" height="10" rx="2" fill="var(--pass)" opacity="0.8"/>
+<text x="240" y="188" font-size="8" fill="var(--ink-2)">2,253 allowed</text>
+<text x="18" y="204" font-size="8" fill="var(--ink-2)">bash</text>
+<rect x="104" y="196" width="20" height="10" rx="2" fill="var(--pass)" opacity="0.8"/>
+<rect x="124" y="196" width="175" height="10" rx="2" fill="var(--fail)" opacity="0.75"/>
+<text x="305" y="204" font-size="8" fill="var(--ink-2)">346 allowed (ls, cat, grep) · 3,026 denied (90%)</text>
+<text x="18" y="220" font-size="8" fill="var(--ink-2)">edit · write</text>
+<rect x="104" y="212" width="168" height="10" rx="2" fill="var(--fail)" opacity="0.75"/>
+<text x="278" y="220" font-size="8" fill="var(--ink-2)">2,913 denied</text>
+<text x="18" y="236" font-size="8" fill="var(--ink-2)">skill</text>
+<rect x="104" y="228" width="23" height="10" rx="2" fill="var(--pass)" opacity="0.8"/>
+<rect x="127" y="228" width="25" height="10" rx="2" fill="var(--warn)" opacity="0.85"/>
+<text x="158" y="236" font-size="8" fill="var(--warn)">400 load text · 437 RUN A SCRIPT: never judged before M18, denied after</text>
+<text x="18" y="254" font-size="8" fill="var(--ink-3)">extension tools sit above the gate (M7's order), so plan mode never saw them: M18 moves the gate above every tool</text>
+
+<line x1="18" y1="266" x2="702" y2="266" stroke="var(--rule)"/>
+<text x="18" y="284" font-size="9" font-weight="700" fill="var(--ink-2)">STATE THE PERSON CAN SEE, KEPT BY THE HARNESS</text>
+<rect x="18" y="292" width="220" height="48" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="128" y="308" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--ink)">todo: the whole list, every call</text>
+<text x="128" y="322" font-size="7.5" text-anchor="middle" fill="var(--ink-2)">survives compaction, rewind, resume</text>
+<text x="128" y="334" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">Ctrl+T shows it · the footer counts it</text>
+<rect x="250" y="292" width="220" height="48" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="360" y="308" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--ink)">ask_user: a choice, mid-exchange</text>
+<text x="360" y="322" font-size="7.5" text-anchor="middle" fill="var(--ink-2)">offered only when someone can answer</text>
+<text x="360" y="334" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">the answer is the tool result</text>
+<rect x="482" y="292" width="220" height="48" rx="6" fill="var(--panel)" stroke="var(--rule-2)"/>
+<text x="592" y="308" font-size="8.5" text-anchor="middle" font-weight="700" fill="var(--ink)">a file you read changed</text>
+<text x="592" y="322" font-size="7.5" text-anchor="middle" fill="var(--ink-2)">checked between messages, by stat</text>
+<text x="592" y="334" font-size="7.5" text-anchor="middle" fill="var(--ink-3)">recorded, so replay says it too</text>
+
+<rect x="18" y="356" width="684" height="40" rx="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
+<text x="360" y="372" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">/plan or Shift+Tab → research → exit_plan → approved → todo → work → ask when stuck</text>
+<text x="360" y="387" font-size="9" font-weight="700" text-anchor="middle" fill="var(--accent)">headless, with nobody to approve, the plan itself is the answer</text>
+
+<line x1="18" y1="410" x2="702" y2="410" stroke="var(--rule)"/>
+<text x="18" y="428" font-size="9.5" font-weight="700" fill="var(--ink-2)">measured before the build (§05), offline and free</text>
+<text x="30" y="445" font-size="8.5" fill="var(--ink-2)">first write at turn 5 (median), after 7 reads · 21% of a session's cost is spent before it</text>
+<text x="30" y="460" font-size="8.5" fill="var(--ink-2)">the three tools: ~746 tokens a request (10% of a median one), cached · the Gym gets none of them</text>
+<text x="30" y="475" font-size="8.5" fill="var(--ink-2)">0 stale-file edits in 3,410 traces · plan vs. no plan: a live experiment, ~100 sessions, under $1</text>
+</g>
+</svg><figcaption>The whole milestone in one picture. Plan mode is a row of M13&rsquo;s mode table, and the only new step is the tool that ends it. The bars are every call the recorded sessions made, re-judged by today&rsquo;s gate in plan mode. A session in plan mode keeps its reads and loses nearly all of its shell. The gate never sees the <code>skill</code> tool at all, which is the first thing to fix. Below are the three pieces of state the harness keeps where a person can see them. All the numbers were measured before any M18 code was written (&sect;05).</figcaption>
+</figure>
+
+<section id="why">
+  <h2><span class="hn">01</span>Planning is a mode</h2>
+  <p class="sub">Milestone plan M18 · Spec PLN-1, PLN-2, PLN-3, TOOL-4, TOOL-5, CTX-7, CMD-2 (/plan), TUI-6 (Ctrl+T) · Book 3.5, 3.2</p>
+  <div class="measure">
+    <p class="lede">The analysis of Claude Code (<a href="../hx-cli/01-claude-code-analysis.md">Part 1</a>, &sect;7) makes one claim about planning that this milestone is built on: &ldquo;plan mode is a <em>permission mode</em>, not a separate agent&rdquo;. Reads and read-only shell commands are allowed, and the gate blocks writes. The model researches, then calls a tool with a plan that a person approves. &ldquo;The lesson: plan mode is policy plus one tool. It needs no new loop.&rdquo; The same section adds the two companions that phase C begins with: a task list the UI shows, which survives compaction and resume, and a multiple-choice question the model can ask mid-turn, &ldquo;unavailable when nobody can answer&rdquo;.</p>
+    <p>The milestone plan states the thesis: <em>planning is a permission mode plus one tool, not a second agent</em>. hx has built the other kind already. M8&rsquo;s initializer is a second agent with its own prompt and its own tools, and it writes <code>.hx/features.json</code> for the coder shifts that follow. It is the right design for a build that outlives many context windows (Book 3.2). For a person at a prompt who wants to see the approach before the agent touches anything, it is far too heavy. The same agent, the same prompt, the same tools and a narrower gate cover that case, because M13 already put the narrow gate in place.</p>
+    <p>Three properties follow, and they are where the work is:</p>
+    <ul>
+      <li><strong>A plan is approved by someone, on the record.</strong> The agent cannot approve its own plan, and replay cannot ask a person. So the approval has to be a recorded fact: a tool result that says what was decided, and a <code>mode_changed</code> event that says what changed because of it.</li>
+      <li><strong>The harness keeps the state a person sees.</strong> A task list that lived only in the model&rsquo;s context would vanish at the first compaction and reappear wrong after a rewind. The list is kept by the harness, from the model&rsquo;s own calls, in a form that compaction protects, a rewind rolls back and replay rebuilds.</li>
+      <li><strong>A question goes to whoever can answer it, or is not offered.</strong> <code>ask_user</code> exists only in sessions where a person, or a program standing in for one, can reply. A tool that can only fail teaches the model to stop using it.</li>
+    </ul>
+    <p>The milestone plan names what it teaches: Book 3.5&rsquo;s planner, generator and evaluator, here inside one session, and Book 3.2&rsquo;s initializer and coder split, as the contrast. It also sets a hard question that cannot be answered by building alone: <em>is a plan written in plan mode measurably better than starting straight away?</em> &sect;10 designs the experiment that answers it.</p>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="k">Pillar 1 · PLN-1</div><h4>Plan mode is policy</h4><p>Every tool call passes the gate, extension tools included. In plan mode only reads, read-only shell and the planning tools run (&sect;07, &sect;08).</p></div>
+    <div class="card"><div class="k">Pillar 2 · PLN-1</div><h4>exit_plan, approved on the record</h4><p>One tool presents the plan. A person approves it into <code>acceptEdits</code> or <code>default</code>, or sends it back with feedback. Headless, the plan is the answer (&sect;09).</p></div>
+    <div class="card"><div class="k">Pillar 3 · PLN-2, TOOL-4</div><h4>A task list that lasts</h4><p><code>todo</code> takes the whole list every time. The harness keeps it, the footer counts it, Ctrl+T shows it, and it survives compaction, rewind and resume (&sect;12).</p></div>
+    <div class="card"><div class="k">Pillar 4 · PLN-3, TOOL-5, CTX-7</div><h4>Questions and reminders</h4><p><code>ask_user</code> asks mid-exchange, and only when someone can answer. A file changed between messages is pointed out, by the record (&sect;13, &sect;14).</p></div>
+  </div>
+  <div class="note key">
+    <span class="h">What M18 deliberately does not build</span>
+    <p>It does not plan with one model and work with another, Claude Code&rsquo;s <code>opusplan</code>; M16&rsquo;s <code>/model</code> already switches by hand. There is no <code>/autopilot</code> (PLN-4, a P2 exercise), no background tasks (<code>/tasks</code> and Ctrl+B are M20&rsquo;s), and no task list shared between sessions. Plans are not written to files: a plan lives in the trace, where the tool call that presented it is. No model grades a plan&rsquo;s quality. And there is no <code>auto</code> mode with a classifier (PRM-9, P2). Plan mode is the mode a person chooses, and nothing switches into it on its own.</p>
+  </div>
+</section>
+
+<section id="read">
+  <h2><span class="hn">02</span>The one-day read</h2>
+  <p class="sub">What to read before writing code, and what each piece is for</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Read</th><th>Why, for this milestone</th><th class="mono">Time</th></tr></thead>
+      <tbody>
+        <tr><td><a href="../Book/3-5-planner-generator-evaluator.html">Book 3.5, planner, generator, evaluator</a></td><td class="wrap">The three roles, and what each buys. In M18 they live inside one session: the agent plans, a person evaluates the plan, the same agent builds.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="../Book/3-2-the-initializer-coder-split.html">Book 3.2, the initializer&ndash;coder split</a></td><td class="wrap">The heavyweight version that M8 built: decompose once into a durable feature list. Read it for when a second agent <em>is</em> the right answer.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="../Book/1-7-the-policy-engine.html">Book 1.7, the policy engine</a></td><td class="wrap">Why a mode belongs in the gate rather than in the prompt: the model is never trusted to enforce policy on itself.</td><td class="mono">30 m</td></tr>
+        <tr><td><a href="m13-settings-trust-permissions.html">The M13 walkthrough</a> and <a href="m7-skills-subagent.html">the M7 walkthrough</a></td><td class="wrap">The mode table, where <code>plan</code> already is, and the extension mechanism, which puts extension tools <em>above</em> the gate. &sect;07 changes that order.</td><td class="mono">1 h</td></tr>
+        <tr><td><a href="m5-compaction.html">The M5 walkthrough</a> and <a href="m17-checkpoints-rewind.html">the M17 walkthrough</a></td><td class="wrap">The protected ledger that survives compaction, and the conversation state a rewind puts back. The task list joins both.</td><td class="mono">45 m</td></tr>
+        <tr><td><a href="m15-interactive-prompt.html">The M15 walkthrough</a></td><td class="wrap">Dialogs that arm after 400 ms, the stream-json approver, steers delivered at batch boundaries. The plan and question dialogs reuse all three.</td><td class="mono">30 m</td></tr>
+        <tr><td><a href="../hx-cli/01-claude-code-analysis.md">CLI track Part 1</a>, &sect;5, &sect;7</td><td class="wrap">Plan mode as a permission mode, the task list, AskUserQuestion, and what Claude Code&rsquo;s plan mode allows.</td><td class="mono">15 m</td></tr>
+        <tr><td><a href="../hx-cli/02-spec.md">CLI track Part 2</a>, &sect;9, &sect;10, &sect;12</td><td class="wrap">PLN-1&ndash;3, TOOL-4&ndash;5 and CTX-7, with their acceptance checks: zero writes in plan mode across the Gym, a list that survives a forced compaction verbatim, a question tested through stream-json.</td><td class="mono">20 m</td></tr>
+        <tr><td>Wang et al., <em>Plan-and-Solve Prompting</em> (ACL 2023)</td><td class="wrap">The prompting result behind &ldquo;plan first&rdquo;: asking a model to devise a plan before solving improves zero-shot reasoning. M18 asks whether that holds for an agent with tools, and measures it rather than assuming it.</td><td class="mono">30 m</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="hn">03</span>Words to agree on</h2>
+  <p class="sub">The vocabulary of the milestone. &ldquo;Task&rdquo; already means two other things in hx, so read this table.</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Word</th><th>Meaning in hx</th><th>Not to be confused with</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">plan mode</td><td class="wrap">The permission mode <code>plan</code> (M13): reads, read-only shell and the planning tools are allowed; everything else is denied by the gate.</td><td class="wrap">A separate agent (M8&rsquo;s initializer) or a different prompt. Nothing about the request changes.</td></tr>
+        <tr><td class="mono">plan</td><td class="wrap">The Markdown the agent passes to <code>exit_plan</code>: what it will change, where, and how it will check.</td><td class="wrap">M8&rsquo;s <code>.hx/features.json</code>, a durable file other sessions read. A plan lives in the trace.</td></tr>
+        <tr><td class="mono">approval</td><td class="wrap">A person&rsquo;s answer to <code>exit_plan</code>: approve into <code>acceptEdits</code>, approve into <code>default</code>, or keep planning, with feedback.</td><td class="wrap">A permission approval (M13), which allows one call. An approval changes the mode for every call that follows.</td></tr>
+        <tr><td class="mono">unattended</td><td class="wrap">The outcome of <code>exit_plan</code> when nobody can approve: the plan is recorded and returned, and the session stays in plan mode.</td><td class="wrap">A rejection. Nobody said no; nobody was there.</td></tr>
+        <tr><td class="mono">task list, item</td><td class="wrap">What <code>todo</code> sets: an ordered list of items, each with <code>content</code> and a <code>status</code> of <code>pending</code>, <code>in_progress</code> or <code>completed</code>.</td><td class="wrap">A Gym <em>task</em> (g1&ndash;g6), M8&rsquo;s <em>features</em>, and M20&rsquo;s background <em>tasks</em> (<code>/tasks</code>).</td></tr>
+        <tr><td class="mono">question</td><td class="wrap">What <code>ask_user</code> asks: one question with two to four options. The answer is an option, or the person&rsquo;s own words.</td><td class="wrap">A permission ask. A question is the model&rsquo;s; an ask is the gate&rsquo;s.</td></tr>
+        <tr><td class="mono">mode note</td><td class="wrap">One line at the start of the next message saying the mode changed: how the model learns it is in plan mode without the prompt moving.</td><td class="wrap">The system prompt. Changing the prompt mid-session would move the cached prefix (PR-3).</td></tr>
+        <tr><td class="mono">reminder</td><td class="wrap">One line at the start of the next message naming files the agent read that changed on disk between messages (CTX-7).</td><td class="wrap">M17&rsquo;s &ldquo;changed outside&rdquo; list, which is for a person rewinding. A reminder is for the model.</td></tr>
+        <tr><td class="mono">planning extension</td><td class="wrap">The M7-style extension that adds <code>exit_plan</code>, <code>todo</code> and <code>ask_user</code> to a session&rsquo;s tool list, fixed when the session opens.</td><td class="wrap">Core tools (M2). Core tools are in every session, the Gym&rsquo;s included; these are not.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="baseline">
+  <h2><span class="hn">04</span>Where M17 leaves you</h2>
+  <p class="sub">Plan mode exists; nothing leads out of it. References are to hx <code>1d82863</code> (M17 merged).</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What exists</th><th>Where</th><th>What M18 does with it</th></tr></thead>
+      <tbody>
+        <tr><td class="wrap"><code>MODE_TABLE["plan"]</code>: read allowed; edit, exec, destructive, network, unlisted denied</td><td class="mono">core/permissions.py:129</td><td class="wrap">Unchanged. Plan mode is already the policy the analysis describes (&sect;08)</td></tr>
+        <tr><td class="wrap"><code>PLAN_WHY</code>: &ldquo;M18 adds exit_plan; until then a person switches the mode&rdquo;</td><td class="mono">core/permissions.py:158</td><td class="wrap">Rewritten: the refusal tells the model to call <code>exit_plan</code> when its plan is ready</td></tr>
+        <tr><td class="wrap"><code>units_of</code>: <code>skill</code> and <code>search</code> are category <code>read</code>; any other unknown tool is <code>unlisted</code></td><td class="mono">core/permissions.py:95&ndash;97</td><td class="wrap">A skill <em>script</em> becomes <code>exec</code>; the planning tools get their own category (&sect;07)</td></tr>
+        <tr><td class="wrap">The runner stack: hooks &rarr; extensions &rarr; policy gate &rarr; tool layer</td><td class="mono">core/session.py:531&ndash;543</td><td class="wrap">The gate moves above the extensions, so every tool is judged (&sect;07)</td></tr>
+        <tr><td class="wrap"><code>Permissions.set_mode()</code> records <code>mode_changed</code>; the ring is default &rarr; acceptEdits &rarr; plan</td><td class="mono">core/permissions.py:137, 279</td><td class="wrap">Also called by an approval (<code>why: "plan_approved"</code>), and followed by a mode note (&sect;08, &sect;09)</td></tr>
+        <tr><td class="wrap">The <code>Extension</code> dataclass (specs, system text, runner wrapper, recorded config); <code>ext.rebuild()</code></td><td class="mono">core/extension.py:21; ext/__init__.py</td><td class="wrap">The planning extension uses it unchanged, so replay rebuilds its prefix the M7 way (&sect;11)</td></tr>
+        <tr><td class="wrap"><code>PolicyGate</code> asks an approver (<code>Answer</code>); <code>StdioApprover</code> sends <code>permission_request</code> lines</td><td class="mono">core/policy.py:226, 288; core/cli.py:457</td><td class="wrap">The same people answer plans and questions, through one new callback and two new stdio lines (&sect;15)</td></tr>
+        <tr><td class="wrap">Ledger, Facts and Requests rendered into every compacted block</td><td class="mono">core/compact.py:381, 462, 625, 658</td><td class="wrap">The task list and the approved plan join the block, only when they exist, so old blocks stay byte-identical (&sect;12)</td></tr>
+        <tr><td class="wrap"><code>ConversationState</code>: what a rewind puts back</td><td class="mono">core/session.py (M17)</td><td class="wrap">Also holds the task list and the approved plan</td></tr>
+        <tr><td class="wrap"><code>Steers</code> live, <code>RecordedSteers</code> in replay</td><td class="mono">core/session.py:73; core/replay.py</td><td class="wrap">The pattern reminders follow: <code>Reminders</code> live, <code>RecordedReminders</code> in replay (&sect;14)</td></tr>
+        <tr><td class="wrap">The <code>choice</code> dialog M17 added for the rewind menu</td><td class="mono">core/tui/dialog.py</td><td class="wrap">Carries the plan approval and the questions (&sect;17)</td></tr>
+        <tr><td class="wrap">The Gym&rsquo;s <code>Arm</code>: one variable per arm, recorded in the snapshot</td><td class="mono">evals/run.py:189</td><td class="wrap">Gains <code>plan</code>: the experiment&rsquo;s one variable (&sect;10)</td></tr>
+        <tr><td class="wrap">M8&rsquo;s initializer: a second agent that writes <code>.hx/features.json</code></td><td class="mono">workflows/init.py:1</td><td class="wrap">Unchanged: the heavyweight plan, for builds that outlive a window</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The row that matters most is the runner stack. M7 put extensions above the gate on purpose. A skill&rsquo;s script runs in its own sandbox with a hook&rsquo;s trust, and the search subagent runs a child session with a gate of its own. Neither seemed to need the parent&rsquo;s gate. That was true while every mode allowed what they do. Plan mode does not. A mode that is &ldquo;enforced by the gate&rdquo; is only as strong as the set of calls the gate sees, and today that set leaves one tool out (measurement 3).</p>
+  </div>
+</section>
+
+<section id="measure">
+  <h2><span class="hn">05</span>Measure before you build</h2>
+  <p class="sub">Twelve measurements, all offline and free, each one a design decision</p>
+  <div class="measure">
+    <p>The corpus is the one M14&ndash;M17 used: the 813 sessions in hx&rsquo;s <code>traces/</code> that a real model ran, with their 16,645 tool calls. The new instrument is the gate itself. Every recorded call was replayed through today&rsquo;s <code>Permissions.decide()</code> in plan mode, with nothing executed, which shows exactly what plan mode would have allowed and denied in every session on record. The Gym tasks never asked a question and never had a person edit a file, and two measurements say so plainly.</p>
+
+    <h3>1. Where a session&rsquo;s time goes before its first write</h3>
+    <p>Of the 813 sessions, 751 wrote something, 62 never did. The first successful edit came at turn <strong>5 at the median</strong> (p25 3, p90 11, p99 27), after a median of <strong>7 reads</strong> (p90 12). The responses before the first write cost a median <strong>21%</strong> of the session&rsquo;s total (p90 44%). <strong>Decision:</strong> agents already explore before they write, and pay a fifth of the bill to do it. Plan mode does not add an exploration phase. It makes the existing one visible, and puts a person at its end.</p>
+
+    <h3>2. What the gate allows in plan mode</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Tool</th><th class="mono">calls</th><th class="mono">allowed</th><th class="mono">denied</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">read_file</td><td class="mono">7,266</td><td class="mono">7,263</td><td class="mono">3</td></tr>
+        <tr><td class="mono">list_dir</td><td class="mono">1,610</td><td class="mono">1,607</td><td class="mono">3</td></tr>
+        <tr><td class="mono">grep</td><td class="mono">646</td><td class="mono">646</td><td class="mono">0</td></tr>
+        <tr><td class="mono">bash</td><td class="mono">3,372</td><td class="mono">346</td><td class="mono">3,026</td></tr>
+        <tr><td class="mono">edit_file, write_file</td><td class="mono">2,913</td><td class="mono">0</td><td class="mono">2,913</td></tr>
+        <tr><td class="mono">skill</td><td class="mono">837</td><td class="mono">837</td><td class="mono">0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The six denied reads and listings were outside the workspace (<code>..</code>, <code>/tmp</code>), which M3&rsquo;s floor denies in every mode. <strong>90% of bash is denied</strong>: plan mode allows <code>ls</code>, <code>cat</code>, <code>grep</code> and their kind, and nothing that runs a program. <strong>Decision:</strong> plan mode keeps M13&rsquo;s row unchanged. A session in plan mode can read everything it read before; it loses the shell and the writes, which is the point.</p>
+
+    <h3>3. One tool the gate never sees</h3>
+    <p><code>units_of</code> calls every <code>skill</code> call a read, so the table above allows all 837. But a skill call with a <code>file</code> under <code>scripts/</code> <em>runs</em> that script (M7&rsquo;s level 4), and <strong>437 of the 837</strong> did. Those runs were mostly the test runner. And the gate never judges skill calls at all, because <code>SkillRunner</code> wraps the gate from above and answers the <code>skill</code> tool before the gate is reached. A session in plan mode today could run the test suite through a skill. <strong>Decision:</strong> the gate moves above every extension, and a skill script is category <code>exec</code>. Plan mode then denies it like any other program, while loading a skill&rsquo;s text stays allowed (&sect;07).</p>
+
+    <h3>4. Few sessions run a program before they write</h3>
+    <p><strong>52 of the 751</strong> writing sessions (7%) ran a program (<code>pytest</code>, <code>python</code>, <code>make</code>) before their first write: reproducing the bug first. <strong>Decision:</strong> plan mode&rsquo;s ban on running programs costs little in the Gym. A person who wants the agent to reproduce something first can approve a plan whose first step is to run it.</p>
+
+    <h3>5. The corpus cannot say whether planning helps</h3>
+    <p>Bucketing the 591 graded sessions by the turn of their first write, the pass rates are <strong>96.8%, 95.3%, 94.9% and 83.8%</strong> from earliest to latest. Read naively, that says exploring longer fails more. Within one task it splits both ways. On g4, the hardest, sessions that wrote late passed more often (78% against 72%); on the M8 shifts and initializers, early writers did better. Hard sessions explore longer <em>because</em> they are hard. <strong>Decision:</strong> observational data cannot answer the milestone&rsquo;s hard question; only an experiment that assigns plan mode can. &sect;10 designs it.</p>
+
+    <h3>6. The prefix price of three tools</h3>
+    <p>Written as &sect;11 drafts them and measured with M16&rsquo;s calibrated estimator, the three schemas cost about <strong>746 tokens</strong> on every request: <code>exit_plan</code> 220, <code>todo</code> 303, <code>ask_user</code> 267. That takes the head from about 2,020 tokens to about 2,770 (<strong>+37%</strong>), and adds about <strong>10% to a median request</strong> (7,582 tokens). The tokens are in the cached head, so after the first request they cost the cache rate. At M16&rsquo;s fitted prices that is about $0.00008 for a median session of eight requests, 1&ndash;2% of what such a session costs. <strong>Decision:</strong> the CLI pays it, because a person uses the tools. The Gym does not: its sessions get none of them, so its prefix and numbers stay comparable (M16&rsquo;s K8). Only the plan arm of the experiment adds <code>exit_plan</code>.</p>
+
+    <h3>7. Nobody asked a question</h3>
+    <p><strong>0 of 813</strong> sessions ended on a reply ending in a question mark. A Gym task states everything it needs, and print mode has nobody to answer. <strong>Decision:</strong> <code>ask_user</code> is offered only when someone can answer: the TUI, line mode, and print mode with <code>--permission-prompt stdio</code>. The Gym never sees it.</p>
+
+    <h3>8. Nobody edited a file the agent was looking at</h3>
+    <p>In all <strong>3,410</strong> local traces there are <strong>0 <code>stale</code> and 0 <code>unread</code></strong> edit errors. M2&rsquo;s precondition is never tripped in the Gym. <strong>Decision:</strong> CTX-7&rsquo;s reminder has no Gym evidence for or against it. It is for a person editing alongside the agent, and its tests are fixtures.</p>
+
+    <h3>9. The agent&rsquo;s own shell rewrites files it read</h3>
+    <p>Parsing bash commands for redirections, <code>sed -i</code>, <code>rm</code>, <code>mv</code>, <code>cp</code> and <code>tee</code> targets: <strong>239 times, in 137 sessions (17%)</strong>, bash wrote a file the model had read. Afterwards the model overwrote it with <code>write_file</code> 108 times, re-read it 59 times, edited it twice, and never looked at it again 70 times. Every one happened <em>during</em> an exchange, from a command the agent had just run. <strong>Decision:</strong> a reminder about the agent&rsquo;s own commands would be noise. The model ran the command and knows the file changed, and M2&rsquo;s stale check already forces a re-read before an edit. The reminder covers what changed <em>between</em> exchanges, when the agent was not running anything, which can only be someone else&rsquo;s doing (&sect;14).</p>
+
+    <h3>10. Checking the files the agent read is cheap</h3>
+    <p>A <code>stat</code> of 7 files (the median read before the first write) takes <strong>0.015 ms</strong>, and of 50 files 0.10 ms. Hashing them takes 0.13&ndash;0.97 ms. <strong>Decision:</strong> at each message, <code>stat</code> every file the agent has read, and hash only the ones whose size or mtime moved. It costs less than a millisecond, so no thread is needed.</p>
+
+    <h3>11. Sessions are long enough to lose a list</h3>
+    <p>Rounds per session: p50 8, p75 13, p90 25, p99 80. 91 sessions compacted, and M16 measured that a compaction rewrites everything but the opening and the protected block. <strong>Decision:</strong> a task list held only in the conversation would be folded into a summary, or dropped, in exactly the sessions long enough to need it. The list goes into the protected block, beside M5&rsquo;s ledger.</p>
+
+    <h3>12. What the experiment costs and what it can see</h3>
+    <p>The corpus spent $4.92 over 813 sessions, about <strong>$0.006 a session</strong>. Five single-session Gym tasks, two arms and ten seeds make 100 sessions, roughly <strong>$0.60&ndash;$1</strong> with planning&rsquo;s extra turns. The statistics are the real constraint. At a pass rate near 75% with 10 seeds per cell, the 95% interval is about <strong>&plusmn;27 points</strong>, and most tasks pass at 95&ndash;100%. <strong>Decision:</strong> turns, cost and failed edits are the primary outcomes. Pass rate is reported, with its interval, and is not used to decide. The run is live and costs money, so it is your decision, listed in &sect;21.</p>
+  </div>
+</section>
+
+<section id="design">
+  <h2><span class="hn">06</span>The design on one page</h2>
+  <p class="sub">The surface, nine rules and the module map</p>
+  <div class="file"><span class="path">what changes for a user</span><span class="tag">after M18</span></div>
+<pre><code data-lang="text">Shift+Tab ... plan          plan mode: the agent reads, then presents a plan
+/plan [task]                plan mode, and (with a task) send it
+  ? approve this plan       1 Yes, and accept edits   2 Yes, and ask before edits
+                            3 No, keep planning (and say what to change)
+Ctrl+T                      show or hide the task list   (footer: tasks 2/5)
+  ? Should totals round half-even or half-up?
+                            1 Half-even   2 Half-up   3 (type your own answer)
+
+hx -p --permission-mode plan "how would you add X?"
+                            the plan is the answer: nobody is there to approve it
+
+print mode, --permission-prompt stdio
+  out {"type": "question_request", "id": "q_1", "kind": "plan" | "question", ...}
+  in  {"type": "question_response", "id": "q_1", "choice": 1, "text": "..."}</code></pre>
+  <div class="measure">
+    <h3>Nine rules</h3>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">ID</th><th>Rule</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">P1</td><td class="wrap"><strong>Plan mode is policy, for every tool.</strong> The gate sits above the extensions and judges every call. In plan mode only reads, read-only shell and the planning tools run; a skill script is a program.</td><td class="wrap">PLN-1&rsquo;s check is &ldquo;zero write executions&rdquo;. Measurement 3: 437 skill script runs were never judged.</td></tr>
+        <tr><td class="mono">P2</td><td class="wrap"><strong>The prefix never moves.</strong> The tools are fixed when the session opens. A mode is announced by a note in the next message, never by changing the prompt.</td><td class="wrap">PR-3. M13&rsquo;s P7: nothing about permissions reaches the request.</td></tr>
+        <tr><td class="mono">P3</td><td class="wrap"><strong>A plan is approved by a person, or not at all.</strong> With nobody to approve, <code>exit_plan</code> records the plan, returns it, and the session stays in plan mode.</td><td class="wrap">An agent that can approve its own plan has no plan mode. HDL-4&rsquo;s rule, applied to plans.</td></tr>
+        <tr><td class="mono">P4</td><td class="wrap"><strong>An approval is recorded where it happened.</strong> The tool result says what was decided; <code>mode_changed{why: "plan_approved"}</code> follows it; the approved plan is protected through compaction.</td><td class="wrap">Replay cannot ask a person. A plan the person agreed to is a contract the agent must not lose.</td></tr>
+        <tr><td class="mono">P5</td><td class="wrap"><strong>The task list is the harness&rsquo;s, built from the model&rsquo;s calls.</strong> The whole list on every call; one item in progress; rebuilt by replay; protected by compaction; rolled back by a rewind.</td><td class="wrap">PLN-2. Measurement 11: lists are needed in the sessions long enough to compact.</td></tr>
+        <tr><td class="mono">P6</td><td class="wrap"><strong>Ask only when someone can answer.</strong> <code>ask_user</code> is in the tool list only when a person or a stdio client can reply, decided when the session opens.</td><td class="wrap">TOOL-5. Measurement 7: the Gym never asks, and a tool that can only fail teaches avoidance.</td></tr>
+        <tr><td class="mono">P7</td><td class="wrap"><strong>A reminder is evidence, so it is recorded.</strong> Files the agent read are checked between exchanges, by <code>stat</code> and then by hash; what changed is recorded on <code>exchange_start</code>, and replay says the same thing from the record.</td><td class="wrap">CTX-7. Measurements 9 and 10: only between exchanges, and nearly free.</td></tr>
+        <tr><td class="mono">P8</td><td class="wrap"><strong>Pay for the tools where they are used.</strong> About 746 cached tokens a request in the CLI; none in the Gym; only <code>exit_plan</code> in the experiment&rsquo;s plan arm.</td><td class="wrap">Measurement 6, and M16&rsquo;s K8: Gym numbers stay comparable.</td></tr>
+        <tr><td class="mono">P9</td><td class="wrap"><strong>Measure the plan; do not assume it.</strong> The plan arm is a Gym arm with one variable, and its numbers decide what the README recommends.</td><td class="wrap">PR-7, and the milestone&rsquo;s hard question. Measurement 5: the corpus cannot answer it.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Module</th><th></th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td class="mono wrap">ext/planning.py</td><td><span class="pill p">new</span></td><td class="wrap">The extension: three specs, a one-line system note, <code>PlanningRunner</code>, and the recorded config (which tools, who answers)</td></tr>
+        <tr><td class="mono wrap">core/permissions.py</td><td><span class="pill m">changed</span></td><td class="wrap">A <code>plan</code> category for the planning tools; skill scripts are <code>exec</code>; <code>PLAN_WHY</code> points at <code>exit_plan</code></td></tr>
+        <tr><td class="mono wrap">core/session.py</td><td><span class="pill m">changed</span></td><td class="wrap">The gate above the extensions; <code>ask</code>, the callback for plans and questions; the mode note; <code>Tasks</code> and the approved plan observed in <code>_run_tools</code>; reminders at <code>send()</code>; both in <code>ConversationState</code></td></tr>
+        <tr><td class="mono wrap">core/compact.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>Tasks</code>; <code>render_block</code> gains <code>&lt;task-list&gt;</code> and <code>&lt;approved-plan&gt;</code>, rendered only when non-empty</td></tr>
+        <tr><td class="mono wrap">core/replay.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>RecordedReminders</code>; the planning extension rebuilt by <code>ext.rebuild</code>; nothing else, because the tools&rsquo; results are ordinary recorded results</td></tr>
+        <tr><td class="mono wrap">core/commands.py, core/cli.py, core/output.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>/plan</code>; <code>question_request</code> and <code>question_response</code> lines; the unattended plan as print mode&rsquo;s result</td></tr>
+        <tr><td class="mono wrap">core/profile.py</td><td><span class="pill m">changed</span></td><td class="wrap">The CLI profile gets the planning extension; <code>ask_user</code> only when someone can answer</td></tr>
+        <tr><td class="mono wrap">core/tui/</td><td><span class="pill m">changed</span></td><td class="wrap">The plan shown and approved, the question dialog with &ldquo;type your own&rdquo;, Ctrl+T, the footer&rsquo;s task count</td></tr>
+        <tr><td class="mono wrap">evals/run.py</td><td><span class="pill m">changed</span></td><td class="wrap"><code>Arm.plan</code>, and an approver that approves the first plan, recorded as automatic</td></tr>
+        <tr><td class="mono wrap">evals/test_plan.py, test_todo.py, test_ask.py, test_reminders.py</td><td><span class="pill p">new</span></td><td class="wrap">Plan mode across every tool, the approval flow through stream-json, the list through compaction, rewind and resume, questions, reminders</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="gate">
+  <h2><span class="hn">07</span>Step 1: the gate sees every tool</h2>
+  <p class="sub">P1: a mode enforced by the gate is only as strong as the set of calls the gate judges</p>
+  <div class="measure">
+    <p>Start with the fix measurement 3 forced, because everything else in plan mode rests on it. Since M7 the runner stack has been hooks, then extensions, then the policy gate, then the tool layer. Each extension wraps the gate from above. It answers its own tools and passes every other call down. So a <code>skill</code> call never reaches the gate, and neither does the search subagent&rsquo;s <code>search</code>. Neither had to while every mode allowed what they do. In plan mode a skill&rsquo;s script runs a program, the one thing plan mode exists to stop.</p>
+    <p>The fix is one reorder. The gate moves above the extensions and judges every call. An extension&rsquo;s runner now sees only calls the gate has allowed.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">_runner_stack</span></div>
+<pre><code data-lang="py">    def _runner_stack(self):
+        # The stack, outermost first: hooks -> policy gate -> [extensions] ->
+        # tool layer -> sandbox. M18 (P1): the gate moved above the extensions.
+        # M7 had it below them, so a skill's script ran without the gate seeing
+        # it -- harmless until a mode (plan) had to stop programs from running.
+        secrets = egress.Secrets(self.workspace) if self.box.egress != "off" else None
+        if self.taint_state is not None:
+            self.taint_state.where = lambda: self.layer.cwd
+        inner = self.layer.run
+        for e in reversed(self.extensions):    # the first extension is outermost
+            if e.wrap:
+                inner = e.wrap(inner)
+        gate = policy.PolicyGate(inner, self.box, self.trace,
+                                 taint=self.taint_state, secrets=secrets,
+                                 permissions=self.permissions, approve=self.approve)
+        return HookedRunner(gate, self.hooks, self.layer)</code></pre>
+  <div class="measure">
+    <p>Now the gate needs a category for each extension tool. A skill call that loads text (levels 2 and 3) is a read. A skill call whose file sits under <code>scripts/</code> runs it (level 4), so it is <code>exec</code>, judged like <code>python</code>. The planning tools change nothing outside the session, so they are reads, the category every mode allows.</p>
+  </div>
+  <div class="file"><span class="path">core/permissions.py</span><span class="tag">units_of</span></div>
+<pre><code data-lang="py">PLANNING = ("exit_plan", "todo", "ask_user")              # M18: ext/planning.py
+
+
+    if call.name == "skill":
+        # M18: M7's level 4 RUNS a script (SkillRunner: parent directory
+        # "scripts"); 437 of 837 recorded skill calls did. A program, judged
+        # like one -- which is what lets plan mode deny it.
+        f = str(args.get("file") or "")
+        if f and Path(f).parent.name == "scripts":
+            return [Unit("skill", "exec", "skill.script")]
+        return [Unit("skill", "read", "skill.ok")]
+    if call.name == "search":
+        return [Unit("search", "read", "search.ok")]      # M7's child is read-only
+    if call.name in PLANNING:
+        # They change nothing outside the session: the mode, a list, a
+        # question. Every mode allows them; plan mode needs exit_plan most.
+        return [Unit(call.name, "read", f"planning.{call.name}")]
+    return [Unit(call.name, "unlisted", f"tool.unlisted.{call.name}")]</code></pre>
+  <div class="measure">
+    <p>Check what this changes in each mode before trusting it. <code>exec</code> is allowed in <code>default</code>, <code>acceptEdits</code>, <code>dontAsk</code> and <code>bypass</code>, so a skill script runs exactly as before everywhere except plan mode, where it is now denied. The Gym runs in <code>acceptEdits</code>, so its sessions behave identically. One thing does move: the gate now records a <code>policy_decision</code> for every skill and search call. Those are 838 more decisions on the corpus, about 5% more. The dashboard&rsquo;s <code>policy_ask_rate</code> and <code>policy_deny_rate</code> divide by the number of decisions, so their denominators grow. The M18 snapshot says so, and its two policy rates are not compared with M17&rsquo;s.</p>
+  </div>
+  <div class="note warn">
+    <span class="h">Why not leave the order and let extensions ask the gate?</span>
+    <p>Each extension would have to remember to call <code>decide()</code> for each of its tools. The first one that forgot would be a hole, and nothing would show it. Moving the gate makes the safe behaviour the default for every extension written after this one: M19&rsquo;s skills from the workspace, M20&rsquo;s agents, M21&rsquo;s MCP tools. A tool the gate has no category for is <code>unlisted</code>, which every mode but bypass asks about and plan mode denies. That is the right default for something the gate does not know.</p>
+  </div>
+</section>
+
+<section id="mode">
+  <h2><span class="hn">08</span>Step 2: plan mode, announced</h2>
+  <p class="sub">P2: the model must know it is in plan mode, and the prompt must not move</p>
+  <div class="measure">
+    <p>M13&rsquo;s P7 kept permissions out of the request entirely: the prefix is the same in every mode. That is why Shift+Tab costs nothing. It also means the model does not know what mode it is in. In default mode that hardly matters, because the gate asks the person and the model never notices. In plan mode it matters a lot. A model that does not know it is planning tries to edit, is refused, and learns the rule one wasted round at a time.</p>
+    <p>Claude Code&rsquo;s harness adds system reminders to the conversation for things the model cannot see (analysis &sect;3). hx tells the model about the mode the same way, in the M17 style: one line at the start of the next message, a pure function of something recorded. The session keeps <code>mode_told</code>, the mode the conversation was last told about. When the next message is sent and plan mode has been entered or left since, the message starts with a note:</p>
+  </div>
+<pre><code data-lang="text">[hx: plan mode is on. You can read files and run read-only commands; anything that would
+ change something is refused. Research the task, then call exit_plan with your plan -- the
+ user approves it before anything changes.]
+
+[hx: plan mode is off; the permission mode is now acceptEdits.]</code></pre>
+  <div class="measure">
+    <p>The note is recorded on <code>exchange_start</code> as <code>notes: [{"kind": "mode", "mode": "plan"}]</code>, not as text. Replay can derive the same line from the record, and a reader of the trace can see what the model was told and why. It lands where M15 decided a message may enter: at the start of an exchange. A switch made with Shift+Tab while the agent works waits for the next message. Until then the gate&rsquo;s refusals say it, and their wording now points the model at <code>exit_plan</code>:</p>
+  </div>
+  <div class="file"><span class="path">core/permissions.py</span><span class="tag">PLAN_WHY</span></div>
+<pre><code data-lang="py">PLAN_WHY = ("plan mode is read-only: this call would change something or run a program. "
+            "Keep researching; when you know what you would change and how you will check "
+            "it, call exit_plan with your plan, and the user approves it before anything "
+            "changes.")</code></pre>
+  <div class="measure">
+    <p>Plan mode is entered three ways, and all three end at <code>Permissions.set_mode()</code>, M15&rsquo;s one setter, which records <code>mode_changed</code>:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Way in</th><th>Where</th><th>The first message after it</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">Shift+Tab</td><td class="wrap">The TUI, M15&rsquo;s ring (default &rarr; acceptEdits &rarr; plan)</td><td class="wrap">Carries the note</td></tr>
+        <tr><td class="mono">/plan [task]</td><td class="wrap">A control in M16&rsquo;s registry, from every front end. With a task, it also sends the task (<code>then="send"</code>), so the note and the task arrive together</td><td class="wrap">The task, with the note before it</td></tr>
+        <tr><td class="mono">--permission-mode plan</td><td class="wrap">The flag or <code>defaultMode</code>; or stream-json&rsquo;s <code>{"type": "permission_mode", "mode": "plan"}</code></td><td class="wrap">The first message of the session carries the note</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Only crossing the plan boundary earns a note. Switching between <code>default</code> and <code>acceptEdits</code> does not, because nothing the model should do differently depends on it: the gate asks or does not, and the model never has to know. A note for every mode change would be a note the model learns to skip.</p>
+  </div>
+</section>
+
+<section id="exit">
+  <h2><span class="hn">09</span>Step 3: exit_plan and the approval</h2>
+  <p class="sub">PLN-1, P3, P4: one tool, three outcomes, each one recorded</p>
+  <div class="measure">
+    <p><code>exit_plan(plan)</code> is the only new step plan mode needs. The agent calls it when it knows what it would change. The planning extension&rsquo;s runner handles it (&sect;11), and what happens depends on who can answer:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Outcome</th><th>When</th><th>Tool result (what the model reads)</th><th>Recorded</th><th>Mode after</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill p">approved</span></td><td class="wrap">A person chose &ldquo;Yes, and accept edits&rdquo; or &ldquo;Yes, and ask before edits&rdquo;; or the Gym&rsquo;s plan arm, automatically</td><td class="wrap">The plan is approved, the mode is now X, carry it out and track its steps with <code>todo</code>. <code>ok</code></td><td class="wrap"><code>plan_decided{outcome: approved, mode, answered}</code>, then <code>mode_changed{why: plan_approved}</code></td><td class="wrap"><code>acceptEdits</code> or <code>default</code></td></tr>
+        <tr><td><span class="pill w">rejected</span></td><td class="wrap">A person chose &ldquo;No, keep planning&rdquo;, with or without feedback</td><td class="wrap">Not approved, still in plan mode, here is the feedback, revise and call again. <code>error_kind: plan_rejected</code></td><td class="wrap"><code>plan_decided{outcome: rejected, feedback_chars}</code></td><td class="wrap"><code>plan</code></td></tr>
+        <tr><td><span class="pill m">unattended</span></td><td class="wrap">Nobody can answer: print mode without a stdio approver</td><td class="wrap">Nobody is here to approve it; the plan is recorded; give it as your final reply and stop. <code>error_kind: unattended</code></td><td class="wrap"><code>plan_decided{outcome: unattended}</code></td><td class="wrap"><code>plan</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">ext/planning.py</span><span class="tag">exit_plan</span></div>
+<pre><code data-lang="py">    async def _exit_plan(self, call) -&gt; ToolResult:
+        s = self.session
+        plan = str((call.args or {}).get("plan") or "").strip()
+        if s.permissions.mode != "plan":
+            return ToolResult(output="Not in plan mode: there is nothing to approve. Go on "
+                              "within the current permission mode.", ok=False,
+                              error_kind="not_in_plan")
+        if not plan:
+            return ToolResult(output="Error: the plan is empty. Write what you will change, "
+                              "where, and how you will check it.", ok=False, error_kind="bad_args")
+        if s.ask is None:                                      # P3: nobody to approve
+            s.trace.emit("plan_decided", outcome="unattended", chars=len(plan))
+            return ToolResult(output=UNATTENDED, ok=False, error_kind="unattended")
+        r = await s.ask("plan", {"plan": plan})               # a person, or the Gym's arm
+        if r.choice in (1, 2):
+            mode = "acceptEdits" if r.choice == 1 else "default"
+            s.trace.emit("plan_decided", outcome="approved", mode=mode, answered=r.answered,
+                         chars=len(plan))
+            s.permissions.set_mode(mode, s.trace, why="plan_approved")
+            s.mode_told = mode                                 # the result says it; no note
+            return ToolResult(output=APPROVED.format(mode=mode, edits=EDITS[mode]))
+        s.trace.emit("plan_decided", outcome="rejected", answered=r.answered,
+                     feedback_chars=len(r.text or ""))
+        return ToolResult(output=REJECTED.format(feedback=r.text or "(none given)"),
+                          ok=False, error_kind="plan_rejected")</code></pre>
+  <div class="measure">
+    <p>Four details carry the weight.</p>
+    <ul>
+      <li><strong>The plan is in the trace already.</strong> It is the argument of a tool call, so <code>tool_call_start</code> holds it in full. <code>plan_decided</code> records only the decision and the plan&rsquo;s size, never a second copy.</li>
+      <li><strong>The outcome is in the result&rsquo;s <code>ok</code> and <code>error_kind</code>.</strong> Replay serves recorded results without running the extension (&sect;16). Anything the session needs to know about an approval it must read from the result: whether there is an approved plan to protect, and what the model was told. The extension&rsquo;s own state is gone in replay, so the result has to carry it.</li>
+      <li><strong>An approval changes the mode for everything after it, and it is recorded twice.</strong> <code>plan_decided</code> says why, and <code>mode_changed</code> says what. A reader of the trace never has to guess why the mode moved mid-exchange.</li>
+      <li><strong>The approved plan is protected.</strong> It is what the person agreed to, so losing it to a compaction would be like losing the task. <code>&lt;approved-plan&gt;</code> joins the compacted block beside the task list (&sect;12), and a rewind past the approval takes it away again.</li>
+    </ul>
+  </div>
+  <div class="note key">
+    <span class="h">Headless plan mode is a feature, not a failure</span>
+    <p><code>hx -p --permission-mode plan "how would you add negative amounts?"</code> has nobody to approve, so <code>exit_plan</code> returns <em>unattended</em>, the model gives its plan as its final reply, and the plan is print mode&rsquo;s <code>result</code>. That is a read-only, scriptable &ldquo;tell me how you would do it&rdquo;, and it cannot change a file whatever the model does. Approving on the caller&rsquo;s behalf is the one thing this branch must never do: the same rule as M12&rsquo;s headless ask.</p>
+  </div>
+</section>
+
+<section id="proof">
+  <h2><span class="hn">10</span>The hard question</h2>
+  <p class="sub">&ldquo;Is a plan written in plan mode measurably better than starting straight away?&rdquo;</p>
+  <div class="measure">
+    <p>Building plan mode answers whether hx <em>can</em> plan. The milestone plan asks whether it <em>should</em>: run the same Gym tasks with and without plan mode, and compare turns, cost and pass rate. Measurement 5 rules out the cheap answer. In the corpus, the sessions that explored longer also passed less often, and within the hardest task the opposite held. Longer exploration and failure share a cause, the task&rsquo;s difficulty. The only way to separate &ldquo;planning helps&rdquo; from &ldquo;hard tasks make agents plan&rdquo; is to assign planning and hold everything else fixed. That is what a Gym arm is for.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th></th><th>Arm <code>plan=False</code> (today)</th><th>Arm <code>plan=True</code></th></tr></thead>
+      <tbody>
+        <tr><td>Opens in</td><td class="wrap"><code>acceptEdits</code></td><td class="wrap"><code>plan</code></td></tr>
+        <tr><td>Extension</td><td class="wrap">none (M16&rsquo;s K8: the Gym&rsquo;s prefix is unchanged)</td><td class="wrap">planning, with <code>exit_plan</code> only: the one variable</td></tr>
+        <tr><td>Approver</td><td class="wrap">none needed</td><td class="wrap">approves the first plan into <code>acceptEdits</code>, recorded as <code>answered: auto</code></td></tr>
+        <tr><td>Tasks</td><td class="wrap" colspan="2">g1&ndash;g5, the single-session tasks. g6 is M8&rsquo;s workflow, whose initializer is already a planner, so planning is not a variable there.</td></tr>
+        <tr><td>Seeds</td><td class="wrap" colspan="2">10 per task per arm: 100 sessions, about $0.60&ndash;$1 (measurement 12)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <h3>What is measured, and in what order of trust</h3>
+    <ol class="flow">
+      <li><strong>Turns and cost</strong>, per task, with medians and spread. These are continuous, so ten seeds can show a real difference. Planning adds at least one round (the <code>exit_plan</code> call), so &ldquo;better&rdquo; has to beat that overhead.</li>
+      <li><strong>Failed edits</strong> (<code>no_match</code>, <code>ambiguous</code>) and files touched: does a plan make the build phase more direct?</li>
+      <li><strong>Plan adherence</strong>, plan arm only: the share of edited files the plan named. A plan the agent then ignores bought nothing.</li>
+      <li><strong>Pass rate</strong>, with Wilson intervals from <code>evals/metrics.py</code>. Reported, never decisive. With 10 seeds the interval is about &plusmn;27 points, and four of the five tasks pass at 95&ndash;100% already.</li>
+    </ol>
+    <p>The answer goes into the README either way. If the plan arm is cheaper or more direct at an equal pass rate, plan mode is recommended for unfamiliar code. If it costs more for nothing, plan mode stays what it is in Claude Code, a choice a person makes to see the approach first, and the README says it does not make the agent better on its own. Either result is worth having, because the current advice to plan first rests on a prompting paper (&sect;02), not on agents with tools.</p>
+  </div>
+  <div class="note key">
+    <span class="h">Why the experiment is a separate decision</span>
+    <p>It is the only part of M18 that calls a model, so it costs money, however little. The build and its free tests do not depend on it, and the arm is built and tested with the scripted provider either way. Running it is listed in &sect;21 as a step that needs your go-ahead, like M17&rsquo;s cache measurement.</p>
+  </div>
+</section>
+
+<section id="ext">
+  <h2><span class="hn">11</span>Step 4: one extension, three tools</h2>
+  <p class="sub">TOOL-4, TOOL-5, P2, P8: tools fixed when the session opens, paid for only where they are used</p>
+  <div class="measure">
+    <p>The three tools could be core tools, added to M2&rsquo;s six. That would put about 746 tokens into every session&rsquo;s head, the Gym&rsquo;s included, and change the prefix of every recorded session&rsquo;s replay. M12&rsquo;s shape versioning exists to stop exactly that. They are an <em>extension</em> instead, in M7&rsquo;s sense: tool schemas, a line of system text and a runner wrapper. All of it is configuration, fixed before the first request and recorded in <code>session_start.extensions</code>. Replay rebuilds the prefix from the recorded config with today&rsquo;s words, as it does for skills. A reworded description therefore shows up as a <code>prefix</code> divergence, which is the honest result.</p>
+  </div>
+  <div class="file"><span class="path">ext/planning.py</span><span class="tag">new &middot; the specs</span></div>
+<pre><code data-lang="py">"""M18 -- plan mode's exit, the task list and questions (spec PLN-1..3, TOOL-4,
+TOOL-5; Book 3.5; walkthrough sections 09-13).
+
+Three tools in one extension (M7), so they are configuration: fixed at open,
+recorded, rebuilt by replay from the record. Their state is NOT kept here.
+Replay serves recorded results and never runs this runner, so the session reads
+what it needs -- the task list, an approved plan -- from each call and its
+recorded result (core/compact.Tasks), never from this object.
+"""
+EXIT_PLAN = ToolSpec("exit_plan",
+    "Present your plan for approval and leave plan mode. Call this only in plan mode, "
+    "once you have read enough to know what to change and how you will check it. Do not "
+    "call it to ask a question (use ask_user) or to report progress. If the plan is "
+    "approved, edits are allowed from the next call; if not, the result carries the "
+    "user's feedback and you stay in plan mode.",
+    {"type": "object", "required": ["plan"], "properties": {"plan": {"type": "string",
+     "description": "The plan, in Markdown: the files you will change, what you will "
+                    "change in each, and how you will verify it."}}})
+
+TODO = ToolSpec("todo",
+    "Keep a task list for multi-step work. Send the WHOLE list every time, each item "
+    "with its status. Use it when the work has three or more steps or the user asked "
+    "for several things; skip it for one quick change. Keep exactly one item "
+    "in_progress while you work, and mark an item completed as soon as it is done. The "
+    "list is shown to the user and survives compaction.",
+    {"type": "object", "required": ["items"], "properties": {"items": {"type": "array",
+     "items": {"type": "object", "required": ["content", "status"], "properties": {
+        "content": {"type": "string"},
+        "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]}}}}}})
+
+ASK_USER = ToolSpec("ask_user",
+    "Ask the user a multiple-choice question when you cannot go on without their "
+    "decision: two reasonable approaches with different costs, or a requirement the task "
+    "does not state. Do not ask for permission to run a tool (the harness asks), and do "
+    "not ask what you can find out by reading. The chosen option, or the user's own "
+    "answer, is the result.",
+    {"type": "object", "required": ["question", "options"], "properties": {
+        "question": {"type": "string"},
+        "options": {"type": "array", "items": {"type": "string"},
+                    "minItems": 2, "maxItems": 4}}})</code></pre>
+  <div class="measure">
+    <p>The descriptions follow M2&rsquo;s conventions, which <code>core/tools/lint.py</code> checks. Each says when to use the tool and when not to, and states the common mistake: calling <code>exit_plan</code> to ask a question, asking permission through <code>ask_user</code>, updating one item of the list instead of sending the whole of it. M10&rsquo;s evolution loop can edit tool words as components, and these three join <code>evolve/components/tools/</code> so it can edit them too.</p>
+    <p>Which session gets which tools is decided once, when it opens, by who can answer (P6):</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Session</th><th class="mono">exit_plan</th><th class="mono">todo</th><th class="mono">ask_user</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>TUI, line mode</td><td>yes</td><td>yes</td><td>yes</td><td class="wrap">A person is there</td></tr>
+        <tr><td><code>hx -p</code> with <code>--permission-prompt stdio</code></td><td>yes</td><td>yes</td><td>yes</td><td class="wrap">A program answers for the person (&sect;15)</td></tr>
+        <tr><td><code>hx -p</code>, headless</td><td>yes</td><td>yes</td><td><span class="no">no</span></td><td class="wrap">Nobody answers a question; a plan is still worth returning (&sect;09)</td></tr>
+        <tr><td>The Gym</td><td><span class="no">no</span></td><td><span class="no">no</span></td><td><span class="no">no</span></td><td class="wrap">K8: Gym numbers stay comparable across milestones</td></tr>
+        <tr><td>The Gym&rsquo;s plan arm</td><td>yes</td><td><span class="no">no</span></td><td><span class="no">no</span></td><td class="wrap">The experiment&rsquo;s one variable (&sect;10)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">ext/planning.py</span><span class="tag">the extension and its runner</span></div>
+<pre><code data-lang="py">def extension(tools=("exit_plan", "todo", "ask_user"), *, session=None) -&gt; Extension:
+    """`session` is needed only to RUN the tools; replay rebuilds the prefix without it."""
+    specs = tuple(s for s in (EXIT_PLAN, TODO, ASK_USER) if s.name in tools)
+    note = "You also have " + ", ".join(s.name for s in specs) + "."
+    wrap = (lambda inner: PlanningRunner(inner, session)) if session is not None else None
+    return Extension(name="planning", specs=specs, system=note, wrap=wrap,
+                     config={"tools": [s.name for s in specs]})
+
+
+class PlanningRunner:
+    """Below the gate since M18 (section 07): it sees only calls the gate allowed."""
+
+    def __init__(self, inner, session):
+        self.inner, self.session = inner, session
+
+    async def __call__(self, call, cwd):
+        fn = {"exit_plan": self._exit_plan, "todo": self._todo,
+              "ask_user": self._ask}.get(call.name)
+        return await fn(call) if fn else await self.inner(call, cwd)</code></pre>
+  <div class="measure">
+    <p>The system note grows the system prompt by one line, and only for sessions that have the extension. <code>system_for()</code> guarantees that a session without extensions has M17&rsquo;s system prompt byte for byte, which is what keeps the Gym&rsquo;s <code>prefix_sha</code> unchanged.</p>
+  </div>
+</section>
+
+<section id="todo">
+  <h2><span class="hn">12</span>Step 5: the task list</h2>
+  <p class="sub">PLN-2, TOOL-4, P5: the whole list each time, kept by the harness from the model&rsquo;s own calls</p>
+  <div class="measure">
+    <p>Why the whole list on every call, rather than &ldquo;add item&rdquo; and &ldquo;mark item 3 done&rdquo;? Because then any single <code>todo</code> call holds the entire state. There is no sequence of small updates to replay in order, no item ids to keep stable, and a list that came out wrong is repaired by the next call. Claude Code&rsquo;s tool works the same way. The runner validates and answers. The <em>session</em> keeps the list, read from the call and its recorded result, so that replay, which never runs the runner, rebuilds the same list.</p>
+  </div>
+  <div class="file"><span class="path">ext/planning.py</span><span class="tag">todo</span></div>
+<pre><code data-lang="py">STATUSES = ("pending", "in_progress", "completed")
+MAX_ITEMS, MAX_CHARS = 50, 300
+
+
+    async def _todo(self, call) -&gt; ToolResult:
+        items = (call.args or {}).get("items")
+        problem = check_items(items)
+        if problem:
+            return ToolResult(output=f"Error: {problem} The list is unchanged; send the "
+                              "whole list again.", ok=False, error_kind="bad_args")
+        done = sum(i["status"] == "completed" for i in items)
+        now = next((i["content"] for i in items if i["status"] == "in_progress"), None)
+        return ToolResult(output=f"Task list updated: {done} of {len(items)} completed"
+                                 + (f"; working on: {now}" if now else "") + ".")
+
+
+def check_items(items) -&gt; str | None:
+    if not isinstance(items, list) or not items:
+        return "items must be a non-empty list."
+    if len(items) &gt; MAX_ITEMS:
+        return f"at most {MAX_ITEMS} items."
+    for n, i in enumerate(items, 1):
+        if not isinstance(i, dict) or i.get("status") not in STATUSES:
+            return f"item {n} needs a status: one of {', '.join(STATUSES)}."
+        if not str(i.get("content") or "").strip() or len(str(i["content"])) &gt; MAX_CHARS:
+            return f"item {n} needs content of 1-{MAX_CHARS} characters."
+    if sum(i["status"] == "in_progress" for i in items) &gt; 1:
+        return "only one item may be in_progress at a time."
+    return None</code></pre>
+  <div class="file"><span class="path">core/compact.py</span><span class="tag">Tasks, beside the Ledger</span></div>
+<pre><code data-lang="py">class Tasks:
+    """M18 (PLN-2). The task list and the approved plan -- read off the session's
+    own calls and their recorded results, like the Ledger and Facts, so replay
+    rebuilds them without running anything. Rendered into the compacted block
+    only when they exist: every pre-M18 block, and its block_sha, is unchanged."""
+    MARK = {"pending": "[ ]", "in_progress": "[&gt;]", "completed": "[x]"}
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self.plan: str = ""                       # the approved plan, if any
+
+    def observe(self, turn: int, call, result) -&gt; None:
+        if call.name == "todo" and result.ok:
+            self.items = [{"content": str(i["content"]), "status": i["status"]}
+                          for i in (call.args or {}).get("items") or []]
+        elif call.name == "exit_plan" and result.ok:        # ok only when approved
+            self.plan = str((call.args or {}).get("plan") or "")
+
+    def render(self) -&gt; str:
+        out = []
+        if self.plan:
+            out.append(f"&lt;approved-plan&gt;\n{self.plan[:4000]}\n&lt;/approved-plan&gt;")
+        if self.items:
+            out.append("&lt;task-list&gt;\n" + "\n".join(
+                f"{self.MARK[i['status']]} {i['content']}" for i in self.items)
+                + "\n&lt;/task-list&gt;")
+        return "\n".join(out)</code></pre>
+  <div class="measure">
+    <p><code>Session._run_tools</code> calls <code>self.tasks.observe(turn, call, result)</code> beside <code>self.ledger.observe(...)</code>, at the same point and with the same arguments. <code>render_block</code> places the output after the ledger and the harness facts, before the summary. Then the four places a list could be lost each have an answer:</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Event</th><th>What happens to the list</th><th>Why it is right</th></tr></thead>
+      <tbody>
+        <tr><td>Compaction</td><td class="wrap">Rendered into the protected block, verbatim, outside the summary</td><td class="wrap">PLN-2&rsquo;s check: &ldquo;survives a forced compaction verbatim&rdquo;. A summariser asked to remember a list paraphrases it; the harness copies it.</td></tr>
+        <tr><td>Rewind (M17)</td><td class="wrap"><code>ConversationState</code> keeps a copy of <code>Tasks</code>; a conversation rewind restores it</td><td class="wrap">The list the model sees should match the conversation it remembers. A rewind to before the plan was approved also takes the approval away.</td></tr>
+        <tr><td>Resume (M11)</td><td class="wrap">Replay drives <code>_run_tools</code> with the recorded results, so <code>observe()</code> rebuilds it</td><td class="wrap">No state is saved beside the trace: the trace is the state (I2).</td></tr>
+        <tr><td>Interrupt</td><td class="wrap">An interrupted <code>todo</code> call&rsquo;s result is M11&rsquo;s &ldquo;interrupted&rdquo;, with <code>ok: false</code>, so the list keeps its previous value</td><td class="wrap">Half an update is no update.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>The person sees the list in two places. The footer folds <code>todo</code> calls from the event stream, as M15 requires of every footer value, and shows <code>tasks 2/5</code>. Ctrl+T shows or hides the whole list above the input line (&sect;17). Neither reads the session. Both read events, so <code>hx trace show</code> can draw the same list from the file.</p>
+  </div>
+</section>
+
+<section id="ask">
+  <h2><span class="hn">13</span>Step 6: ask_user</h2>
+  <p class="sub">PLN-3, TOOL-5, P6: a question in the middle of an exchange, only where someone can answer</p>
+  <div class="measure">
+    <p>Without <code>ask_user</code>, a model that hits a real ambiguity has two bad options. It can guess and carry on, or it can end the exchange with a question in its reply and lose its place in the work. A tool that asks mid-exchange keeps the work in flight: the answer comes back as the tool result, and the next round continues from it.</p>
+  </div>
+  <div class="file"><span class="path">ext/planning.py</span><span class="tag">ask_user</span></div>
+<pre><code data-lang="py">    async def _ask(self, call) -&gt; ToolResult:
+        a = call.args or {}
+        q, opts = str(a.get("question") or "").strip(), a.get("options")
+        if not q or not isinstance(opts, list) or not 2 &lt;= len(opts) &lt;= 4:
+            return ToolResult(output="Error: ask one question with 2-4 options.", ok=False,
+                              error_kind="bad_args")
+        s = self.session
+        r = await s.ask("question", {"question": q, "options": [str(o) for o in opts]})
+        s.trace.emit("question_answered", choice=r.choice, chars=len(r.text or ""),
+                     answered=r.answered)
+        if r.choice:
+            return ToolResult(output=f"The user chose: {opts[r.choice - 1]}")
+        if r.text:
+            return ToolResult(output=f"The user answered in their own words: {r.text}")
+        return ToolResult(output="The user dismissed the question without answering. "
+                                 "Decide yourself, and say which way you went.",
+                          ok=False, error_kind="dismissed")</code></pre>
+  <div class="measure">
+    <p>A dismissed question (Esc in the dialog) gets an answer the model can act on, rather than an error it might retry. The person declined to decide, so the model should decide and say what it chose. While the question waits, the exchange is in a tool call. An interrupt therefore lands where M11 put interrupts, and the call is repaired as interrupted, with no new case to handle.</p>
+    <p>The <code>ask</code> callback is one function for both kinds of conversation, plans and questions: <code>ask(kind, payload) -&gt; Reply(choice, text, answered)</code>. The front end supplies it, as it supplies M13&rsquo;s permission approver. The TUI shows a dialog, line mode prints numbered options and reads a line, and print mode writes a <code>question_request</code> line (&sect;15). The Gym&rsquo;s plan arm answers automatically. A session with no <code>ask</code> has no <code>ask_user</code> tool (P6), and its <code>exit_plan</code> ends unattended.</p>
+  </div>
+</section>
+
+<section id="remind">
+  <h2><span class="hn">14</span>Step 7: the file-changed reminder</h2>
+  <p class="sub">CTX-7, P7: what changed on disk between messages, said once, recorded</p>
+  <div class="measure">
+    <p>CTX-7 asks for two things. If a file the agent read changes on disk before the agent edits it, the next request carries a short reminder, and read-before-edit requires a re-read. The second half has existed since M2: <code>edit_file</code> compares the file with the hash in <code>read_at</code> and refuses a stale edit. The first half is new, and measurement 9 decides its scope. During an exchange, files the agent read change because the agent&rsquo;s <em>own</em> commands change them, and it ran those commands. Between exchanges the agent runs nothing, so a change there is someone else&rsquo;s: the person&rsquo;s editor, a formatter, a <code>git checkout</code>.</p>
+  </div>
+  <div class="file"><span class="path">core/session.py</span><span class="tag">Reminders</span></div>
+<pre><code data-lang="py">class Reminders:
+    """M18 (CTX-7). At an exchange's end, the state of every file the model has
+    seen; at the next send(), what changed since -- by stat first, by hash only
+    when size or mtime moved (section 05, measurement 10: under a millisecond).
+    Replay answers the same take() from the record (RecordedReminders)."""
+
+    def __init__(self, session):
+        self.s, self.seen = session, {}            # path -&gt; (mtime_ns, size, sha)
+
+    def settle(self) -&gt; None:                      # Session._end_exchange
+        self.seen = {p: snap(p) for p in self.s.layer.read_at}
+
+    def take(self, exchange: int) -&gt; list[str]:   # Session.send, before exchange_start
+        out = []
+        for p, (mt, size, h) in self.seen.items():
+            now = stat_or_none(p)
+            if now == (mt, size):
+                continue                           # the common case: one stat
+            if now is None or sha_file(p) != h:
+                out.append(self.s.layer.rel(p))
+        self.seen = {}                             # said once
+        return sorted(out)</code></pre>
+  <div class="measure">
+    <p>What changed is recorded as a note on <code>exchange_start</code>, <code>{"kind": "files_changed", "paths": [...]}</code>, and the line is a pure function of it:</p>
+  </div>
+<pre><code data-lang="text">[hx: since your last message these files were changed by someone else: src/report.py.
+ Re-read them before relying on what you saw.]</code></pre>
+  <div class="measure">
+    <p>The reminder never fires in the Gym. A Gym task is one exchange, so there is no &ldquo;between&rdquo;, and measurement 8 found no stale edit anywhere. Its tests are fixtures: a scripted session reads a file, the test edits it between two messages, and the second request must carry exactly that line. A file the agent itself rewrote with bash during the first exchange must <em>not</em> be named. After a resume <code>read_at</code> starts empty, as M11 decided, so there is nothing to remind about until the agent reads again.</p>
+  </div>
+</section>
+
+<section id="print">
+  <h2><span class="hn">15</span>Step 8: print mode and stream-json</h2>
+  <p class="sub">PLN-1&rsquo;s &ldquo;the approval flow is tested via stream-json&rdquo;; PLN-3&rsquo;s &ldquo;stream-json test&rdquo;</p>
+  <div class="measure">
+    <p>M13 built the channel that print mode&rsquo;s permission asks travel on. <code>--permission-prompt stdio</code> sends each ask out as a <code>permission_request</code> line, and a <code>permission_response</code> line comes back in. Plans and questions use the same flag and the same shape, with their own two line types, so a client that already answers permissions needs about twenty more lines to answer these.</p>
+  </div>
+  <div class="file"><span class="path">stdout and stdin</span><span class="tag">hx.stream/1, additive</span></div>
+<pre><code data-lang="json">{"type": "question_request", "id": "q_1", "kind": "plan",
+ "plan": "1. In report.py, make total() round half-even ...",
+ "options": ["Yes, and accept edits", "Yes, and ask before edits", "No, keep planning"]}
+
+{"type": "question_response", "id": "q_1", "choice": 3, "text": "also handle negatives"}
+
+{"type": "question_request", "id": "q_2", "kind": "question",
+ "question": "Should totals round half-even or half-up?",
+ "options": ["Half-even (banker's rounding)", "Half-up"]}
+
+{"type": "question_response", "id": "q_2", "choice": null, "text": "half-even, like the bank"}</code></pre>
+  <div class="measure">
+    <p>Like <code>permission_request</code>, these lines are not trace events: they have no <code>seq</code>, and they are written whether or not <code>--include-partial-messages</code> is set, because they wait on the client. A response is routed straight to the waiting call, never through the inbox, for the reason M13 gave: the session is blocked inside an exchange, and the inbox is read only between exchanges.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Print mode</th><th>exit_plan</th><th>ask_user</th><th>The result</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">-p --permission-mode plan "..."</td><td class="wrap">unattended</td><td class="wrap">absent</td><td class="wrap">The plan, as the final reply. Nothing in the workspace changed.</td></tr>
+        <tr><td class="mono">-p --permission-mode plan --permission-prompt stdio ...</td><td class="wrap">a <code>question_request</code> of kind <code>plan</code></td><td class="wrap">a <code>question_request</code> of kind <code>question</code></td><td class="wrap">Whatever the approved work produced</td></tr>
+        <tr><td class="mono">{"type": "user", "text": "/plan add negatives"}</td><td class="wrap" colspan="2">Plan mode, then the task as a message, with the mode note (&sect;08)</td><td class="wrap">As above</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="replay">
+  <h2><span class="hn">16</span>Step 9: replay and the record</h2>
+  <p class="sub">PR-2: every conversation between the model and a person replays without either of them</p>
+  <div class="measure">
+    <p>M18 adds three conversations between a model and a person: approving a plan, answering a question, and being told a file changed. Replay has neither party. For each one, the question is what replay must reproduce and where it gets it.</p>
+  </div>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Thing</th><th>Recorded as</th><th>Replay gets it from</th><th>New replay code</th></tr></thead>
+      <tbody>
+        <tr><td>The three tools in the prefix</td><td class="wrap"><code>session_start.extensions</code>: <code>{"name": "planning", "tools": [...]}</code></td><td class="wrap"><code>ext.rebuild()</code>, with no runner</td><td class="wrap">One branch in <code>rebuild()</code></td></tr>
+        <tr><td>A plan&rsquo;s approval, a question&rsquo;s answer, a list update</td><td class="wrap">The tool call and its result (<code>ok</code>, <code>error_kind</code>, the text)</td><td class="wrap"><code>StubTools</code>, like any tool result</td><td class="wrap">None</td></tr>
+        <tr><td>The task list and the approved plan</td><td class="wrap">Nothing extra: they are functions of the calls and results</td><td class="wrap"><code>Tasks.observe()</code>, driven by <code>_run_tools</code></td><td class="wrap">None</td></tr>
+        <tr><td>The mode note, the reminder</td><td class="wrap"><code>exchange_start.notes</code></td><td class="wrap"><code>RecordedNotes</code>: the recorded notes for exchange n</td><td class="wrap">One class, the <code>RecordedSteers</code> pattern</td></tr>
+        <tr><td>The mode itself</td><td class="wrap"><code>mode_changed</code></td><td class="wrap">Not needed: replay runs no gate (<code>StubTools</code> replaces the stack)</td><td class="wrap">None</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="measure">
+    <p>Most of the table says &ldquo;none&rdquo;, and that is the design paying off. Every decision a person made reaches the model as a tool result, and replay has served tool results since M1. The one new double is for the notes. They enter the conversation as text the harness wrote, from facts on disk and in the permission state that replay cannot see, so the record has to carry the facts. Replay applies the same pure function to them, so the text matches byte for byte, and M17&rsquo;s <code>context_sha</code> check after a rewind would catch a mismatch.</p>
+    <p>M17&rsquo;s rewind meets M18&rsquo;s state in one more place. <code>ConversationState</code> gains <code>tasks</code> (a copy) and <code>mode_told</code>. A rewind to before the plan-mode note leaves a conversation that was never told about plan mode, so if the session is still in plan mode, the next message announces it again.</p>
+  </div>
+</section>
+
+<section id="tui">
+  <h2><span class="hn">17</span>Step 10: the screen</h2>
+  <p class="sub">TUI-6 (Ctrl+T), TUI-8 (the footer), the plan and question dialogs</p>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim">plan · ctx 9% · $0.0031</span>
+<span class="wn">▸</span> read_file  <span class="hi">src/report.py</span>  <span class="dim">· 214 lines</span>
+<span class="wn">▸</span> grep  <span class="hi">round\(</span>  <span class="dim">· 6 matches</span>
+<span class="hi">plan</span>
+  1. In src/report.py, make total() round half-even (decimal.ROUND_HALF_EVEN).
+  2. Handle negative amounts in format_amount(): a leading minus, no parentheses.
+  3. Add tests/test_report.py cases for -0.005, 2.675 and -2.675.
+  4. Run python -m pytest -q.
+<span class="wn">? approve this plan</span>
+  <span class="hi">❯ 1. Yes, and accept edits</span>
+    2. Yes, and ask before edits
+    3. No, keep planning (say what to change)
+  <span class="dim">1-3 or ↑↓ Enter · Esc = keep planning</span></pre></div>
+  <div class="measure">
+    <ul>
+      <li><strong>The plan</strong> is drawn by the renderer from the <code>exit_plan</code> call&rsquo;s <code>tool_call_start</code>, as Markdown, before the dialog appears. The person reads the plan in the scrollback, where it stays, not inside a dialog that disappears.</li>
+      <li><strong>The approval dialog</strong> is M17&rsquo;s <code>choice</code> dialog, armed after M15&rsquo;s 400 ms. Option 3 opens M15&rsquo;s feedback line, so &ldquo;keep planning, and also handle negatives&rdquo; is one keystroke and a sentence. Esc means keep planning, H4&rsquo;s rule that refusing is always safe.</li>
+      <li><strong>The question dialog</strong> lists the model&rsquo;s options plus &ldquo;Type your own answer&rdquo;, which opens the same feedback line. Esc dismisses it.</li>
+      <li><strong>Ctrl+T</strong> shows or hides the task list above the input line, drawn from the last <code>todo</code> event: <code>[x]</code> done, <code>[&gt;]</code> in progress, <code>[ ]</code> pending. The footer shows <code>tasks 2/5</code> whenever a list exists.</li>
+      <li><strong>The mode</strong> is already the footer&rsquo;s first field (M15). Entering plan mode with Shift+Tab also shows a transient note, &ldquo;plan mode: the agent reads and plans; it will ask before changing anything&rdquo;.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="contract">
+  <h2><span class="hn">18</span>The contract grows</h2>
+  <p class="sub">Everything M18 adds to hx.stream/1, hx.result/1, the trace and the Gym, all additive (C4)</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Where</th><th>Addition</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">stdin</td><td class="wrap"><code>question_response</code> (<code>id</code>, <code>choice</code>, <code>text</code>), with <code>--permission-prompt stdio</code>; a <code>user</code> line <code>/plan [task]</code></td></tr>
+        <tr><td class="mono">stdout</td><td class="wrap"><code>question_request</code> (<code>id</code>, <code>kind</code>: <code>plan</code> or <code>question</code>, <code>plan</code> or <code>question</code>, <code>options</code>). Not a trace event (no <code>seq</code>), like <code>permission_request</code></td></tr>
+        <tr><td class="mono">recorded kinds</td><td class="wrap"><code>plan_decided</code> (<code>outcome</code>: approved, rejected or unattended; <code>mode</code>; <code>answered</code>: person, auto or none; <code>chars</code>, <code>feedback_chars</code>); <code>question_answered</code> (<code>choice</code>, <code>chars</code>, <code>answered</code>)</td></tr>
+        <tr><td class="mono">recorded fields</td><td class="wrap"><code>exchange_start.notes</code>: <code>[{kind: "mode", mode}]</code>, <code>[{kind: "files_changed", paths}]</code>. <code>mode_changed.why</code>: <code>plan_approved</code>. <code>session_start.extensions</code>: <code>{name: "planning", tools}</code>. New <code>error_kind</code> values: <code>plan_rejected</code>, <code>unattended</code>, <code>not_in_plan</code>, <code>dismissed</code></td></tr>
+        <tr><td class="mono">policy_decision</td><td class="wrap">Now recorded for <code>skill</code> and <code>search</code> calls too; a skill script&rsquo;s category is <code>exec</code>; the planning tools&rsquo; rule is <code>planning.&lt;name&gt;</code></td></tr>
+        <tr><td class="mono">hx.result/1</td><td class="wrap">Unchanged. A headless plan-mode run&rsquo;s <code>result</code> is the plan, because it is the final reply</td></tr>
+        <tr><td class="mono">the Gym</td><td class="wrap"><code>Arm.plan</code>, recorded in the snapshot; the two policy rates&rsquo; denominators now count extension calls (&sect;07)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="tests">
+  <h2><span class="hn">19</span>The tests</h2>
+  <p class="sub">The gate over every tool, every conversation through stream-json, the list through everything that could lose it</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>File</th><th>What it checks</th><th class="mono">Runs</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">evals/test_plan.py</td><td class="wrap">The plan-mode decision table, extension tools included: a skill script is denied, skill text and the planning tools are allowed. Every call in the committed fixtures, re-judged in plan mode: nothing but reads allowed. A scripted plan-mode session makes no write before its approval. Through stream-json: approve into either mode, reject with feedback, unattended headless. <code>plan_decided</code> and <code>mode_changed</code> are recorded in that order; the mode note arrives once, on crossing; <code>/plan task</code>; every trace replays.</td><td class="mono">~15 s</td></tr>
+        <tr><td class="mono">evals/test_todo.py</td><td class="wrap">Validation (whole list, statuses, one in progress). PLN-2&rsquo;s check: after a forced compaction the list is in the block verbatim. A rewind restores the list; a resume rebuilds it; an interrupted update keeps the old one. The approved plan is protected the same way. A block with no list is byte-identical to M17&rsquo;s.</td><td class="mono">~6 s</td></tr>
+        <tr><td class="mono">evals/test_ask.py</td><td class="wrap">Through stream-json: an option, the person&rsquo;s own words, a dismissal. The tool is absent from a headless session&rsquo;s tool list and present with stdio. An interrupt while the question waits is repaired like any tool call.</td><td class="mono">~8 s</td></tr>
+        <tr><td class="mono">evals/test_reminders.py</td><td class="wrap">An edit made between two messages produces exactly the reminder; a file the agent rewrote with bash during an exchange does not. The note is said once. Replay reproduces it from <code>exchange_start.notes</code>. A resumed session reminds of nothing.</td><td class="mono">~4 s</td></tr>
+        <tr><td class="mono">evals/test_tui.py (added)</td><td class="wrap">The plan in the scrollback before the dialog; the dialog armed after 400 ms; option 3&rsquo;s feedback reaches the model; Ctrl+T shows and hides the list; the footer&rsquo;s task count equals the trace&rsquo;s last <code>todo</code>.</td><td class="mono">~6 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="file"><span class="path">evals/test_plan.py</span><span class="tag">PLN-1&rsquo;s check, offline</span></div>
+<pre><code data-lang="py">def test_plan_mode_allows_nothing_but_reads_on_every_recorded_call():
+    """PLN-1: 'zero write executions in plan mode'. Every call of every
+    committed fixture, re-judged by today's gate in plan mode: nothing that is
+    not a read may be allowed. The skill tool included -- the gate judges it
+    since M18 (section 07)."""
+    gate = Permissions.builtin("plan")
+    for fixture in FIXTURES:
+        for call in recorded_calls(fixture):
+            d = gate.decide(call, BOX)
+            if d.outcome != DENY:
+                assert all(u.category == "read" for u in units_of(call, BOX)), (fixture, call)
+
+
+def test_a_skill_script_is_denied_in_plan_mode_and_runs_elsewhere():
+    for mode, outcome in (("plan", DENY), ("acceptEdits", ALLOW), ("default", ALLOW)):
+        d = Permissions.builtin(mode).decide(skill_call("tests", "scripts/run.sh"), BOX)
+        assert d.outcome == outcome, (mode, d)
+    assert Permissions.builtin("plan").decide(skill_call("tests"), BOX).outcome == ALLOW</code></pre>
+  <div class="measure">
+    <h3>The regressions</h3>
+    <ul>
+      <li><strong>Replay:</strong> every fixture and every local recording gives M17&rsquo;s verdict. Step 1 moves the gate and must change nothing in replay, because replay runs no gate.</li>
+      <li><strong>The Gym:</strong> its sessions get no planning extension, so their first requests are byte-identical to M17&rsquo;s. Its decisions are unchanged, though more of them are recorded (&sect;07).</li>
+      <li><strong>Compaction:</strong> <code>test_compact.py</code> and the fixtures&rsquo; <code>block_sha</code> are unchanged, because an empty list renders nothing.</li>
+      <li><strong>The suite:</strong> free, and under 5 minutes (NFR-6). Only the experiment of &sect;10 calls a model, and it is not in the suite.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="e2e">
+  <h2><span class="hn">20</span>A session, end to end</h2>
+  <p class="sub">A plan sent back once, approved, worked through with a list, one question, and a file the person changed</p>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># 1. plan first</span>
+hx&gt; /plan support negative amounts in the report totals
+<span class="wn">▸</span> read_file  <span class="hi">src/report.py</span>      <span class="wn">▸</span> grep  <span class="hi">def total</span>
+<span class="hi">plan</span>  1. Change total() ...  2. Add tests ...  3. Run pytest
+<span class="wn">? approve this plan</span>   <span class="dim">→ 3, "format negatives with a minus sign, not parentheses"</span>
+<span class="dim">· not approved: still in plan mode</span>
+<span class="hi">plan</span>  1. Change total() ...  2. format_amount(): a leading minus ...  3. Tests  4. pytest
+<span class="wn">? approve this plan</span>   <span class="dim">→ 1, Yes, and accept edits</span>
+<span class="dim">· mode: acceptEdits (plan approved)</span>
+
+<span class="dim"># 2. the work, with a list</span>
+<span class="wn">▸</span> todo  <span class="dim">0 of 4 completed; working on: Change total()</span>
+<span class="wn">▸</span> edit_file  <span class="hi">src/report.py</span>  <span class="dim">+6 -2</span>
+<span class="wn">? Should totals round half-even or half-up?</span>   <span class="dim">→ 1, Half-even</span>
+<span class="wn">▸</span> bash  <span class="hi">python -m pytest -q</span>  <span class="dim">· 18 passed</span>
+<span class="wn">▸</span> todo  <span class="dim">4 of 4 completed</span>
+<span class="dim">acceptEdits · ctx 21% · $0.0094 · tasks 4/4</span>
+
+<span class="dim"># 3. the person tidies report.py in their editor, then asks for more</span>
+hx&gt; tidy the docstrings too
+<span class="dim">· told the agent: src/report.py changed since your last message</span></pre></div>
+  <div class="measure">
+    <p>The trace records these moments in order:</p>
+    <ol>
+      <li><code>mode_changed{new: plan}</code>, then <code>exchange_start</code> with <code>notes: [{kind: mode, mode: plan}]</code>.</li>
+      <li>Two <code>exit_plan</code> calls. The first has <code>error_kind: plan_rejected</code> and is followed by <code>plan_decided{rejected}</code>. The second is <code>ok</code>, followed by <code>plan_decided{approved, mode: acceptEdits, answered: person}</code> and then <code>mode_changed{why: plan_approved}</code>.</li>
+      <li>Two <code>todo</code> calls, and an <code>ask_user</code> call followed by <code>question_answered{choice: 1}</code>.</li>
+      <li>The next <code>exchange_start</code>, with <code>notes: [{kind: files_changed, paths: [src/report.py]}]</code>.</li>
+    </ol>
+    <p><code>hx replay</code> reports identical. If the session had compacted during the work, the block would carry the approved plan and the four-item list verbatim.</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2><span class="hn">21</span>Running the milestone</h2>
+  <p class="sub">The order of work, and the check before each next step</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th class="mono">Step</th><th>Do</th><th>Check before moving on</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0</td><td class="wrap">Save the baseline: the free suite, the fixture replays, the corpus replay result, the Gym&rsquo;s first requests and its policy rates</td><td class="wrap">The baseline exists</td></tr>
+        <tr><td class="mono">1</td><td class="wrap">The gate above the extensions; skill scripts are <code>exec</code>; the <code>planning.*</code> rule</td><td class="wrap"><strong>The corpus replay unchanged</strong>; the Gym&rsquo;s decisions unchanged; the decision table</td></tr>
+        <tr><td class="mono">2</td><td class="wrap"><code>ext/planning.py</code> (specs, lint, components); <code>ext.rebuild</code>; the CLI profile&rsquo;s tools by who answers</td><td class="wrap">The Gym&rsquo;s first requests byte-identical; a CLI session&rsquo;s prefix replays</td></tr>
+        <tr><td class="mono">3</td><td class="wrap">The mode note, <code>exchange_start.notes</code>, <code>RecordedNotes</code>; <code>/plan</code>; <code>PLAN_WHY</code></td><td class="wrap">A note exactly on crossing; replay identical</td></tr>
+        <tr><td class="mono">4</td><td class="wrap"><code>exit_plan</code>, the <code>ask</code> callback, the three outcomes; <code>question_request</code>/<code>question_response</code>; unattended headless</td><td class="wrap">The approval flow through stream-json</td></tr>
+        <tr><td class="mono">5</td><td class="wrap"><code>todo</code>, <code>Tasks</code> in the block and in <code>ConversationState</code>; the approved plan protected; the footer</td><td class="wrap">The list survives a forced compaction verbatim; rewind; resume</td></tr>
+        <tr><td class="mono">6</td><td class="wrap"><code>ask_user</code>: dialog, line mode, stdio; absent headless</td><td class="wrap"><code>test_ask.py</code></td></tr>
+        <tr><td class="mono">7</td><td class="wrap"><code>Reminders</code>, settled at each exchange&rsquo;s end</td><td class="wrap"><code>test_reminders.py</code></td></tr>
+        <tr><td class="mono">8</td><td class="wrap">The screen: the plan, the dialogs, Ctrl+T</td><td class="wrap">The TUI tests</td></tr>
+        <tr><td class="mono">9</td><td class="wrap"><code>Arm.plan</code> (<code>--plan on|off</code>, beside M5&ndash;M8&rsquo;s arm flags) and its automatic approver; the snapshot fields; the README; version 1.1.0</td><td class="wrap">The arm runs end to end on the scripted provider; the free suite under 5 minutes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="term"><div class="bar2"><i></i><i></i><i></i></div><pre><span class="dim"># every step</span>
+python evals/test_plan.py
+python evals/test_todo.py
+python evals/test_ask.py
+python evals/test_reminders.py
+for f in g1_session g2_session g2_search_session g3_session g4_session g5_session; do ./hx replay $f; done
+
+<span class="dim"># optional, live, costs money (about $0.60-$1): your decision. Section 10's experiment.</span>
+python evals/run.py --milestone M18 --tasks g1_single,g2_cross_file,g3_test_driven,g4_long_file,g5_adversarial --seeds 10 --plan off
+python evals/run.py --milestone M18 --tasks g1_single,g2_cross_file,g3_test_driven,g4_long_file,g5_adversarial --seeds 10 --plan on --compare &lt;the off snapshot&gt;</pre></div>
+</section>
+
+<section id="dod">
+  <h2><span class="hn">22</span>Definition of done</h2>
+  <p class="sub">The plan&rsquo;s three items, expanded into checks that can fail. Your ticks are saved in this browser.</p>
+  <div class="measure">
+    <p>The plan&rsquo;s sketch has three items: zero write operations while in plan mode across the Gym; the task list surviving a forced compaction verbatim; the plan-versus-no-plan comparison on the dashboard. The list keeps all three, the third as a build that runs plus a live run you decide on, and adds what &sect;05 found.</p>
+  </div>
+  <div class="progress"><span id="pct">0 of 12</span><span class="bar"><i id="pbar"></i></span></div>
+  <ul class="dod" id="dod-list">
+    <li><label><input type="checkbox"><span class="txt"><b>The gate sees every tool (P1)</b><span>Hooks, then the gate, then the extensions. Skill scripts are <code>exec</code>. The corpus replays unchanged, and the Gym&rsquo;s decisions are unchanged.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Plan mode is read-only for everything (PLN-1)</b><span>The decision table, extension tools included. Every fixture call re-judged allows only reads. A scripted plan-mode session writes nothing before its approval.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Announced, never prompted (P2)</b><span>A mode note exactly when plan mode is entered or left; the prefix identical in every mode; <code>PLAN_WHY</code> names <code>exit_plan</code>.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>exit_plan&rsquo;s three outcomes (PLN-1, P3, P4)</b><span>Approved into either mode, rejected with feedback, unattended headless. <code>plan_decided</code>, then <code>mode_changed</code>. Tested through stream-json.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The approved plan is protected</b><span>In the compacted block, rolled back by a rewind, rebuilt by replay from the recorded result.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The task list (PLN-2, TOOL-4, P5)</b><span>The whole list each call; one in progress. It survives a forced compaction verbatim, and a rewind, a resume and an interrupt keep it right. Empty lists change no old block.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>ask_user (PLN-3, TOOL-5, P6)</b><span>Option, own words and dismissal through stream-json. Absent headless. An interrupt mid-question is repaired.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The reminder (CTX-7, P7)</b><span>Between exchanges only; said once; recorded on <code>exchange_start</code>; replayed from the record; nothing after a resume.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Print mode</b><span>Headless plan mode returns the plan and changes nothing. <code>/plan</code> works. The question lines validate against the schema.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The screen (TUI-6, TUI-8)</b><span>The plan in the scrollback, the dialogs armed, Ctrl+T, the footer&rsquo;s task count recomputed from the trace.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>Nothing else moved</b><span>Every recording&rsquo;s verdict as M17&rsquo;s; the Gym&rsquo;s first requests byte-identical; the policy-rate denominators recorded; the free suite under 5 minutes.</span></span></label></li>
+    <li><label><input type="checkbox"><span class="txt"><b>The experiment (the hard question, P9)</b><span>The plan arm built and run on the scripted provider. The live run decided by you, and its result, or its absence, written in the README.</span></span></label></li>
+  </ul>
+</section>
+
+<section id="sins">
+  <h2><span class="hn">23</span>What you did wrong on purpose</h2>
+  <p class="sub">The shortcuts M18 takes, why each is acceptable today, and where each gets fixed</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>What M18 does wrong</th><th>Why it&rsquo;s acceptable today</th><th class="mono">Fixed at</th></tr></thead>
+      <tbody>
+        <tr><td>Plan mode cannot run the tests to reproduce a bug</td><td class="wrap">Measurement 4: 7% of sessions do it. Approve a plan whose first step is to run them.</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>One model plans and builds</td><td class="wrap"><code>/model</code> switches by hand; Claude Code&rsquo;s <code>opusplan</code> is a convenience on top</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>A mode switched mid-exchange is announced only with the next message</td><td class="wrap">The gate&rsquo;s refusals say it meanwhile, and a note in the middle of an exchange would need M15&rsquo;s steering path</td><td class="mono"><span class="pill w">when it matters</span></td></tr>
+        <tr><td>Reminders ignore changes during an exchange</td><td class="wrap">Measurement 9: those are the agent&rsquo;s own commands; M2&rsquo;s stale check still forces a re-read before an edit</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td><code>ask_user</code> takes one answer</td><td class="wrap">No measured need for several; a multi-select is one more parameter shape</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>No <code>/todo</code> command; lists are not shared between sessions</td><td class="wrap">Ctrl+T and the footer show it; a shared list needs a store outside the trace, which PR-8 would have to justify</td><td class="mono"><span class="pill m">M22</span></td></tr>
+        <tr><td>Nothing grades a plan</td><td class="wrap">Plan adherence is measured in the experiment; grading a plan is M10-style evolution work</td><td class="mono"><span class="pill w">exercise</span></td></tr>
+        <tr><td>The experiment cannot see small pass-rate differences</td><td class="wrap">&plusmn;27 points at 10 seeds; turns and cost carry the answer</td><td class="mono"><span class="pill w">by design</span></td></tr>
+        <tr><td>The two policy rates changed their denominator</td><td class="wrap">More decisions are recorded now; the snapshot says so instead of hiding it</td><td class="mono"><span class="pill w">by design</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="trouble">
+  <h2><span class="hn">24</span>Troubleshooting</h2>
+  <p class="sub">The failures this milestone produces, most of them state kept in the wrong place</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">a skill ran the tests in plan mode</td><td class="wrap">The gate is still below the extensions, or the skill script is still categorised as a read (&sect;07)</td></tr>
+        <tr><td class="mono">the model keeps trying to edit in plan mode</td><td class="wrap">No mode note on the first message, or <code>PLAN_WHY</code> still says &ldquo;until then a person switches the mode&rdquo;</td></tr>
+        <tr><td class="mono">approved, but edits are still denied</td><td class="wrap"><code>set_mode</code> was called on a stale <code>Permissions</code> (one captured before a <code>/resume</code> or <code>/clear</code>)</td></tr>
+        <tr><td class="mono">every Gym prefix_sha changed</td><td class="wrap">The planning extension reached the Gym&rsquo;s profile (K8)</td></tr>
+        <tr><td class="mono">replay diverged after an approval</td><td class="wrap">Something read the approved plan from the runner&rsquo;s state. Replay never runs the runner; read it from the result (<code>Tasks.observe</code>)</td></tr>
+        <tr><td class="mono">block_sha changed on old traces</td><td class="wrap"><code>render_block</code> printed an empty <code>&lt;task-list&gt;</code> or <code>&lt;approved-plan&gt;</code>: render only when non-empty</td></tr>
+        <tr><td class="mono">the list vanished after compaction</td><td class="wrap">It was left to the summary; it belongs in the protected block</td></tr>
+        <tr><td class="mono">the list is wrong after a rewind</td><td class="wrap"><code>ConversationState</code> does not hold a copy of <code>Tasks</code></td></tr>
+        <tr><td class="mono">ask_user always fails in print mode</td><td class="wrap">It was offered with nobody to answer (P6): no <code>--permission-prompt stdio</code>, no tool</td></tr>
+        <tr><td class="mono">a question_response hangs</td><td class="wrap">It was routed through the inbox, which is read between exchanges; route it to the waiting call</td></tr>
+        <tr><td class="mono">the reminder names files the agent changed</td><td class="wrap">The baseline was taken at <code>send()</code>, not at the exchange&rsquo;s end</td></tr>
+        <tr><td class="mono">the same reminder every message</td><td class="wrap">The seen state was not cleared after the note was given</td></tr>
+        <tr><td class="mono">headless plan mode changed a file</td><td class="wrap">An approver was answering on the caller&rsquo;s behalf in print mode. Unattended is the only headless outcome (P3)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <h2><span class="hn">25</span>What M19 changes</h2>
+  <p class="sub">From planning to extension parity</p>
+  <div class="measure">
+    <p>M19 brings hx&rsquo;s extensions to Claude Code&rsquo;s formats. Every hook event is wired, with the JSON protocol in which exit 2 blocks. Custom commands come from <code>.hx/commands/</code>. Skills come from the user&rsquo;s directory and, behind trust, from the workspace. Nested HX.md files load on demand, and <code>AGENTS.md</code> is the fallback. Its thesis is &ldquo;one extension format, three ways in, all behind trust&rdquo;. Its hard question is whether admitting workspace extensions reopens M9&rsquo;s injection results.</p>
+    <p>One thing to carry forward. &sect;07&rsquo;s reorder is what makes M19 safe to start. A skill that comes from a repository someone else wrote will be judged by the gate like every other tool, in every mode, plan mode included. M7 trusted its extensions because only the operator could install them. From M19 on, that is no longer true, and M18 has already moved the gate to where it needs to be.</p>
+  </div>
+</section>
+
+<footer class="measure">
+  <p>Milestone 18 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;3, &sect;5, &sect;7, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;9, &sect;10, &sect;12, TUI-6) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M18), with Book chapters 3.5, 3.2 and 1.7, and the reading in &sect;02.</p>
+  <p>Written before the build, against hx <code>1d82863</code> (M17 merged, tagged <a href="https://github.com/ksypinro/hx/tree/m17"><code>m17</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions, re-judged by today&rsquo;s gate with nothing executed, without a single model call. Code on this page is the design, not the build: where the build differs, notes marked &ldquo;Corrected after the build&rdquo; will say so. Previous: <a href="m17-checkpoints-rewind.html">M17 &mdash; Checkpoints and rewind</a> · <a href="index.html">all walkthroughs</a>.</p>
+</footer>
+
+</main>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var SPECS = {
+    py: [
+      ["s", /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["c", /#[^\n]*/],
+      ["k", /\b(?:async|await|def|class|return|import|from|if|elif|else|for|while|in|not|and|or|is|None|True|False|try|except|finally|raise|with|as|lambda|pass|break|continue|assert|self|yield|global|staticmethod|property)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    bash: [
+      ["c", /#[^\n]*/],
+      ["s", /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/],
+      ["k", /\b(?:set|cd|echo|exit|if|then|fi|for|do|done|python3|python|bash|pip|docker|export|source|mkdir|touch|printf|chmod|git|jq|ls|head|cp|grep|rm|curl|wget)\b/]
+    ],
+    json: [
+      ["s", /"(?:[^"\\\n]|\\.)*"/],
+      ["k", /\b(?:true|false|null)\b/],
+      ["n", /\b\d+(?:\.\d+)?\b/]
+    ],
+    text: [],
+    tree: [["c", /#[^\n]*/]]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(code, lang) {
+    var specs = SPECS[lang];
+    if (!specs || !specs.length) return esc(code);
+    var re = new RegExp(specs.map(function (p) { return "(" + p[1].source + ")"; }).join("|"), "g");
+    var out = "", last = 0, m;
+    while ((m = re.exec(code)) !== null) {
+      out += esc(code.slice(last, m.index));
+      var gi = -1;
+      for (var i = 1; i < m.length; i++) { if (m[i] !== undefined) { gi = i - 1; break; } }
+      out += '<span class="t-' + specs[gi][0] + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+      if (m[0] === "") re.lastIndex++;
+    }
+    return out + esc(code.slice(last));
+  }
+
+  document.querySelectorAll("pre code[data-lang]").forEach(function (el) {
+    el.innerHTML = highlight(el.textContent, el.getAttribute("data-lang"));
+  });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var i = targets.indexOf(e.target);
+      if (i < 0) return;
+      links.forEach(function (a) { a.classList.remove("on"); });
+      links[i].classList.add("on");
+    });
+  }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+  targets.forEach(function (t) { if (t) spy.observe(t); });
+
+  var KEY = "hx-m18-dod";
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#dod-list input"));
+  var bar = document.getElementById("pbar");
+  var pct = document.getElementById("pct");
+
+  function saved() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+  }
+  function paint() {
+    var done = boxes.filter(function (b) { return b.checked; }).length;
+    bar.style.width = (done / boxes.length * 100) + "%";
+    pct.textContent = done + " of " + boxes.length;
+    if (done === boxes.length) pct.textContent += " — milestone closed";
+  }
+  var state = saved();
+  boxes.forEach(function (b, i) {
+    b.checked = !!state[i];
+    b.addEventListener("change", function () {
+      var next = boxes.map(function (x) { return x.checked; });
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>
