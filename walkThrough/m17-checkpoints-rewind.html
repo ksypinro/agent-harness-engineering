@@ -817,6 +817,13 @@ class Manifest:
     <span class="h">Why a file is snapshotted per checkpoint, not once per session</span>
     <p>A restore to checkpoint #n needs each file as it was when #n opened. If a file was edited in #2, #5 and #9, a restore to #6 needs its content from before #9&rsquo;s first edit, which no earlier snapshot holds. Saving at the first write inside each checkpoint is exactly enough. The rule in &sect;11 then picks, for each file, the earliest snapshot at or after the target.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the store, as built</span>
+      <p>Two things the property test forced. Directories that a restore&rsquo;s deleted files had created are now removed deepest first <em>across every file</em>, not file by file: at seed 23, two new files shared a parent the first write had made, the per-file <code>rmdir</code> found it still occupied, and the empty directory was left behind. And every blob a restore needs is read and checked before any file is written, so a damaged or expired blob refuses the whole restore instead of half of it.</p>
+      <p>One limit the design did not state: a file outside the workspace, under an <code>--add-dir</code> directory, is not checkpointed. <code>before_write</code> skips it, and the fingerprint only walks the workspace, so such a file is neither restorable nor listed. The edit still happens.</p>
+    </div>
+  </div>
 </section>
 
 <section id="bash">
@@ -920,6 +927,12 @@ def changed(a: dict, b: dict) -&gt; set[str]:
     <span class="h">The limit, stated once and plainly</span>
     <p>A fingerprint can say <em>that</em> a file changed, never what it was before. Restoring it would need a snapshot taken before the change, and nothing knew the change was coming. Only a full copy of the tree at each checkpoint could do that. The spec&rsquo;s optional P2 points at the cheap way to get one, <code>git stash create</code> in a repository (&sect;24). M17 reports. That is CKP-3&rsquo;s P0, and the milestone plan&rsquo;s &ldquo;the limit of any undo that only sees its own tools&rdquo;.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: whose stretch a change belongs to</span>
+      <p>The design credited every change to &ldquo;the previous checkpoint&rdquo;. A rewind breaks that: the files a code restore writes, and whatever happens after it, belong to the restore point, not to the checkpoint that was current before. So each fingerprint now has an <em>owner</em>, the checkpoint or restore point whose stretch began with it, and <code>observe()</code> adds each difference to the owner&rsquo;s list. Closing a session takes one more walk, so the stretch up to the close is recorded too, and only then is <code>fingerprint.json.gz</code> written. <code>.DS_Store</code> joined the skip list.</p>
+    </div>
+  </div>
 </section>
 
 <section id="state">
@@ -979,6 +992,13 @@ class ConversationState:
  conversation you remember. Re-read them before relying on them: src/report.py, notes.md]</code></pre>
   <div class="measure">
     <p>The anchor matters for the instruments. M5&rsquo;s projection is &ldquo;the last exact count plus what was appended since&rdquo;. After a rewind, the last count describes a longer conversation than the one that remains, so the projection would overestimate, and the automatic compaction could fire on a conversation that is half full. Restoring the anchor saved at #n makes <code>/context</code> and the trigger exact again, for free. It also has a pleasant consequence. Rewinding to a checkpoint before a compaction gives back the detail the compaction folded away, because the history saved there was never compacted.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: what the conversation state holds</span>
+      <p><code>ConversationState</code> also holds the compaction evidence: copies of M5&rsquo;s ledger and facts, M11&rsquo;s list of the person&rsquo;s requests, and M5&rsquo;s <code>since</code>. They are mutated in place as the session runs. Without them, a compaction after a rewind would have summarised requests and failures from the abandoned branch, as if they were still part of the conversation.</p>
+      <p>After a resume, every saved <code>read_at</code> is empty. M11&rsquo;s resume drops the read-before-edit record on purpose, and the states are rebuilt by a replay in which no tool runs. The first edit after a rewind in a resumed session therefore needs a fresh read. That is the conservative direction.</p>
+    </div>
   </div>
 </section>
 
@@ -1043,6 +1063,14 @@ class RecordedModel:
   </div>
   <div class="measure">
     <p>One more consequence of &ldquo;a turn is a position&rdquo;: <code>session_end.turns</code> is <code>self.turn</code>, and after a rewind that is where the conversation ended, not how many rounds ran. Nothing that counts work reads it. Cost, tokens and <code>/cost</code> all sum <code>model_response</code> events (M16), and so does the session list (&sect;15). The field keeps its value and its meaning is documented: position at close.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the keys, as built</span>
+      <p>Before re-keying, every local trace was checked: in all 3,337 files the responses number their turns 1..N in order, so <code>(0, turn)</code> finds exactly what the old list index found. After re-keying, and before any rewind existed, the 3,324 recordings replayed with 0 different verdicts.</p>
+      <p>Tool results are keyed by (branch, call id) as well. The scripted provider numbers its call ids by position, so after a rewind the ids repeat, and replay would have served the abandoned branch&rsquo;s output for the new branch&rsquo;s call. A real provider&rsquo;s ids are unique, but replay may not assume it.</p>
+      <p>The two mutations behave as the section argues, with one refinement. A truncation one step short of an assistant turn is caught first by the turn keys, as an <code>exchange</code> divergence. A dropped user message, which changes no turn number, is caught only by the <code>context</code> comparison. The tests have both.</p>
+    </div>
   </div>
 </section>
 
@@ -1187,6 +1215,12 @@ class Plan:
     <span class="h">Rewinding in print mode</span>
     <p><code>{"type": "user", "text": "/rewind"}</code> answers with a <code>command_result</code> whose <code>data.checkpoints</code> lists each checkpoint, its files and the outside list. <code>/rewind 2 both</code> acts and answers with the event&rsquo;s fields. Nobody is there to answer CKP-4&rsquo;s question, so files that need one are skipped and listed, the same way HDL-4 denies a headless <code>ask</code>. <code>/rewind 2 code --overwrite</code> is how a script says it has already decided. CMD-1 requires every command to be testable through stream-json, and <code>/rewind</code> is (&sect;19).</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: print mode and interrupted restores, as built</span>
+      <p><code>/rewind undo</code> undoes the last code restore; <code>--overwrite</code> applies to every tracked file. An interrupted restore is detected at resume, as a restore point with no rewind event naming it (<code>unfinished_restore</code>). It is not announced on its own line in the menu: the menu&rsquo;s first row, &ldquo;&#8630; undo the last code restore&rdquo;, already offers to put those files back.</p>
+    </div>
+  </div>
 </section>
 
 <section id="external">
@@ -1280,6 +1314,12 @@ def compare_rewinds(rec: Recording, sink_events: list[dict]) -&gt; list[Divergen
       </tbody>
     </table>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: a rewind before quitting</span>
+      <p>The rebuild driver applied recorded controls only before the <em>next</em> exchange. A rewind made after the last message, followed by quitting, was therefore never replayed, and the session resumed unrewound. <code>rebuild()</code> now also applies the controls recorded after the last exchange. The same fix covers a manual <code>/compact</code> made just before quitting.</p>
+    </div>
+  </div>
 </section>
 
 <section id="fork">
@@ -1368,6 +1408,12 @@ def find(workspace, ref: str) -&gt; Path:
   <div class="measure">
     <p><code>hx sessions --json</code> prints the same rows as JSON, for scripts. The test for SES-8&rsquo;s &ldquo;listing matches the trace files on disk&rdquo; creates sessions through the test bed, then edits the directory behind the listing&rsquo;s back. It deletes one file, renames one session, and forks another. After each change it compares <code>listing()</code> with a recomputation from the files alone. There is no index to fall out of date, so the check holds by construction, and the test keeps it that way.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: forks and names, as built</span>
+      <p>A fork never inherits its parent&rsquo;s name: the copied lines include the parent&rsquo;s renames, so <code>session_forked</code> resets the name to the one the fork was given, or none. A fork of a trace kept outside the project&rsquo;s directory (the Gym&rsquo;s <code>traces/</code>) also copies the blobs its copied events refer to. <code>session_forked</code> is written as bytes by <code>store.fork</code>, not through a trace writer, so the event-registry test lists it with the kinds a scan cannot see.</p>
+    </div>
+  </div>
 </section>
 
 <section id="gc">
@@ -1450,6 +1496,13 @@ def gc(workspace, days: int, now: float | None = None) -&gt; dict:
     <p>The menu is a full-height screen in M15&rsquo;s layout. The rows are checkpoints on the current path, newest first, with restore points shown where they fall. Each row says how many files hx would restore and how many changed outside. Choosing one shows the action dialog, armed after 400 ms like every dialog since M15, and under it the plan for the highlighted action, recomputed as the selection moves. The plan is the same <code>plan()</code> the action will run, so the preview cannot disagree with the result. After &ldquo;code and conversation&rdquo; or &ldquo;conversation&rdquo;, the checkpoint&rsquo;s message is put back in the prompt, unsent, so the common case, &ldquo;ask that again, differently&rdquo;, is one edit and Enter.</p>
     <p>Line mode (M15&rsquo;s non-TTY front end) has no menu. <code>/rewind</code> prints the numbered list, and <code>/rewind 3 both</code> acts. The footer folds the <code>rewind</code> event&rsquo;s <code>context_tokens</code>, so its context gauge drops at once and can still be recomputed from the trace, as M15 requires of every footer value.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: Esc Esc, as built</span>
+      <p>Eager, as written. A first version without <code>eager</code> showed why: Alt+Enter is (Esc, Enter), so prompt_toolkit held every idle Esc as a possible prefix, and with the test bed&rsquo;s pipe input it never flushed it. The binding is eager only on an empty prompt, so the price is Alt+Enter on an empty prompt, where a newline means nothing.</p>
+      <p>Dialogs accept the digits 1&ndash;9, for the menu&rsquo;s rows. The renderer draws a rewind from its event (<code>describe_rewind</code>), and the TUI adds nothing of its own. The scrollback and <code>hx trace show</code> therefore say the same lines, as M14&rsquo;s S5 requires. Line mode had no commands at all; it gained the whole registry, <code>/rewind</code> included.</p>
+    </div>
+  </div>
 </section>
 
 <section id="contract">
@@ -1519,6 +1572,13 @@ def gc(workspace, days: int, now: float | None = None) -&gt; dict:
       <li><strong>Print mode:</strong> a run with no rewind and no name writes byte-identical stdout, apart from GC&rsquo;s possible warning on stderr.</li>
       <li><strong>The suite:</strong> the free suite stays free and under 5 minutes (NFR-6). Nothing here calls a model.</li>
     </ul>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tests, as measured</span>
+      <p>The property test runs 500 seeds in about 10 seconds. A first version took 47 seconds because it started an event loop per write; it now uses one per seed. Snapshotting text fails it at seed 2 (the CRLF file), and taking the latest snapshot fails it at seed 0. The random-rewind test drove 25 sessions through 43 rewinds and 31 branches, and every one replays identically. Esc Esc is also tested on a real pseudo-terminal in <code>test_tty.py</code>, by key bytes. The TUI tests cover the menu and an action. The overwrite question is tested headless (skipped, then <code>--overwrite</code>), not as a TUI dialog.</p>
+      <p>Two existing tests changed. <code>test_cli.py</code> expected <code>--fork-session</code> to be refused as a later milestone&rsquo;s flag. <code>test_events.py</code> lists <code>session_forked</code> among the kinds a scan cannot see. The free suite is 44 entries in 184&ndash;232 s over two runs, and every local recording still replays with M16&rsquo;s verdict.</p>
+    </div>
   </div>
 </section>
 
@@ -1660,6 +1720,12 @@ hx --name cache-after-rewind</pre></div>
   <div class="measure">
     <p>Three rows cannot be closed from this laptop alone. NFR-4 needs the suite run on Linux. CLI-6 needs an install into an environment that has never seen the repository. TUI-1&rsquo;s keys need a person at a real terminal once, because a pseudo-terminal test cannot cover every terminal&rsquo;s key encoding. Each one is a short job, and the v1 note in the README should say when and where it was done.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the audit, as run</span>
+      <p>The free suite re-ran every P0 check a laptop can, and all of them passed. The key checks are covered by a pseudo-terminal test rather than a person. Two rows remain open, and the README leaves its last box unticked: the suite on Linux (NFR-4), and <code>pipx install .</code> into an environment that has never seen the repository (CLI-6). Version 1.0.0 is in <code>pyproject.toml</code>.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -1724,7 +1790,7 @@ hx --name cache-after-rewind</pre></div>
 
 <footer class="measure">
   <p>Milestone 17 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;9, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;5, &sect;8, &sect;11, TUI-6, OBS-1 and every P0 row for &sect;23) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M17, phase B), with Book chapters 3.3 and 1.8, and the reading in &sect;02.</p>
-  <p>Written before the build, against hx <code>ff5c1e7</code> (M16 merged, tagged <a href="https://github.com/ksypinro/hx/tree/m16"><code>m16</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions and from probes of the real tool layer, without a single model call. Code in this page is the design, not the build: where the build differs, notes marked &ldquo;Corrected after the build&rdquo; will say so.</p>
+  <p>Built in hx at <code>5a72aca</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m17"><code>m17</code></a>, version 1.0.0. The design above was written before the build against <code>ff5c1e7</code> (M16 merged), and its line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions and from probes of the real tool layer, without a single model call. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: created directories removed across files, the owner of each fingerprint stretch, the compaction evidence in the conversation state, tool results keyed by branch, controls replayed after the last exchange, forks and names, Esc Esc&rsquo;s binding, the test timings, and the two P0 rows still open. The README&rsquo;s &ldquo;Definition of done for M17&rdquo; has every number. Previous: <a href="m16-commands-context-cost.html">M16 &mdash; Commands, context and cost</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
