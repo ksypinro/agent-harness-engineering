@@ -461,6 +461,11 @@ kbd{font-size:.8em;padding:1px 6px;border:1px solid var(--rule-2);border-bottom-
 
     <h3>5. One factor per category</h3>
     <p>A least-squares fit of the provider&rsquo;s count against the five category estimates (head, opening, messages, tool results, compacted) gives factors of <strong>0.86, 0.74, 0.87, 0.85 and 0.82</strong>. Every category is over-estimated by 13&ndash;26%, which is M5&rsquo;s estimator doing what it was fitted to do: never be more than 2% under, even if that means being over. Fitted on the even-numbered sessions and tested on the odd ones: <strong>1.3% median absolute error, 95.1% of requests within 5%</strong>, 3.9% at p90. <strong>Decision:</strong> the breakdown uses calibrated estimates, scaled to the anchored total. The factors are committed beside the estimator&rsquo;s version and re-fitted by a script when it changes (&sect;11).</p>
+    <div class="note key">
+      <span class="h">Corrected after the build: the factors, as built</span>
+      <p><code>evals/fit_context.py</code> re-fits the factors from the corpus and reproduces the committed ones exactly: 95.1% of held-out requests within 5%, 1.3% median error. On the 79 requests of the committed DeepSeek fixtures, which is what the free suite can see, the calibrated breakdown is <strong>93.7%</strong> within 5% and none beyond 10%. One small-head session runs 5&ndash;7% under. So the free suite&rsquo;s bar is 90% within 5% and nothing beyond 10%, and the 95% bar belongs to the corpus check. Summed without the factors, 0.0% of the fixture requests are within 5%.</p>
+    </div>
+
 
     <h3>6. A price table reproduces the bill</h3>
     <p>12,493 responses carry OpenRouter&rsquo;s <code>cost_usd</code>, and 234 carry none. Fitting three prices (uncached input, cached input, output) to the reported costs gives <strong>$0.0365, $0.010 and $0.50 per million tokens</strong>. Those three numbers reproduce <strong>97.9% of responses within 1%</strong> and 99.8% within 5%, and the corpus total of $4.26 within <strong>0.06%</strong>. They are what this corpus implies for one model through one upstream, not a list price. <strong>Decision:</strong> a committed pricing table with three or four prices per model is enough to price providers that report nothing. Reported cost still wins when there is one, and each response records which it used.</p>
@@ -707,7 +712,11 @@ def load(paths: list[Path]) -&gt; Memory:
     ...</code></pre>
   <div class="measure">
     <p>M4&rsquo;s rules for a single file all stay: <code>@imports</code>, cycle detection, depth 5, 4,000 characters, and errors rather than silent truncation. The user file moves from <code>Path.home()</code> to <code>store.hx_home()</code>, so <code>HX_HOME</code> redirects it, and a test can never read the developer&rsquo;s real file. <code>HX.local.md</code> is for notes that belong to one checkout. hx does not write the repository&rsquo;s <code>.gitignore</code> or <code>.git/info/exclude</code> on its own; <code>/memory</code> warns when <code>git check-ignore</code> says the file would be committed.</p>
-    <h3>Layout v2: memory is a message</h3>
+        <div class="note key">
+      <span class="h">Corrected after the build: memory, as built</span>
+      <p><code>## Compact instructions</code> is read per file. A section ends where its own file ends, not at the next file&rsquo;s text, which the first version ran into because the hierarchy concatenates files without headings between them. A replayed session, which has only the recorded memory text, reads the section from that text. M4&rsquo;s <code>discover()</code> is kept unchanged for the Gym, and the hierarchy is a separate function, <code>memory.hierarchy()</code>, that only the CLI profile calls.</p>
+    </div>
+<h3>Layout v2: memory is a message</h3>
     <p>M4 put memory in the system prompt, behind its own cache breakpoint. Measurement 7 shows what that costs once memory exists. The head (system prompt plus tools, about 2,000 tokens) is cached across sessions: 94% of first requests hit before sending anything else. A project-specific layer above the opening makes the head project-specific, and every project then pays for its own copy. Layout v2 moves memory into the opening message, between the environment and the task. That is where Claude Code puts CLAUDE.md and where CTX-1 asks for it.</p>
   </div>
   <div class="file"><span class="path">core/context.py</span><span class="tag">assemble(), by layout</span></div>
@@ -978,6 +987,11 @@ def summary_ask(keep: int, focus: str = "", instructions: str = "") -&gt; str:
   <div class="measure">
     <p>Four details matter. The base text of <code>SUMMARY_ASK</code> is unchanged, so every automatic compaction in every recorded trace asks exactly what it asked. The focus and the instructions are appended only when present, and recorded as <code>focus</code> and <code>instructions_sha</code> on the event. That satisfies CTX-5&rsquo;s acceptance check, &ldquo;focus text appears in the summariser request&rdquo;, and makes it testable against the scripted model&rsquo;s received history. <code>## Compact instructions</code> applies to automatic compactions too: it is the project&rsquo;s standing focus. <code>NothingToCompact</code> becomes a plain answer, &ldquo;nothing to compact: the newest turn is all there is&rdquo;, with no summary bought.</p>
     <p>Before it runs, <code>/compact</code> prints its price. The price is one summary call (the current context read mostly from cache, plus up to about 600 output tokens), and a next request that measurement 8 says will be mostly uncached. In the TUI that is a one-line confirmation, Enter or Esc. Through stream-json the command runs and the result carries the same numbers. Replay applies a manual compaction where it happened. <code>RecordedControls</code> reads <code>compaction</code> events with <code>trigger: "manual"</code> and their <code>after_exchange</code>, and the rebuild driver calls <code>compact_now(focus)</code> before the next exchange. The recorded summariser then serves the recorded summary, as it already does for automatic ones.</p>
+    <div class="note key">
+      <span class="h">Corrected after the build: /compact, as built</span>
+      <p>Two things the design did not foresee. First, M5&rsquo;s cut keeps up to six turns, so on a short conversation a manual compaction found nothing to fold and answered &ldquo;the newest turn alone exceeds the room&rdquo;. A manual compaction now folds everything but the newest turn (<code>MANUAL_KEEP = 1</code>); automatic ones are unchanged. Second, the first version recorded a manual compaction at the turn it followed. Replay&rsquo;s summariser looks compactions up by the turn they <em>precede</em>, as automatic ones are recorded, so replay fell back to the eviction digest and the block hashes differed. It is now recorded at the next turn, and replays identically.</p>
+    </div>
+
   </div>
 </section>
 
@@ -1053,6 +1067,11 @@ def summary_ask(keep: int, focus: str = "", instructions: str = "") -&gt; str:
       <li><strong>Resume continues with the last model.</strong> The last <code>model_switch</code> in the trace names it, unless <code>--model</code> says otherwise. The order of precedence is Claude Code&rsquo;s: <code>/model</code>, then <code>--model</code>, then <code>HX_MODEL</code>, then settings.</li>
       <li><strong>The person sees the price first.</strong> In the TUI, <code>/model</code> with no name lists the table&rsquo;s models with their prices and windows. <code>/model NAME</code> asks once: &ldquo;the next request will be cold: about 23,418 tokens uncached, $0.00085 instead of $0.00027&rdquo;.</li>
     </ul>
+    <div class="note key">
+      <span class="h">Corrected after the build: /model, as built</span>
+      <p>A model name alone does not say which provider serves it, so a switch builds the new client with the session&rsquo;s own provider, which the front end records on the session when it opens it. Replay calls <code>apply_recorded_switch()</code>, which installs the recorded budget and re-emits the event. The test switches to a model with a 20,000-token window mid-session and checks that the rebuilt session ends with the recorded budget of 16,000.</p>
+    </div>
+
   </div>
 </section>
 
@@ -1145,6 +1164,12 @@ def test_the_factors_belong_to_this_estimator():
       <li><strong>M5:</strong> <code>test_estimator.py</code> passes unchanged, because the estimator is unchanged. <code>SUMMARY_ASK</code> is byte-identical for automatic compactions.</li>
       <li><strong>Print mode:</strong> a run with no command and no table-priced response writes byte-identical stdout. <code>cost_usd</code> keeps its meaning.</li>
     </ul>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the suites, as measured</span>
+      <p>The free suite is <strong>40 entries in 178 s</strong>. Every local recording (3,324) replays with M15&rsquo;s verdict, 0 different, and every fixture replays identically. The test files are <code>test_commands.py</code>, <code>test_context.py</code>, <code>test_cost.py</code> and <code>test_memory.py</code>, plus additions to <code>test_tui.py</code>; the git-snapshot tests went into <code>test_memory.py</code> rather than a file of their own. <code>evals/refresh_models.py</code> was not built. The table has one model, whose window is unknown, and refreshing it is a decision about a network call that nobody has needed yet. The golden comparison of M11&rsquo;s scenarios normalises M16&rsquo;s additive fields, as it does M13&rsquo;s and M14&rsquo;s. <code>core/models.json</code> is declared as package data, so a non-editable install has it.</p>
+    </div>
   </div>
 </section>
 
@@ -1307,7 +1332,7 @@ python evals/fit_prices.py       <span class="dim"># prints the fit and its erro
 
 <footer class="measure">
   <p>Milestone 16 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;3, &sect;6, &sect;11, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;0, &sect;7, &sect;10, &sect;15, &sect;17) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M16), with Book chapters 1.3, 1.4 and 2.2, and the reading in &sect;02.</p>
-  <p>Written before the build, against hx <code>54fb0b4</code> (M15 merged, tag <a href="https://github.com/ksypinro/hx/tree/m15"><code>m15</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from rebuilding hx&rsquo;s recorded sessions through replay, without a single model call. Notes from the build will be added here when M16 is built. Previous: <a href="m15-interactive-prompt.html">M15 &mdash; The interactive prompt</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>7f481f7</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m16"><code>m16</code></a>. The design above was written before the build against <code>54fb0b4</code> (M15 merged), and its line numbers refer to that commit. The measurements in &sect;05 come from rebuilding hx&rsquo;s recorded sessions through replay, without a single model call. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: the fixture bar for <code>/context</code>, compact instructions per file, what a manual compaction folds and where it is recorded, and the provider a switch uses. The README&rsquo;s &ldquo;Definition of done for M16&rdquo; has every number. Previous: <a href="m15-interactive-prompt.html">M15 &mdash; The interactive prompt</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
