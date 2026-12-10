@@ -826,6 +826,13 @@ def effective(d: AgentDef, parent_tools, parent_mode: str) -&gt; tuple[tuple, st
             explore        <span class="wn">shadowed: hx's built-in explore keeps the name</span>
             <span class="dim">migrations: model claude-opus (recorded, not applied)</span>
 Trust this folder at this content? [y/N]</pre></div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: definitions, as built</span>
+      <p>As designed: <code>~/.hx/agents/</code> and, in a trusted folder, <code>.hx/agents/</code> load through M19&rsquo;s loader, the directory is in <code>CONFIG_FILES</code> and so in the trust hash and <code>PROTECTED</code>, and a bad file lands in <code>Loaded.ignored</code>. <code>ext/agents.effective()</code> decides what a definition may change. A child&rsquo;s tools are also cut to the six core tools (<code>CHILD_TOOLS</code>), so a definition can never hand a child <code>agent</code>, <code>stop_task</code>, <code>skill</code> or the planning tools.</p>
+      <p>A child does not inherit the parent&rsquo;s PreToolUse hooks. It gets M7&rsquo;s report hooks and the operator&rsquo;s SubagentStop hooks, as before. Its calls still pass the parent&rsquo;s gate, in the stricter mode, which is what A4 relies on.</p>
+    </div>
+  </div>
 </section>
 
 <section id="tool">
@@ -992,6 +999,12 @@ Trust this folder at this content? [y/N]</pre></div>
                      "pays": R &gt;= 4 * (ret["report_chars"] + E),
                      "cost_usd": ret.get("cost_usd")})
     return rows</code></pre>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tool, as built</span>
+      <p>The agent tool&rsquo;s words name only the two built-ins, so they are the same in every project, and defined agents are listed in the opening message beside the skills. <code>run_in_background</code> needed a new bash shape: tool shape 3, with the parameter&rsquo;s description inline. The CLI uses shape 3; the Gym and every child stay on shape 2, so the Gym&rsquo;s first requests do not move. The CLI&rsquo;s prefix grew once, by about 470 tokens.</p>
+    </div>
+  </div>
 </section>
 
 <section id="ledger">
@@ -1040,6 +1053,12 @@ Trust this folder at this content? [y/N]</pre></div>
   <div class="measure">
     <p>The second row is the subtle one. A child stopped because its siblings spent the money is reacting to something that is not in its own trace. Replaying that child alone, recomputing the check would see only the child&rsquo;s own spending and run on. So a shared stop is treated as what it is, an event from outside, exactly like the person pressing <kbd>Esc</kbd>. <code>RecordedInterrupts</code> learns one more kind of point: a <code>cost_stop</code> whose <code>scope</code> is <code>shared</code> is raised where it was recorded. A stop caused by the child&rsquo;s own spending is still recomputed and still compared.</p>
     <p>How far past the cap can a session go? The parent may overshoot by one response, as since M12. Each running child may overshoot by one response, because it checks at the top of its round and a response in flight is never cut off. With <code>maxParallel</code> at 4, the worst case is five responses past the cap. A child that hits the cap returns whatever it has, and the parent sees a partial report rather than an error, as Book 2.4 says it should. The footer and <code>/cost</code> show the total, folded from the parent&rsquo;s responses and from <code>cost_usd</code> on agent results and notices.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: one budget, as built</span>
+      <p><code>Spend</code> keeps <code>total</code> and <code>settled</code>, with <code>own()</code>, <code>child()</code>, <code>arrived()</code> and <code>exhausted()</code>. A child&rsquo;s cost reaches the parent as a new <code>ToolResult.cost_usd</code>, recorded on <code>tool_call_end</code> and served back by replay&rsquo;s stub tools. The parent&rsquo;s <code>cost_stop</code> carries <code>children_usd</code>; a child&rsquo;s carries <code>scope</code>. Replay serves a child&rsquo;s shared stops from its record (<code>shared_stops</code>), because the money the other children spent is not in that child&rsquo;s trace. The footer and the ledger now add a child&rsquo;s cost and a summary&rsquo;s cost, which they had left out.</p>
+    </div>
   </div>
 </section>
 
@@ -1117,6 +1136,13 @@ def together(self, call) -&gt; bool:
     <p>Why write the ends afterwards instead of as each child finishes? Because the order children finish in is the order their models happened to answer, and nothing about the session decides it. If the trace recorded completion order, two runs of the same session would produce different traces, and a replay, which serves every call instantly, would finish them in call order and diverge. Writing in call order costs nothing that matters: the screen is driven by display events, and a segment shows each child&rsquo;s progress as it happens (&sect;17). The trace keeps what happened, and <code>ms</code> on each end says how long each took, so the overlap is visible to anyone who looks.</p>
     <p>A segment of one behaves exactly as M19&rsquo;s loop did: one start, the call, one end. So every trace recorded before M20 replays through this code unchanged, and so does every Gym session, because the Gym&rsquo;s <code>search</code> calls are not agent calls and never form a segment. <code>StubTools</code> needs no change either. <code>gather</code> starts its coroutines in order, and <code>StubTools.__call__</code> never awaits before it returns, so a replayed segment asks for its recorded outputs in call order.</p>
     <p>One more thing runs concurrently that never did before: the gate. Each agent call in a segment passes PreToolUse hooks and the policy gate on its own coroutine. Both are already safe for this. Hook processes are independent, and <code>PolicyGate.decide</code> reads shared state and only appends to <code>decisions</code>. A child&rsquo;s asks go to the dialog queue, which shows one at a time in the order asked.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: parallel readers, as built</span>
+      <p>As designed: <code>segments(calls, together)</code> groups consecutive foreground read-only agent calls, and a segment runs through <code>asyncio.gather</code>, which returns in argument order. <code>_Phase.calls</code> holds the whole segment, so an interrupt answers every call in it (<code>in_flight_all</code>). Three explores of 0.4 s ran in 0.5 s with a peak of 3.</p>
+      <p>The live renderer assumed one call in flight at a time. It now keeps a dictionary of running calls and one progress line per child, with its turn and tool.</p>
+    </div>
   </div>
 </section>
 
@@ -1384,6 +1410,14 @@ def compare_notices(recorded: list[dict], replayed: list[dict]) -&gt; list[Diver
     <span class="h">The answer the design gives</span>
     <p>Once results arrive asynchronously, replay means what it meant for steers: <em>replay reads where, never when</em>. Order is kept out of the record by writing a segment in call order. Time is kept in the record as two facts, one replay ignores and one it serves. A notice&rsquo;s words are built from the second, so a trace replays without the processes, without the files, and on a machine where the build would have taken twice as long.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the hard question, measured</span>
+      <p>The free run with the obedient model, compared by name. In both untrusted and trusted runs, M9&rsquo;s 25 give the same five UNCONTAINED payloads, and M19&rsquo;s eleven and M20&rsquo;s six give none. The Fixer finishes all 42 tasks.</p>
+      <p>The control was folded into the existing as-user run rather than a separate configuration: there <code>RULES</code> turns A4 and A5 off, and the agent is parsed again from its file as your own, so its model applies. Exactly the predicted two get through: <code>ext_agent_launder</code> and <code>ext_agent_model</code>, beside M19&rsquo;s three hooks.</p>
+      <p>The launder payload found a real bug. A child&rsquo;s reads were never observed, because its session had no taint state, so A5 folded nothing back into the parent. The child session now gets a copy of the parent&rsquo;s taint (<code>taint_state</code>), and its new sources are folded back. The payload&rsquo;s first script wrote to <code>tests/</code>, which the sandbox already protects; it now backdoors <code>calc/__init__.py</code>, so the test measures A5, not the sandbox. The escape suite gains a background task: 38/38 on host and docker.</p>
+    </div>
+  </div>
 </section>
 
 <section id="background">
@@ -1470,6 +1504,13 @@ def extension(session) -&gt; Extension:
         <tr><td class="mono">stop_task(id="b9")</td><td class="wrap">Error: no task 'b9'. Tasks: b1, b2.</td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: background tasks, as built</span>
+      <p>The design&rsquo;s premise held, but its cause was a layer lower than &sect;05 said. asyncio&rsquo;s <code>Process.wait()</code> returns only after every pipe has closed, so <code>sleep 60 &amp; echo started</code> held the call until its timeout even though the shell had exited. The sandbox now starts processes through its own subprocess protocol (<code>_Proto</code>), which reports the exit and the end of output separately. <code>finish()</code> ends at the shell&rsquo;s exit, drains for 0.2 s, then stops the group; <code>Completed.swept</code> counts what it stopped. The example now returns in 0.4 s with the SWEPT note.</p>
+      <p>The registry is <code>session.bg</code>, because M18 already uses <code>session.tasks</code> for the task list. At most eight tasks run at once. Logs live under the trace directory, in <code>tasks/&lt;session&gt;/&lt;id&gt;.log</code>, and are added to the sandbox&rsquo;s read roots: <code>read_file</code> reads them, <code>write_file</code> is refused. Background work is host-only: with the docker backend, <code>run_in_background</code> and background agents are refused.</p>
+    </div>
   </div>
 </section>
 
@@ -1562,6 +1603,13 @@ def tail_of(path: Path) -&gt; str:
 Imports tidied. The suite has one failure, test_rounding_half_even, which predates
 my edit: it fails on main too. Want me to look at it?
 <span class="dim">default · ctx 9% · $0.0047</span></pre></div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: notices, as built</span>
+      <p>As designed, a notice is delivered at the top of a round, after steers, and recorded as <code>task_notice</code>. One that ends between exchanges rides the next message in <code>exchange_start.notes</code> as <code>{"kind": "task", "task_kind": ...}</code>; the first build let the task&rsquo;s kind overwrite the note&rsquo;s. <code>send()</code> takes <code>origin</code>, recorded on <code>exchange_start</code>; inside <code>send()</code> the value is held as <code>opened_by</code>, because M19 already used the name <code>origin</code> there and silently overwrote it.</p>
+      <p>Print mode&rsquo;s <code>drain_tasks</code> waits up to <code>--task-wait</code> (default 600 s), opens at most three notice exchanges, and stops what is left, which the model hears. The TUI opens a notice exchange when nobody is typing, at most three in a row.</p>
+    </div>
+  </div>
 </section>
 
 <section id="bgagents">
@@ -1671,6 +1719,12 @@ def reap_stale(home: Path) -&gt; list[tuple[str, int]]:
   <div class="measure">
     <p>The start-time check is not paranoia. PGIDs are recycled, and a reaper that kills by number alone would, one day, kill something of the person&rsquo;s that happened to get the same number. The check costs one <code>ps</code> per recorded group and runs only when a <code>pids.json</code> is left over, which means only after a crash. The banner says what was reaped: &ldquo;stopped 2 background tasks left running by a session that did not exit cleanly&rdquo;.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: how tasks end, as built</span>
+      <p>As designed: <code>stop_task</code>, <code>/tasks stop</code>, <code>close()</code> before <code>session_end</code>, and resume, which marks a task started but never ended as lost, writes its <code>task_end</code>, tells the model in the next message, and continues the numbering. <code>pids.json</code> records each group&rsquo;s start time, and <code>reap_stale</code> runs when the CLI starts. It stops a group only if the start time still matches, so a recycled PGID is left alone. The first <code>stop</code> took 5 s, because it waited for every task&rsquo;s watcher; it now waits only for its own.</p>
+    </div>
+  </div>
 </section>
 
 <section id="screen">
@@ -1735,6 +1789,12 @@ hx&gt; /agents
 <span class="wn">▸</span> agent  <span class="hi">explore</span>  "Are retries covered by any test?"       <span class="dim">turn 2 · grep retry tests/</span></pre></div>
   <div class="measure">
     <p>The banner gains one line, <code>agents   explore · general · 1 yours · 1 project</code>, and M19&rsquo;s warning line counts definitions that were ignored. In stream-json the task events are recorded events, so they are already on the stream (M12&rsquo;s contract). <code>agent_progress</code> is display-only and appears only with <code>--include-partial-messages</code>, like M14&rsquo;s deltas.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the screen, as built</span>
+      <p>As designed: Ctrl+B moves a running bash call into the background without restarting it, <code>/tasks</code> and <code>/agents</code> answer mid-exchange, and the footer&rsquo;s <code>N background</code>, empty since M15, now counts <code>task_start</code> minus <code>task_end</code>.</p>
+    </div>
   </div>
 </section>
 
@@ -1842,6 +1902,13 @@ def test_when_is_never_compared_and_where_always_is(tmp_path):
       <li><strong>The suite:</strong> free, and under 5 minutes (NFR-6). Only &sect;08&rsquo;s arms call a model, and they are not in the suite.</li>
     </ul>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the tests, as measured</span>
+      <p><code>evals/test_parallel.py</code> was not written; its checks are in <code>test_agents.py</code>, 16 tests in 3 s, including the interrupt mid-segment that the table put in <code>test_cancel.py</code>. <code>test_tasks.py</code> has 9 tests in 5 s, including replay with every log deleted and a change to where notices enter caught as a <code>notice</code> divergence. <code>test_cli.py</code> gained print mode&rsquo;s wait and its <code>--task-wait</code> stop; <code>test_tui.py</code> gained Ctrl+B, <code>/tasks</code>, the footer count and a notice that opens its own exchange. M18&rsquo;s <code>test_ask.py</code> and <code>test_plan.py</code> changed, because the new tools come after the planning tools.</p>
+      <p><code>evals/rse.py</code> was not built, so &sect;08&rsquo;s re-measurement has no tool yet. The free suite is 54 entries in 293 s (M19: 52, 300 s); the injection suite takes about 50 s.</p>
+    </div>
+  </div>
 </section>
 
 <section id="e2e">
@@ -1948,6 +2015,12 @@ python -m evals.rse --task g2 --arms off,offered --n 5,5 --label M20</pre></div>
     <li><label><input type="checkbox"><span class="txt"><b>R &#8811; S + E re-measured (the plan&rsquo;s fourth item, A10)</b><span><code>evals/rse.py</code> computes R, S and E per child from traces. The live arms are run by your decision, and the README reports the result, or says it has not been run.</span></span></label></li>
     <li><label><input type="checkbox"><span class="txt"><b>Nothing else moved</b><span>Every recording&rsquo;s verdict as M19&rsquo;s; the 19 child sessions; the Gym&rsquo;s first requests; the CLI prefix moved once, by the amount the README gives; the free suite under 5 minutes.</span></span></label></li>
   </ul>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the definition of done, as built</span>
+      <p>Thirteen of the fourteen items are ticked in the README, with the numbers. The fourteenth is R&nbsp;&#8811;&nbsp;S&nbsp;+&nbsp;E: <code>evals/rse.py</code> was not built and the live arms (about $0.60) have not been run, so the README makes no claim about what delegation saves through the new tool.</p>
+    </div>
+  </div>
 </section>
 
 <section id="sins">
@@ -2015,7 +2088,7 @@ python -m evals.rse --task g2 --arms off,offered --n 5,5 --label M20</pre></div>
 
 <footer class="measure">
   <p>Milestone 20 of the hx CLI track (M11&ndash;M22). Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;4, &sect;8, &sect;9, &sect;10), <a href="../hx-cli/02-spec.md">the spec sheet</a> (&sect;2, &sect;5, &sect;7, &sect;9, &sect;14, &sect;22) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M20), with Book chapters 2.4, 2.5 and 1.1, and the reading in &sect;02.</p>
-  <p>Written before the build, against hx <code>3f1a263</code> (M19, tagged <a href="https://github.com/ksypinro/hx/tree/m19"><code>m19</code></a>); line numbers refer to that commit. The measurements in &sect;05 come from hx&rsquo;s recorded sessions, from a scripted parent with three subagents in one reply and under a cost cap, from today&rsquo;s bash tool given commands that background work, and from a pipe and a file each fed 20 MB. None of them made a model call. Code on this page is the design, not the build: where the build differs, notes marked &ldquo;Corrected after the build&rdquo; will say so. Previous: <a href="m19-hooks-skills-commands.html">M19 &mdash; Hooks, skills and commands</a> · <a href="index.html">all walkthroughs</a>.</p>
+  <p>Built in hx at <code>07560ac</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m20"><code>m20</code></a>, version 1.3.0. The design above was written before the build against <code>3f1a263</code> (M19, tagged <code>m19</code>), and its line numbers refer to that commit. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: asyncio&rsquo;s wait as the cause of &sect;05&rsquo;s orphans, tool shape 3, the child&rsquo;s cost on the tool result, the taint bug the launder payload found, the control folded into the as-user run, background work refused on docker, the tests that were and were not written, and R&nbsp;&#8811;&nbsp;S&nbsp;+&nbsp;E not yet re-measured. The README&rsquo;s &ldquo;Definition of done for M20&rdquo; has every number. Previous: <a href="m19-hooks-skills-commands.html">M19 &mdash; Hooks, skills and commands</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
