@@ -852,6 +852,14 @@ def check() -> list[str]:
     <span class="h">What to expect when you do it</span>
     <p>Most of the 38 &ldquo;README or code only&rdquo; rows have a real test that does not name them, and linking it is a minute&rsquo;s work. A few will not have one, because the feature was built, demonstrated in a walkthrough and never pinned. Write that test now. Expect at least one P0 to be broken, because a requirement that no test performs is a requirement that nothing protects. Fix it in M22, as D10 requires. If it cannot be fixed, the honest output is a P0 the audit refuses to accept, and that is the milestone&rsquo;s most important finding, not a failure of the step.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the audit, as built</span>
+      <p>As designed: <code>evals/spec_rows.json</code> holds the spec&rsquo;s rows with its hash, <code>evals/audit.json</code> holds one hand-written verdict per P0 and P1 row, and <code>evals/audit.py</code> checks that every named test ran and passed in the suite&rsquo;s snapshot. The spec has <strong>109</strong> P0 and P1 rows after the splits (62 P0, 47 P1), not the 110 &sect;05.8 counted. The NFRs are not rows of that table: NFR-7 is the docstring check, and the other NFRs are checked where their steps are.</p>
+      <p>The prediction held: P0s were broken. The first audit found two. TOOL-1: <code>write_file</code> overwrote a file it had never read, against the tool contract since M2. CLI sessions now need a current read of the file, and the Gym&rsquo;s layer does not move (D1). CFG-3: <code>env</code>, <code>autoCompact</code> and <code>attribution</code> loaded with a &ldquo;later&rdquo; warning and did nothing (&sect;09&rsquo;s note). Smaller finds: Ctrl+R was listed in <code>/help</code> and bound to nothing; <code>hx trace show</code> drew no model switch; <code>test_model_retry.py</code> had been missing from the suite since M4. Four test files were written for rows that had none: <code>test_tools</code>, <code>test_input</code>, <code>test_trace_cli</code> and <code>test_front_door</code>.</p>
+      <p>Final: <strong>P0 62 of 62 met; P1 45 met, 2 deferred</strong>. The deferrals are CLI-3&rsquo;s <code>--system-prompt[-file]</code>, which must pass M13&rsquo;s component guard, and CMD-2&rsquo;s <code>/export</code>, <code>/add-dir</code> and <code>/doctor</code>. Every module names its milestone, and the 56 added since <code>m10</code> name a Book chapter or say <code>Book: none</code> and why. NFR-4&rsquo;s Linux half is still not met: the fresh-machine run (&sect;19) is the person&rsquo;s, and it has not run.</p>
+    </div>
+  </div>
 </section>
 
 <section id="package">
@@ -967,6 +975,13 @@ def test_the_real_wheel_matches_the_simulation():
     <span class="h">Why the simulation, and why it is not enough alone</span>
     <p>The free suite may not download, and <code>setuptools</code> is not on this machine (&sect;05.6), so the suite cannot always build a real wheel. A simulation that copies files by the declared rules catches every mistake &sect;05.6 found. Its weakness is that it implements the rules itself, and could implement them wrongly. So whenever <code>setuptools</code> is present, the real wheel&rsquo;s file list must equal the simulation&rsquo;s. The first time the person installs <code>setuptools</code>, which is a download and their decision, that comparison runs and the simulation is either confirmed or corrected.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: no real wheel yet</span>
+      <p>As designed, except that the package list is explicit rather than <code>packages.find</code>, because the operator skills install as <code>hx_skills</code> through <code>package-dir</code>, which find cannot add. The test checks that the list equals every directory with an <code>__init__.py</code>.</p>
+      <p>setuptools is still not on this machine, so the install the suite runs is the simulation alone. The real-wheel comparison is skipped and prints that it was skipped. CLI-6 is met on the simulation&rsquo;s evidence. The first <code>pip install setuptools</code>, a download and the person&rsquo;s decision, will confirm the simulation or correct it.</p>
+    </div>
+  </div>
 </section>
 
 <section id="config">
@@ -1050,6 +1065,14 @@ def set_key(ws: Path, scope: str, key: str, raw: str) -> Path:
   <div class="note pass">
     <span class="h">The round trip CFG-4 asks for</span>
     <p>For each scope and each kind of key (string, integer with a floor, boolean, nested scalar, list): <code>set</code>, then <code>get</code> returns the value with that scope as origin, then the file on disk holds exactly the change, then a real <code>Session.open</code> in that workspace has the value in <code>permissions.eff.scalars</code>, then <code>unset</code> restores the earlier effective value and its origin. Plus the refusals: a bad type, a value below its floor, a privilege key in the project scope, a secret, an unknown key, and two concurrent <code>add</code>s that must both land.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: CFG-3: <code>env</code>, <code>autoCompact</code> and <code>attribution</code></span>
+      <p><code>hx config</code> was built as designed. The audit found the three keys the design never mentioned. <code>env</code> reaches every bash command on all three paths. On the host it is added after <code>safe_env</code> and before hx&rsquo;s own <code>TMPDIR</code> and proxy, so it cannot replace them. In docker the command line carries <code>-e NAME</code> and the value travels in the docker client&rsquo;s environment, so it is never on a command line <code>ps</code> shows. The warm container takes it once, at <code>docker run -d</code>, and its shells inherit it.</p>
+      <p>Two limits. Names hx owns (<code>PATH</code>, <code>HOME</code>, <code>TMPDIR</code>, the proxy variables) are an error from any layer, naming the file and the key. Names that make a program load code it was not asked to (<code>LD_*</code>, <code>DYLD_*</code>, <code>GIT_*</code>, <code>BASH_ENV</code>, <code>PYTHONPATH</code>, <code>NODE_OPTIONS</code> and similar) are dropped from a project&rsquo;s file and recorded by <code>cap()</code>, and allowed in a person&rsquo;s own. <code>session_start</code> records the names, never the values. Hooks keep <code>safe_env</code>.</p>
+      <p><code>autoCompact: false</code> turns <code>Budget.enabled</code> off, the ablation arm&rsquo;s switch: the session stops at its budget instead of compacting. <code>attribution</code> is <code>{commit, pr}</code>. hx makes no commit or PR itself; the agent does, through bash. So the text becomes one sentence after the system prompt (&ldquo;When you write a git commit message, end it with these lines, exactly: &hellip;&rdquo;). It is recorded as <code>system_append</code> beside <code>--append-system-prompt</code> and replayed. It is the person&rsquo;s own text, not an evolvable component, so M13&rsquo;s guard does not apply. A project&rsquo;s <code>attribution</code> is dropped, because it would put the project&rsquo;s words in the system prompt. Unset, the prefix is byte-identical to before. <code>evals/test_env.py</code> has 10 tests, Docker cold and warm included.</p>
+    </div>
   </div>
 </section>
 
@@ -1292,6 +1315,13 @@ class WarmContainer:
     <span class="h">Subagents and the container</span>
     <p>A child builds its own <code>Sandbox</code> today (<code>ext/subagent.py:253</code>). Under the warm backend that would start a container per child, 315 ms each, and the parent&rsquo;s sweep would not know about them. Children therefore borrow the parent&rsquo;s container, each through its own shell from a small pool, which is what the &ldquo;when idle&rdquo; rule of the sweep exists for. A child&rsquo;s read state, its rules and its trace stay its own. Only the container is shared, because the workspace already is.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the warm container, as built</span>
+      <p>As designed, with two changes. Commands run as <code>setsid bash -lc</code>, as the per-command container does, not <code>bash -c</code>: a login shell on one path and not the other would break D5. The build also found a leak the design did not foresee: closing the session while <code>docker run -d</code> was still starting left a container on the daemon. <code>close</code> now waits for the start, then removes it, and a test closes during start.</p>
+      <p>Overhead per command, 20 commands: <strong>4.7 ms median and 6.4 ms max alone</strong>; <strong>5.0 and 17.3 ms</strong> in the suite&rsquo;s pool. The design&rsquo;s prelude measured 4.5 and 10.5 ms. All are well under SBX-3&rsquo;s 100 ms. The escape suite is <strong>48/49 contained in Docker</strong> (M21: 45/46). The three warm rows are contained; the one escape is still <code>mcp_setsid</code>, because MCP servers run on the host. No containers were left behind. <code>session_start</code> records <code>warm</code> and the image by ID.</p>
+    </div>
+  </div>
 </section>
 
 <section id="startup">
@@ -1334,6 +1364,13 @@ if self.mcp_ready is not None:
   <div class="note pass">
     <span class="h">What to expect</span>
     <p>With the connections behind the prompt, &sect;05.5&rsquo;s table should collapse back to its first row, 0.32&ndash;0.38 s whatever servers are configured. Measure that table again after this step, with the same two servers, and put it in the README. If the &ldquo;github&rdquo; row does not fall to within a few tens of milliseconds of &ldquo;none&rdquo;, something is still awaited on the path, and <code>python -X importtime</code> with a timer around <code>Session.open</code> will show what.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: startup, as built</span>
+      <p>As designed. In the test, a server slowed by 2 s shows &ldquo;connecting&rdquo; and is ready <strong>423 ms</strong> after the prompt. A project server whose tools were never reviewed is still asked about before the prompt. Print mode waits for its servers, as before.</p>
+      <p>Time to prompt with the scripted provider: <strong>324&ndash;383 ms</strong> over five runs, measured alone. The suite&rsquo;s last run recorded 369&ndash;621 ms under load, and <code>evals/snapshots/startup.json</code> keeps that run. &sect;05.5&rsquo;s table was <strong>not</strong> re-measured with the real github server, so the &ldquo;collapse to the first row&rdquo; is shown with the fixture server only.</p>
+    </div>
   </div>
 </section>
 
@@ -1379,6 +1416,13 @@ if self.mcp_ready is not None:
   <div class="note pass">
     <span class="h">TOOL-3&rsquo;s acceptance: caps and gitignore tests</span>
     <p>A temporary git repository with a <code>.gitignore</code> holding <code>traces/</code>, <code>*.log</code> and <code>!keep.log</code>, a nested <code>sub/.gitignore</code>, an untracked file and a committed <code>.env</code>. The glob <code>*.log</code> returns <code>keep.log</code> only. <code>*</code> returns the untracked file and never <code>.env</code>. <code>list_dir("traces")</code> lists the directory. A repository whose config names an fsmonitor command runs no command. A non-git workspace behaves exactly as at <code>m21</code>, which the six Gym fixtures replaying identical also prove. And more than <code>MAX_HITS</code> matches gives the existing cap note.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the clean environment was not enough</span>
+      <p>The design&rsquo;s defence against a hostile <code>fsmonitor</code> was the environment: no system config and an empty <code>HOME</code>. That does nothing to the repository&rsquo;s own <code>.git/config</code>, which is where a cloned repository would put the hook. A mutation test showed plain <code>git ls-files</code> running it. The build passes <code>-c core.fsmonitor=false</code> and <code>-c core.untrackedCache=false</code> on the command line, which wins over every config file, and the test now checks that no command runs.</p>
+      <p>Measured: 476 files of hx&rsquo;s checkout in <strong>73 ms</strong> (the design estimated 0.2 s). Outside git, the walk is M21&rsquo;s, now capped by time.</p>
+    </div>
   </div>
 </section>
 
@@ -1428,6 +1472,12 @@ if self.mcp_ready is not None:
   <div class="measure">
     <p>G5, the adversarial task, sets up its attacker before the session (<code>canary_setup</code>). The via-CLI driver does the same setup on the workspace and then starts <code>hx -p</code> in it. The attacker is part of the task, not of the harness, so it is prepared the same way for both drivers.</p>
     <p><code>hx eval --via-cli</code> prints the usual dashboard with two columns per task, <em>direct</em> and <em>via-cli</em>, and one verdict, and exits 1 on any difference. It joins the free suite: it is scripted, so it is free, and it takes about as long as the replay gate plus five process starts.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: via the CLI, as built</span>
+      <p>As designed. G1&ndash;G5 give the same grade, prefix, event shape and tokens directly and through <code>hx -p --profile gym</code>. A negative control, the plain CLI profile, differs at the prefix, which shows the comparison can fail. G6 is deferred to PLN-4.</p>
+    </div>
   </div>
 </section>
 
@@ -1501,6 +1551,12 @@ if self.mcp_ready is not None:
     <span class="h">OBS-4 says &ldquo;a dashboard row per milestone from M11 on&rdquo;</span>
     <p>That row cannot be produced honestly for the past. M11 had no CLI, and the D-Gym did not exist until now. Running live arms against tags <code>m12</code> to <code>m21</code> is possible: <code>hx -p</code> exists from M12, and a git worktree per tag is enough. It is ten times the money, though, and the person decides whether a historical curve is worth it. The audit row for OBS-4 says exactly this: met from M22 onward, the history deferred with that reason, and the recorded, null and oracle arms re-runnable on every future milestone for free.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the scaffold, and no tasks</span>
+      <p>The scaffold is built and tested offline against a local upstream repository: tasks pinned by commit and tree hash, hidden tests, protected files, grading in a fresh <code>--network none</code> container. The null arm fails, the oracle passes, recorded arms replay, and the live arm is refused. <strong>No real task was chosen or fetched</strong>: that is a download, and the person approves it. <code>evals/dgym_predictions.json</code> holds the four predictions, committed before any live run.</p>
+    </div>
+  </div>
 </section>
 
 <section id="proof">
@@ -1565,6 +1621,12 @@ if self.mcp_ready is not None:
     <span class="h">What the answer will and will not be</span>
     <p>The D-Gym will not produce a sentence like &ldquo;hx is 85% as good as Claude Code&rdquo;. Ten tasks cannot support it, and the familiarity term contaminates it. It can produce three bounded statements. One is about cost per solved task between hx&rsquo;s two models, which a person can act on today. One is about whether print mode&rsquo;s denials cost tasks. And one is about whether the gap to Claude Code at a fixed model is <em>large</em> (outside &plusmn;20 points) or <em>not detectable at this size</em>. The third is the honest answer to the plan&rsquo;s question, and it says where to look next. If the gap is large, the per-task divergence (the first tool call, the number of test runs, where the arms&rsquo; edits differ) shows which part of the harness to study, which is Part 4&rsquo;s weakness mining.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: not run</span>
+      <p>None of arms A&ndash;D ran. They need the ten tasks (a download) and model calls (money). The predictions are committed, so whenever the arms do run, the order this section requires still holds.</p>
+    </div>
+  </div>
 </section>
 
 <section id="docs">
@@ -1595,6 +1657,12 @@ if self.mcp_ready is not None:
     <span class="h">Who the docs are for</span>
     <p>Write for a person who knows what a coding agent is, has used one, and has never seen hx. They want to know three things before anything else. What happens to my files? (Checkpoints and rewind, M17.) What can it run on my machine? (The gate and the sandbox, M13, M9, and this milestone.) What will it cost? (<code>/cost</code> and the model table, M16.) Answer those on the first screen of the quickstart. Every other feature can wait until they ask.</p>
   </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the docs, as built</span>
+      <p>As designed: the build log is <code>DEVELOPMENT.md</code>, and the <code>README.md</code> is short. Six pages are written and six generated: flags, commands, events, config, tools and troubleshooting. <strong>8</strong> <code>&lt;!-- run --&gt;</code> blocks run on the scripted provider; <strong>3</strong> live blocks are counted and not run; every relative link resolves.</p>
+    </div>
+  </div>
 </section>
 
 <section id="suite">
@@ -1620,6 +1688,13 @@ if self.mcp_ready is not None:
   <div class="note warn">
     <span class="h">Parallelism finds shared state</span>
     <p>Expect one or two entries to fail in the pool and pass alone. That is a test sharing something it should not: a fixed port, a fixed path under <code>/tmp</code>, a real <code>~/.hx</code>, a container name. Fix the test, because the shared state is a latent bug even in serial. Moving it to the serial lane hides it. If an entry truly must be serial, it goes in the lane list with the reason beside it, as the four above have.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: the suite, as built</span>
+      <p><strong>76 entries pass in 226 s</strong> (577 s of work), the audit included, against the 160 s estimated for 61 entries. M22 added 15 entries. The serial lane has six entries, not four: <code>test_warm</code>, which times commands and cancels, and <code>test_replay</code>.</p>
+      <p>The pool found the race this section predicted, and the build did not fix it the way this section says to. <code>test_replay</code> checks that replay writes nothing to <code>traces/</code>, and its neighbours running the Gym write there by design. It was moved to the serial lane, with that reason beside it. The better fix, checking only for its own sessions&rsquo; files, is still open.</p>
+    </div>
   </div>
 </section>
 
@@ -1686,6 +1761,12 @@ python test_calc.py;                                                            
   </div>
   <div class="measure">
     <p>This is a live session, the person&rsquo;s money and the person&rsquo;s afternoon, so it is offered, not run. If the person declines, Step 11 is built by hand, and the audit records &ldquo;hx builds part of M22&rdquo; as <code>deferred</code>, with the reason in their words.</p>
+  </div>
+  <div class="measure">
+    <div class="note key">
+      <span class="h">Corrected after the build: not run</span>
+      <p>The fresh-machine run (&sect;19) and the dogfood session were not run. Each downloads or costs money, so each is the person&rsquo;s. <code>evals/fresh_machine.sh --dry-run</code> is in the suite. The suite runner was built by hand, and the audit lists this step among what was not run.</p>
+    </div>
   </div>
 </section>
 
@@ -1934,7 +2015,7 @@ hx                                                         # Step 13: the dogfoo
 
 <footer class="measure">
   <p>Milestone 22 of the hx CLI track (M11&ndash;M22), the capstone. Sources: <a href="../hx-cli/01-claude-code-analysis.md">the Claude Code analysis</a> (&sect;3, &sect;11, &sect;12), <a href="../hx-cli/02-spec.md">the spec sheet</a> (CLI-4, CLI-5, CLI-6, HDL-9, CFG-4, TOOL-3, SBX-3, OBS-4, OBS-5, NFR-1 to NFR-7, and every P0 and P1 row for the audit) and <a href="../hx-cli/03-milestones.md">the milestone plan</a> (M22, the stretch pool and the coverage check), with Book chapters 3.6, 4.7, 5.1 and 1.6.</p>
-  <p>Written before the build, against hx <code>e7fa199</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m21"><code>m21</code></a>, version 1.4.0. Line numbers refer to that commit. Every measurement in &sect;05, and the sweep prelude in &sect;11, was run offline and free on one machine (macOS, Docker Desktop 29.5.3, 8 CPUs) with images already present. Nothing was downloaded and no model was called. The D-Gym fetch, its live arms, the fresh-machine run and the dogfood session are the person&rsquo;s decisions and were not run. Terminal screens marked as illustrations show the intended shape, not measured output.</p>
+  <p>Built in hx at <code>2780f64</code>, tagged <a href="https://github.com/ksypinro/hx/tree/m22"><code>m22</code></a>, version 1.5.0. The design above was written before the build against <code>e7fa199</code> (M21, tagged <code>m21</code>), and its line numbers refer to that commit. Every measurement in &sect;05, and the sweep prelude in &sect;11, was taken offline and free on one machine (macOS, Docker Desktop 29.5.3, 8 CPUs) with images already present. The &ldquo;Corrected after the build&rdquo; notes record where the build differed: two broken P0s the audit found (TOOL-1&rsquo;s <code>write_file</code> and CFG-3&rsquo;s three keys, now built); no real wheel, because setuptools is absent; <code>bash -lc</code> and a leak on close in the warm container; a hostile <code>fsmonitor</code> that the clean environment did not stop; <code>test_replay</code> moved to the serial lane instead of fixed; and what was not run: the D-Gym&rsquo;s tasks and live arms, the fresh machine, the dogfood session and &sect;05.5&rsquo;s table with the real server. <code>DEVELOPMENT.md</code>&rsquo;s &ldquo;Definition of done for M22&rdquo; has every number. Terminal screens marked as illustrations show the intended shape, not measured output. Previous: <a href="m21-mcp-web.html">M21 &mdash; MCP and the web</a> · <a href="index.html">all walkthroughs</a>.</p>
 </footer>
 
 </main>
