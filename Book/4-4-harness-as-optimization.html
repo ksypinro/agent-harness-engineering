@@ -24,12 +24,13 @@
     <a href="#hygiene"><span class="n">07</span><span>Search hygiene</span><i class="lv dot3"></i></a>
     <a href="#fit"><span class="n">08</span><span>Which method, which component</span><i class="lv dot3"></i></a>
     <a href="#debate"><span class="n">09</span><span>Raw vs distilled</span><i class="lv dot4"></i></a>
-    <a href="#frontier"><span class="n">10</span><span>Frontier</span><i class="lv dot4"></i></a>
-    <a href="#papers"><span class="n">11</span><span>Deep dives</span><i class="lv dot3"></i></a>
-    <a href="#lab"><span class="n">12</span><span>Lab 4.4</span><i class="lv dot2"></i></a>
-    <a href="#gate"><span class="n">13</span><span>Mastery gate</span><i class="lv dot3"></i></a>
-    <a href="#quiz"><span class="n">14</span><span>Check yourself</span><i class="lv dot2"></i></a>
-    <a href="#glossary"><span class="n">15</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+    <a href="#testtime"><span class="n">10</span><span>Search at test time</span><i class="lv dot4"></i></a>
+    <a href="#frontier"><span class="n">11</span><span>Frontier</span><i class="lv dot4"></i></a>
+    <a href="#papers"><span class="n">12</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">13</span><span>Lab 4.4</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">14</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">15</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">16</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
   </nav>
   <div class="pn">
     <a href="4-3-weakness-mining.html"><b>← Previous</b>4.3 Weakness mining</a>
@@ -43,12 +44,12 @@
   <div class="crumbs"><a href="index.html">Book</a> / Part IV — Self-Evolving Harnesses / Phase 12</div>
   <span class="badge">Chapter 4.4 · Weeks 27–29</span>
   <h1>Harness as an Optimization Problem</h1>
-  <p class="standfirst">Chapters 4.1–4.3 built an evolution loop. This chapter steps back and names what it is: <em>search</em>. The harness is a point in a large, discrete, noisy design space, and every evolution method is a strategy for moving through it on a limited evaluation budget. That framing brings decades of search theory with it: hill-climbing gets stuck, archives find stepping stones, noisy evaluations make you overrate lucky candidates, and a determined optimizer will game your metric. We tour the four main families of harness optimizers through their primary papers, then run them against each other at equal budget and measure exactly why one wins.</p>
+  <p class="standfirst">Chapters 4.1–4.3 built an evolution loop. This chapter steps back and names what it is: <em>search</em>. The harness is a point in a large, discrete, noisy design space, and every evolution method is a strategy for moving through it on a limited evaluation budget. That framing brings decades of search theory with it: hill-climbing gets stuck, archives find stepping stones, noisy evaluations make you overrate lucky candidates, and a determined optimizer will game your metric. We tour the four main families of harness optimizers through their primary papers, look at a newer shape that searches during the task itself with no verifier, then run the families against each other at equal budget and measure exactly why one wins.</p>
   <dl class="meta">
     <div><dt>Phase</dt><dd>P12 · weeks 27–29</dd></div>
     <div><dt>Lab output</dt><dd><code>evolve/search.py</code> + budget-matched curves</dd></div>
     <div><dt>Builds on</dt><dd>3.6, 4.1, 4.2, 4.3</dd></div>
-    <div><dt>Reading time</dt><dd>~75 minutes</dd></div>
+    <div><dt>Reading time</dt><dd>~85 minutes</dd></div>
   </dl>
   <div class="ladder" aria-label="How this chapter deepens">
     <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>Search space, objective, budget.</div>
@@ -212,8 +213,44 @@
   <p>The 4.2 corpus design was a hybrid: distilled L0–L2 layers <em>with L3 pointers back to raw events</em>. Whether that combination beats either extreme at matched cost is an open, testable question, and a good Checkpoint D project. Meta-Harness's own advice points the same way: make the raw store easy to query, and optionally add a small CLI for listing the frontier and diffing candidates. That is an index over raw data, not a replacement for it.</p>
 </section>
 
+<section id="testtime" class="measure">
+  <h2><span class="hn">10</span>A newer shape: searching during the task, without a verifier <span class="lvl l4">Research frontier</span></h2>
+  <p>Every method so far searches <em>offline</em>: improve the harness on a search set where you can score candidates, then deploy it unchanged. That assumes two things the real world often lacks: tasks like the ones you searched on, and a way to tell whether an answer is right. Office work, job tasks and legal drafting are "open-world" in exactly this sense. <strong>Harness²</strong> (Xu et al., Google, October 2026) responds by searching <em>during</em> each task, using evidence that needs no verifier.</p>
+  <h3>Three moves</h3>
+  <ol class="steps">
+    <li><b>A declared component space.</b> The executor model is frozen and runs inside OpenCode or Codex. What changes is a harness of eight file-mounted components: system prompt, guardrails, memory, skills, tool guidance, scripts, subagents and a middleware plugin. That is §01's design space, written down concretely.</li>
+    <li><b>Propose, Probe, Compose.</b> The current harness first runs the task once as a reference. An editor model then proposes two candidates: an <em>invariant</em> edit aimed at general agent weaknesses (planning, tool use, context, delegation) and a <em>domain</em> edit carrying knowledge and constraints for this kind of task. Each candidate runs the same task under matched settings, and its trajectory and deliverable are compared with the reference: did the change fix the deficiency, change nothing, or make things worse? The editor then composes: merge what the evidence supports, revise conflicts, adopt one candidate, or keep the current harness. The composed harness runs to produce the submission. No score is involved anywhere. The signal is a <strong>behavioral contrast</strong> between two runs of the same task.</li>
+    <li><b>An experience library.</b> After each task, a reflection step updates a library of adopted harnesses, each with an <code>EXPERIENCE.md</code> that records when it applies, what was learned and the evidence. A lesson is kept only if execution contrasts support it. The next task still starts from the base harness, but the editor proposes with the library in view. This is the distilled, cross-task memory of AHE and ACE (4.2), combined with raw trajectories read within each task, so it sits on both sides of §09's debate.</li>
+  </ol>
+  <p>Recursion scales it two ways: <em>parallel</em> (k independent compositions from a shared pool of candidates, then a selector picks one deliverable) and <em>sequential</em> (k chained refinements, each able to revise the last).</p>
+  <h3>What it reported</h3>
+  <p>One of the four executor/runtime pairs, GLM-5 in OpenCode, as an example (means of three runs over a shuffled stream of test tasks):</p>
+  <div class="tw"><table>
+    <thead><tr><th>Method</th><th class="num">WorkBuddy-Bench</th><th class="num">JobBench</th><th class="num">LAB (partial)</th></tr></thead>
+    <tbody>
+      <tr><td>Base harness</td><td class="num">64.2</td><td class="num">20.6</td><td class="num">59.6</td></tr>
+      <tr><td>ReasoningBank (memory)</td><td class="num">65.6</td><td class="num">20.7</td><td class="num">71.3</td></tr>
+      <tr><td>Meta-Harness (offline search)</td><td class="num">69.7</td><td class="num">20.9</td><td class="num">60.0</td></tr>
+      <tr><td>Harness Scaling (per-task revision, no library)</td><td class="num">67.8</td><td class="num">19.3</td><td class="num">67.8</td></tr>
+      <tr><td><b>Harness², k = 1</b></td><td class="num"><b>75.7</b></td><td class="num"><b>24.2</b></td><td class="num"><b>71.4</b></td></tr>
+      <tr><td>+ parallel recursion, k = 5</td><td class="num">+3.9</td><td class="num">+4.2</td><td class="num">+6.7</td></tr>
+    </tbody>
+  </table></div>
+  <p>Across all four pairs (GLM-5 and Gemini 3.5 Flash, each in OpenCode and Codex), Harness² led on WorkBuddy-Bench and JobBench. On LAB, offline Meta-Harness won one pair (Gemini in Codex, 76.5 against 75.6) and ReasoningBank tied another. Removing the library, the scoping into invariant and domain edits, or the composition step each cost between 1.6 and 3.7 points (Gemini in OpenCode, k = 1). With the <em>same</em> model as executor and editor (k = 2), every model tested improved, including Claude Opus 5 (+3.3, +5.5 and +3.0).</p>
+  <h3>Reading it with this chapter's hygiene</h3>
+  <ul>
+    <li><strong>The budget is test-time compute on the scored task.</strong> At k = 1 each task gets a reference run, two probed candidates and the composed run, plus editor sessions. The paper's compute figure plots score gain against total tokens per task. Read from its log-scale axes (so approximate): Harness² at k = 1 spends roughly 6 to 8 times the base harness's tokens (about 2.3M against 0.3M per task on WorkBuddy-Bench, 27M against 4.5M on JobBench), and k = 5 roughly 40 times. Both points sit on the frontier of the methods plotted. Against fixed harnesses like Meta-Harness, then, the gain is "harness plus extra compute," the distinction 4.7 calls harness-updating versus harness-benefit.</li>
+    <li><strong>The comparison 4.7 says matters most: plain repeated sampling.</strong> Chapter 4.7's matched-budget study found that, without tests, simply sampling several attempts and picking one was the most consistent method. Harness² does plot that baseline: best-of-k runs the base harness k times, and the same selector picks a deliverable without seeing scores. Harness² is above it at every k on WB-code and WB-office. But equal k isn't equal compute. Harness² at k = 1, which costs more than five base runs, scores about the same as best-of-5 on WB-office (79.5 against about 79.8) and a little higher on WB-code (about 76.5 against 75). The clear margins appear at larger k, where Harness² also spends much more. The number that would settle it, the gap over best-of-k at equal tokens, isn't reported directly.</li>
+    <li><strong>Against per-task revision, it wins on compute too.</strong> Harness Scaling also revises each task's harness at test time without a verifier, but has no contrastive probes and no library. Harness² beats it in every pair on WorkBuddy-Bench and JobBench, and on WorkBuddy-Bench Harness² at k = 1 (about +5.1 at 2.3M tokens) beats Harness Scaling at k = 5 (about +3.7 at 3.7M). That attributes part of the gain to contrast and library rather than to trying again.</li>
+    <li><strong>A stronger editor, and a shared judge.</strong> By default the editor is Claude Opus 4.8, stronger than both executors, so some gain may be a stronger model's judgment flowing into the harness. The same-model runs are the control for that. A separate concern, which is this book's observation rather than the paper's: JobBench is graded by Claude Opus 4.8 too, so on that benchmark the editor and the grader are the same model.</li>
+    <li><strong>Contrast is not correctness.</strong> The authors say so directly: execution is stochastic and the editor shares the executor family's biases. Choosing among candidates on one or two noisy runs is the winner's curse (§07) in miniature, applied per task. Averaging three full runs makes the final numbers stable, not the per-task choices.</li>
+    <li><strong>Does the library transfer?</strong> Excluding each task's own library entry still left gains of 1.9 points on WorkBuddy-Bench and 1.7 on JobBench, and a JobBench-built library helped WorkBuddy-Bench refinement. The authors label this an offline reuse analysis, not an online estimate.</li>
+  </ul>
+  <div class="note key"><span class="h">An experiment worth running in hx</span><p>Take tasks where you <em>do</em> have a verifier. For each, run the base harness and one candidate edit, have an editor classify the contrast (fixes, no change, worse) without seeing scores, then compare its call with what the verifier says. The agreement rate tells you how far to trust contrastive evidence on your own tasks before you rely on it where no verifier exists.</p></div>
+</section>
+
 <section id="frontier" class="measure">
-  <h2><span class="hn">10</span>Frontier <span class="lvl l4">Research frontier</span></h2>
+  <h2><span class="hn">11</span>Frontier <span class="lvl l4">Research frontier</span></h2>
   <ul>
     <li><strong>The skill is the steering wheel.</strong> Meta-Harness reports that iterating on the proposer's instructions ("skill") mattered more than iteration count or population size. That makes the optimizer's own harness the next thing to optimize.</li>
     <li><strong>Surrogates.</strong> AgentSquare's in-context performance predictor skips evaluations. Trustworthy surrogates for long-horizon agent tasks would change the budget math entirely. How to validate them is open.</li>
@@ -223,7 +260,7 @@
 </section>
 
 <section id="papers" class="measure">
-  <h2><span class="hn">11</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+  <h2><span class="hn">12</span>Deep dives <span class="lvl l3">Production depth</span></h2>
 
   <article class="paper" id="p-autoharness">
     <div class="ph">
@@ -250,6 +287,20 @@
       <p>A typical run evaluates about 60 harnesses over 20 iterations, and the search returns a Pareto frontier. The practical-tips appendix is worth reading in full: write a good skill (it constrains outputs and forbidden actions, not the diagnosis procedure); pick a search set that is <em>hard for the baseline</em> and small enough for about 50 full evaluations; log in queryable formats; validate each candidate's interface cheaply before the expensive benchmark.</p>
       <h4>Where to be skeptical</h4>
       <p>The Terminal-Bench search and evaluation share tasks (§04). The top Opus 4.6 leaderboard entry (81.8%) is higher, though the authors couldn't reproduce it from public code. The proposer is a frontier coding agent, so the method's cost and its dependence on proposer capability are significant.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-harness2">
+    <div class="ph">
+      <div class="kind">Research paper · test-time harness search <span class="verified">verified (arXiv full text, v1)</span></div>
+      <h3>Harness²: Recursive Agent Harnessing for an Open World</h3>
+      <div class="by">Ruiyao Xu, Yanfei Chen, Zhongying CuiZhu, Bhavana Dalvi Mishra, Yifei Ming, Han Yu, Rujun Han, Chen-Yu Lee, Tomas Pfister · Google · arXiv:2610.14224 (October 2026) · <a href="https://arxiv.org/abs/2610.14224">arxiv.org/abs/2610.14224</a> · <a href="https://github.com/google-research/harness2">code</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> for each new task, an editor proposes a general and a domain-specific harness edit, probes both against a reference run of the same task, and composes what the behavioral contrasts support; across tasks, a library keeps the contrast-backed lessons to guide later edits, all without a ground-truth verifier.</div>
+      <p>Setup: frozen executors (GLM-5, Gemini 3.5 Flash) in OpenCode or Codex; editor Claude Opus 4.8 by default. WorkBuddy-Bench uses 100 test tasks (Code 40, Web 35, Office 25), scored by deterministic checks plus judge items. JobBench uses 34 test tasks across seven occupations, scored against a weighted rubric by Claude Opus 4.8. LAB uses 100 held-out legal tasks (from 1,251), scored per criterion by Claude Sonnet 4.6 with no executable checks. Tasks run as one shuffled stream from an empty library, averaged over three runs. Meta-Harness was searched offline on training splits; Harness Scaling revises per task without a library. Headline: GLM-5 in OpenCode rises from 64.2 to 75.7 on WorkBuddy-Bench and from 59.6 to 71.4 on LAB, with parallel recursion at k = 5 adding up to 6.7 more (§10).</p>
+      <h4>Where to be skeptical</h4>
+      <p>Gains include extra test-time compute on the scored task: at k = 1, roughly 6 to 8 times the base harness's tokens per task, read from the paper's compute figure. At about that cost it roughly ties best-of-5 sampling on WB-office, and its clear wins over sampling come at higher k (§10). The editor is stronger than the executors (the same-model runs help) and, on JobBench, is the same model as the grader. LAB has no executable checks. The authors' own limitations: the contrast signal can't guarantee correctness or transfer, and the budget range studied is bounded with no optimal allocation established. The README warns that executor network access is unrestricted and Codex runs with its sandbox disabled, so run it inside your own containment (1.6).</p>
     </div>
   </article>
 
@@ -323,7 +374,7 @@
 </section>
 
 <section id="lab" class="measure">
-  <h2><span class="hn">12</span>Lab 4.4 — three strategies, one budget <span class="lvl l2">Working knowledge</span></h2>
+  <h2><span class="hn">13</span>Lab 4.4 — three strategies, one budget <span class="lvl l2">Working knowledge</span></h2>
   <p>Implement <code>evolve/search.py</code> with three strategies over a shared component space: greedy hill-climbing, archive-based evolutionary sampling, and textual-gradient prompt optimization. Budget-match them and compare on the same held-out suite. Deliverable: performance-per-evaluation curves for all three, and a written argument about which suits which component type.</p>
   <p>The code below runs against a <strong>simulated landscape</strong> first. That isn't a shortcut. It's how you check that your search machinery works before spending real evaluation budget. A search that can't find a planted stepping stone in a toy won't find one in Terminal-Bench. Then swap the toy's <code>run_task</code> for your 3.6 runner and the toy critic for an LLM.</p>
 
@@ -552,7 +603,7 @@ STRATEGIES = {
 </section>
 
 <section id="gate" class="measure">
-  <h2><span class="hn">13</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <h2><span class="hn">14</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
   <div class="gate">
     <span class="h">Gate 4.4 — explain the stepping stone</span>
     <p>At matched evaluation budget, your archive-based method beats greedy hill-climbing on held-out tasks, and you can <strong>explain the stepping stone that made the difference</strong>.</p>
@@ -561,17 +612,19 @@ STRATEGIES = {
 </section>
 
 <section id="quiz" class="measure">
-  <h2><span class="hn">14</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <h2><span class="hn">15</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
   <details class="q"><summary>Why should optimizers be compared at matched task-runs rather than matched iterations?</summary><div class="a"><p>Evaluation is the dominant cost, and methods spend it very differently per iteration (multiple seeds, screens, surrogates). Matched iterations would favor whichever method spends the most evaluations per step.</p></div></details>
   <details class="q"><summary>What is the winner's curse here, and what are two defenses?</summary><div class="a"><p>Selecting the top scorer from noisy evaluations selects partly for luck, so the winner's reported score is biased upward. Defenses: confirm winners with fresh reruns before accepting, and report a held-out score the search never used.</p></div></details>
   <details class="q"><summary>Why might aggressive early stopping hurt archive search specifically?</summary><div class="a"><p>Stepping stones often look slightly worse on their own. A tight screen stops them after a few tasks, so they never enter the archive at full value, which removes exactly the candidates the archive exists to keep.</p></div></details>
   <details class="q"><summary>In Meta-Harness's ablation, what did LLM summaries of traces add over scores alone?</summary><div class="a"><p>Nothing. Median accuracy was 34.9 vs 34.6, and best accuracy dropped from 41.3 to 38.7. Raw traces lifted the median to 50.0 and best to 56.7. Summaries discarded the details needed to diagnose why a harness failed.</p></div></details>
   <details class="q"><summary>Which component types suit textual gradients, and which don't?</summary><div class="a"><p>Prompt wording, instructions, and tool descriptions suit them, since critiques map directly to edits. Tool sets, middleware, and control flow don't: textual gradients tune text inside a fixed structure and can't add the executable components that structural fixes need.</p></div></details>
   <details class="q"><summary>What is AutoHarness's general lesson, stated as a design rule?</summary><div class="a"><p>When a failure is a violation of a checkable rule, encode the rule as code in the harness (a filter or verifier) instead of hoping the model follows it. A smaller model with the check can beat a larger model without it.</p></div></details>
+  <details class="q"><summary>Harness² improves a harness with no verifier. What signal does it use, and what can't that signal tell you?</summary><div class="a"><p>A behavioral contrast: the candidate harness and a reference run the same task, and the editor classifies the difference as fixing the deficiency, changing nothing, or regressing. It can't tell you the answer is correct. Runs are stochastic and the editor shares the executor family's biases, so a composed edit can be wrong and still be adopted.</p></div></details>
+  <details class="q"><summary>Why is Harness Scaling the most informative baseline in the Harness² paper?</summary><div class="a"><p>It also revises each task's harness at test time without a verifier, but has no contrastive probes and no cross-task library. Beating it attributes part of the gain to those two ideas rather than to simply trying again, though the two still don't spend exactly the same compute.</p></div></details>
 </section>
 
 <section id="glossary" class="measure">
-  <h2><span class="hn">15</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <h2><span class="hn">16</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
   <dl class="gloss">
     <dt>Design space</dt><dd>All harnesses expressible by varying the declared components.</dd>
     <dt>Pareto frontier</dt><dd>Candidates not beaten on every objective at once by any other candidate.</dd>
@@ -583,10 +636,13 @@ STRATEGIES = {
     <dt>Textual gradient</dt><dd>Natural-language criticism of a text variable, used to direct its revision.</dd>
     <dt>Signature (DSPy)</dt><dd>A declared input→output contract for an LLM call, separate from its prompt.</dd>
     <dt>Operator (AFlow)</dt><dd>A reusable combination of LLM calls, such as Ensemble or Review &amp; Revise.</dd>
+    <dt>Test-time harness search</dt><dd>Changing the harness while solving the task it is scored on, paid for with inference compute instead of an offline search budget.</dd>
+    <dt>Contrastive probe</dt><dd>Running a candidate harness and a reference on the same task and classifying the behavioral difference, with no correctness score.</dd>
+    <dt>Harness improvement library</dt><dd>Harness²'s cross-task store of adopted harnesses and evidence-backed lessons that guides later edits.</dd>
   </dl>
   <div class="note errata">
     <span class="h">Source notes</span>
-    <p>AutoHarness, Meta-Harness, ADAS, AFlow, AgentSquare, DSPy, and TextGrad were read from arXiv full text. GEPA's figures come from its arXiv abstract (v2, accepted at ICLR 2026) via search, without a full-text read: <a href="https://arxiv.org/abs/2507.19457">arxiv.org/abs/2507.19457</a>. The curriculum's AutoHarness summary is accurate. The "smaller model outperforms larger" result comes from a 32-game evaluation subset of the 145. Meta-Harness's Terminal-Bench result is a same-set discovery result (§04). DGM's parent-selection weights, used in the lab's archive, are from its appendix (λ = 10, midpoint 0.5) and covered in Chapter 4.5. The lab's search, toy landscape, and comparison code were run on 2026-10-16. The table reports those runs, and the landscape's effect sizes are invented for teaching, not measured.</p>
+    <p>AutoHarness, Meta-Harness, ADAS, AFlow, AgentSquare, DSPy, and TextGrad were read from arXiv full text. GEPA's figures come from its arXiv abstract (v2, accepted at ICLR 2026) via search, without a full-text read: <a href="https://arxiv.org/abs/2507.19457">arxiv.org/abs/2507.19457</a>. The curriculum's AutoHarness summary is accurate. The "smaller model outperforms larger" result comes from a 32-game evaluation subset of the 145. Meta-Harness's Terminal-Bench result is a same-set discovery result (§04). DGM's parent-selection weights, used in the lab's archive, are from its appendix (λ = 10, midpoint 0.5) and covered in Chapter 4.5. Harness² was read from its arXiv full text (v1, HTML) and the project README on 2026-10-29. Its compute and recursion figures (Figures 5 and 6) were read from the SVGs on the arXiv HTML page, rendered locally. The values quoted from them are approximate readings of log-scale and bar plots, not numbers the paper states in text. The overlap between the default editor and the JobBench grader is this book's observation. The lab's search, toy landscape, and comparison code were run on 2026-10-16. The table reports those runs, and the landscape's effect sizes are invented for teaching, not measured.</p>
   </div>
 </section>
 

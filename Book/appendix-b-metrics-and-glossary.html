@@ -70,6 +70,8 @@
       <tr><td>Rollout utilization</td><td>Productive run time ÷ (run slots × wall time), a proxy for inference-GPU busyness</td><td><a href="5-2-harness-native-rl.html">5.2</a></td></tr>
       <tr><td>Replay-exact rate</td><td>Share of reconstructed traces whose rebuilt contexts match the captured prompts token for token</td><td><a href="5-3-black-box-trajectory-capture.html">5.3</a></td></tr>
       <tr><td>Verifier validity rate</td><td>Share of synthesized tasks whose verifier passes on the oracle and fails cleanly on the null solution</td><td><a href="5-4-data-flywheels.html">5.4</a></td></tr>
+      <tr><td colspan="3"><b>Case studies</b></td></tr>
+      <tr><td>Byte-exact request rate</td><td>Share of model requests that rebuild byte for byte from the session log alone (the model-visible ⟺ logged check)</td><td><a href="6-1-the-deepseek-harness.html">6.1</a></td></tr>
       <tr><td colspan="3"><b>Extension surface</b></td></tr>
       <tr><td>Activation precision / recall</td><td>Of the times a skill loaded, how often it should have (precision); of the times it should have, how often it did (recall)</td><td><a href="2-3-skills.html">2.3</a></td></tr>
       <tr><td>Lost writes</td><td>Completed tasks whose merge commit is missing from main or whose witness test no longer passes there</td><td><a href="2-5-agent-teams.html">2.5</a></td></tr>
@@ -90,7 +92,7 @@
 
 <section id="glossary" class="measure">
   <h2><span class="hn">03</span>Glossary <span class="lvl l1">Foundations</span></h2>
-  <p>324 terms, each with the definition from the first chapter that introduces it and links to every chapter that defines it.</p>
+  <p>350 terms, each with the definition from the first chapter that introduces it and links to every chapter that defines it.</p>
   <p class="small">Jump to: <a href="#g-A">A</a> <a href="#g-B">B</a> <a href="#g-C">C</a> <a href="#g-D">D</a> <a href="#g-E">E</a> <a href="#g-F">F</a> <a href="#g-G">G</a> <a href="#g-H">H</a> <a href="#g-I">I</a> <a href="#g-J">J</a> <a href="#g-L">L</a> <a href="#g-M">M</a> <a href="#g-N">N</a> <a href="#g-O">O</a> <a href="#g-P">P</a> <a href="#g-R">R</a> <a href="#g-S">S</a> <a href="#g-T">T</a> <a href="#g-U">U</a> <a href="#g-V">V</a> <a href="#g-W">W</a> <a href="#g-sym">Symbols</a></p>
   <h3 id="g-A">A</h3>
   <dl class="gloss">
@@ -104,6 +106,7 @@
     <dt>ADR</dt><dd>Architecture Decision Record: a short note of a decision, its context, and consequences. <span class="small">(<a href="3-1-the-multi-context-window-problem.html">3.1</a>)</span></dd>
     <dt>Advantage</dt><dd>How much better an action's outcome was than expected (return minus baseline). <span class="small">(<a href="5-1-the-train-deploy-mismatch.html">5.1</a>)</span></dd>
     <dt>Advantage-weighted regression</dt><dd>Imitating logged actions, weighted by how much better their trajectory did than average. <span class="small">(<a href="4-6-learnable-harness-controllers.html">4.6</a>)</span></dd>
+    <dt>Agent Note</dt><dd>dsh's decision record: problem, context, decision, alternatives considered, consequences and status. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Agent team</dt><dd>Peer agents with separate contexts that share a task list and workspace, claim their own work, and may message each other. <span class="small">(<a href="2-5-agent-teams.html">2.5</a>)</span></dd>
     <dt>Allow / Deny / Ask / Modify</dt><dd>The four outcomes of a policy decision. <span class="small">(<a href="1-7-the-policy-engine.html">1.7</a>)</span></dd>
     <dt>Allowlist</dt><dd>The machine-enforced set of paths an evolver may modify. <span class="small">(<a href="4-1-the-case-for-evolution.html">4.1</a>)</span></dd>
@@ -133,6 +136,7 @@
     <dt>Cache hit rate</dt><dd>cache_read_input_tokens ÷ total input tokens. <span class="small">(<a href="1-2-the-model-interface.html">1.2</a>)</span></dd>
     <dt>Canary</dt><dd>A planted fake secret whose appearance in egress proves exfiltration. <span class="small">(<a href="3-7-harness-security.html">3.7</a>)</span></dd>
     <dt>Capability (CaMeL)</dt><dd>A tag on each value recording its sources and permitted readers. <span class="small">(<a href="1-7-the-policy-engine.html">1.7</a>)</span></dd>
+    <dt>Capability seam</dt><dd>A swappable capability split into Service Definition, Service Provider and Consumer. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Catastrophic forgetting</dt><dd>New learning overwriting old capability; for harnesses, via shared execution paths. <span class="small">(<a href="5-5-continual-learning-benchmarks.html">5.5</a>)</span></dd>
     <dt>Chain</dt><dd>A sequence of calls whose prompts strictly extend each other (an append-only conversation). <span class="small">(<a href="5-3-black-box-trajectory-capture.html">5.3</a>)</span></dd>
     <dt>Change board</dt><dd>The step (human or planner) that alone may change scope, recording each change in the decision log. <span class="small">(<a href="3-2-the-initializer-coder-split.html">3.2</a>)</span></dd>
@@ -161,8 +165,10 @@
     <dt>Context reset</dt><dd>Ending a context and starting a fresh agent with a structured handoff. <span class="small">(<a href="3-1-the-multi-context-window-problem.html">3.1</a>)</span></dd>
     <dt>Context rot</dt><dd>Degradation of a model's use of context as the context grows. <span class="small">(<a href="1-3-context-assembly-and-memory.html">1.3</a>, <a href="1-4-context-engineering-under-pressure.html">1.4</a>)</span></dd>
     <dt>Context tax</dt><dd>The recurring cost of content kept in context: paid on every later call until removed. <span class="small">(<a href="1-2-the-model-interface.html">1.2</a>, <a href="2-6-mcp-and-connectors.html">2.6</a>)</span></dd>
+    <dt>Contrastive probe</dt><dd>Running a candidate harness and a reference on the same task and classifying the behavioral difference, with no correctness score. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Control lag</dt><dd>The number of steps between the harness detecting an anomaly (a failed tool call, malformed output) and a corrective signal reaching the model. High lag lets errors compound. <span class="small">(<a href="0-1-what-a-harness-is.html">0.1</a>)</span></dd>
     <dt>Controller</dt><dd>The part of the harness that makes runtime decisions from observed state. <span class="small">(<a href="4-6-learnable-harness-controllers.html">4.6</a>)</span></dd>
+    <dt>Cordis</dt><dd>The plugin framework under dsh: services in a context, typed events with dispatch modes, and registrations as reversible effects. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Cost curve</dt><dd>Deployment tokens per solved task over evolution time. <span class="small">(<a href="5-5-continual-learning-benchmarks.html">5.5</a>)</span></dd>
     <dt>Cost per solved task</dt><dd>Total spend across all runs divided by successful runs. <span class="small">(<a href="3-6-harness-evals.html">3.6</a>)</span></dd>
   </dl>
@@ -175,14 +181,18 @@
     <dt>Declared capability</dt><dd>A permission a plugin states up front (e.g., network hosts), making undeclared behavior detectable and enforceable. <span class="small">(<a href="2-7-plugins-and-marketplaces.html">2.7</a>)</span></dd>
     <dt>Deferred loading</dt><dd>Keeping only tool names in context and fetching schemas on demand through a search tool. <span class="small">(<a href="2-6-mcp-and-connectors.html">2.6</a>)</span></dd>
     <dt>Degrees of freedom</dt><dd>How much latitude instructions leave the model, matched to the task's fragility. <span class="small">(<a href="2-3-skills.html">2.3</a>)</span></dd>
+    <dt>Deletion test</dt><dd>Judging a boundary by whether deleting the package would scatter real behavior elsewhere. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Delta update</dt><dd>A localized edit to an itemized context, instead of a full rewrite. <span class="small">(<a href="4-2-observability-driven-evolution.html">4.2</a>)</span></dd>
     <dt>Demonstration-guided evolution</dt><dd>Using expert trajectories as evidence for harness edits when feedback is sparse. <span class="small">(<a href="4-3-weakness-mining.html">4.3</a>)</span></dd>
     <dt>Deny-by-default</dt><dd>Policy whose unmatched cases are denied. Headless, "ask" also becomes deny. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
     <dt>Derived metric</dt><dd>A quality indicator computed from traces (e.g. error-recovery rate). <span class="small">(<a href="1-8-the-observability-plane.html">1.8</a>)</span></dd>
     <dt>Design space</dt><dd>All harnesses expressible by varying the declared components. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
+    <dt>Dispatch mode</dt><dd>How an event's listeners participate: emit, waterfall, serial, parallel or bail. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Distribution collapse</dt><dd>Narrowing of capability from training only on current failure modes. <span class="small">(<a href="5-4-data-flywheels.html">5.4</a>)</span></dd>
     <dt>Divergence</dt><dd>The first point where a replayed session's behavior differs from the recording. <span class="small">(<a href="1-8-the-observability-plane.html">1.8</a>)</span></dd>
     <dt><code>dontAsk</code></dt><dd>SDK permission mode that turns every would-be prompt into a denial, for fixed tool surfaces. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
+    <dt>dsh</dt><dd>DeepSeek Harness, DeepSeek-AI's open-source (MIT) agent harness, built entirely from Cordis plugins. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
+    <dt>DSML</dt><dd>DeepSeek-V4's XML-style tool-call format introduced by a special token. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Dynamic code</dt><dd>Commands whose program cannot be known statically: <code>eval</code>, variables in command position, pipes into interpreters. <span class="small">(<a href="1-7-the-policy-engine.html">1.7</a>)</span></dd>
   </dl>
   <h3 id="g-E">E</h3>
@@ -191,18 +201,20 @@
     <dt>Effectively once</dt><dd>At-least-once delivery combined with idempotent effects. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
     <dt>Egress monitor</dt><dd>Inspection of all outbound data for secrets, including encoded forms. <span class="small">(<a href="3-7-harness-security.html">3.7</a>)</span></dd>
     <dt>Egress proxy</dt><dd>A proxy that all outbound traffic must pass through, enforcing an allowlist. <span class="small">(<a href="1-6-the-execution-environment.html">1.6</a>)</span></dd>
+    <dt>Emission</dt><dd>An operation's effect that crosses the system boundary and can't be reverted, only withheld or compensated. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Environment approval</dt><dd>A GitHub Actions protection rule that pauses a job until a required reviewer approves. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
     <dt>Ephemeral verification</dt><dd>Evaluating work in a fresh, pinned environment rather than the agent's workspace. <span class="small">(<a href="1-6-the-execution-environment.html">1.6</a>)</span></dd>
     <dt>Error-recovery rate</dt><dd>The fraction of tool errors followed by success within two turns. <span class="small">(<a href="1-5-the-tool-layer.html">1.5</a>)</span></dd>
     <dt>Escalation report</dt><dd>A structured stop message: reason, the decision needed, state, evidence, and how to resume. <span class="small">(<a href="3-4-continuous-iteration-loops.html">3.4</a>)</span></dd>
     <dt>Escape hatch</dt><dd>A general tool (usually bash) for the long tail of operations, heavily policed. <span class="small">(<a href="1-5-the-tool-layer.html">1.5</a>)</span></dd>
-    <dt>Event sourcing</dt><dd>Keeping an append-only log of events as the system of record (OpenHands' event stream). <span class="small">(<a href="1-1-the-agentic-loop.html">1.1</a>, <a href="3-3-state-artifacts-and-commit-discipline.html">3.3</a>)</span></dd>
+    <dt>Event sourcing</dt><dd>Keeping an append-only log of events as the system of record (OpenHands' event stream). <span class="small">(<a href="1-1-the-agentic-loop.html">1.1</a>, <a href="3-3-state-artifacts-and-commit-discipline.html">3.3</a>, <a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Evidence</dt><dd>The record that a feature's acceptance passed: commit, trace, and time, checked by the harness. <span class="small">(<a href="3-2-the-initializer-coder-split.html">3.2</a>)</span></dd>
     <dt>Evidence corpus</dt><dd>Layered artifacts: outcomes, failure taxonomy, representative excerpts, raw traces. <span class="small">(<a href="4-2-observability-driven-evolution.html">4.2</a>)</span></dd>
     <dt>Evidence pointer</dt><dd>A <code>path:line</code> or file reference returned instead of paraphrased content. <span class="small">(<a href="2-4-subagents.html">2.4</a>)</span></dd>
     <dt>Evolution efficiency</dt><dd>Held-out improvement per 1M tokens spent evolving. <span class="small">(<a href="5-5-continual-learning-benchmarks.html">5.5</a>)</span></dd>
     <dt>Evolution-SOP</dt><dd>Living-Harness's fixed, per-domain protocol for turning episodes into repairs. <span class="small">(<a href="4-5-source-level-self-evolution.html">4.5</a>)</span></dd>
     <dt>Evolver</dt><dd>The agent or process that proposes and applies harness edits. <span class="small">(<a href="4-1-the-case-for-evolution.html">4.1</a>)</span></dd>
+    <dt>Execution world</dt><dd>The filesystem and subprocess providers together, describing one path namespace and process world. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Experience observability</dt><dd>Making trajectories usable: distilled, layered evidence the evolver can read and drill into. <span class="small">(<a href="4-2-observability-driven-evolution.html">4.2</a>)</span></dd>
   </dl>
   <h3 id="g-F">F</h3>
@@ -241,6 +253,7 @@
     <dt>Harness-benefit</dt><dd>Improvement on unseen tasks, models, or distributions versus the best equal-compute alternative. <span class="small">(<a href="4-7-the-science-of-harness-effects.html">4.7</a>)</span></dd>
     <dt>Harness Card</dt><dd>A structured disclosure of every harness configuration used in a result. <span class="small">(<a href="4-7-the-science-of-harness-effects.html">4.7</a>)</span></dd>
     <dt>Harness evolution</dt><dd>Automatically editing harness files, validated empirically, to improve an agent without changing weights. <span class="small">(<a href="4-1-the-case-for-evolution.html">4.1</a>)</span></dd>
+    <dt>Harness improvement library</dt><dd>Harness²'s cross-task store of adopted harnesses and evidence-backed lessons that guides later edits. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Harness-native training</dt><dd>Generating training rollouts with the actual deployment harness. <span class="small">(<a href="5-2-harness-native-rl.html">5.2</a>)</span></dd>
     <dt>Harness scaling</dt><dd>Per-task harness adaptation during the task. A form of test-time compute, not a reusable artifact. <span class="small">(<a href="4-7-the-science-of-harness-effects.html">4.7</a>)</span></dd>
     <dt>Harness-side overfitting</dt><dd>Tuning a harness to a benchmark until gains don't transfer. <span class="small">(<a href="3-6-harness-evals.html">3.6</a>)</span></dd>
@@ -264,9 +277,11 @@
     <dt>Implicit decisions</dt><dd>Unstated choices embedded in an action's output that later work depends on. <span class="small">(<a href="2-4-subagents.html">2.4</a>)</span></dd>
     <dt>Import hop</dt><dd>One level of <code>@path</code> expansion; Claude Code caps imports at four hops. <span class="small">(<a href="1-3-context-assembly-and-memory.html">1.3</a>)</span></dd>
     <dt>Indirect prompt injection</dt><dd>Instructions planted in data the agent will retrieve, rather than in the user's prompt. <span class="small">(<a href="1-7-the-policy-engine.html">1.7</a>, <a href="3-7-harness-security.html">3.7</a>)</span></dd>
+    <dt>In-history prompt update</dt><dd>Appending a changed system prompt as a new system message instead of rewriting the first one, on models that accept it. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Initializer</dt><dd>The once-only role that decomposes the spec, writes the feature list and acceptance tests, scaffolds, and creates state artifacts. <span class="small">(<a href="3-2-the-initializer-coder-split.html">3.2</a>)</span></dd>
     <dt>Injection rule</dt><dd>When and how ledger entries are placed in the agent's context: at shift start, and when a matching action is attempted. <span class="small">(<a href="3-3-state-artifacts-and-commit-discipline.html">3.3</a>)</span></dd>
     <dt>Inner / outer harness</dt><dd>The vendor-shipped harness vs. what users assemble on top of it. <span class="small">(<a href="0-2-anatomy-of-a-harness.html">0.2</a>)</span></dd>
+    <dt>Interleaved thinking</dt><dd>Keeping reasoning in context across tool rounds (and, in V4 tool contexts, across user turns). <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Interstitial tokens</dt><dd>Tokens the harness or server inserted between sampled answers; masked from the loss. <span class="small">(<a href="5-3-black-box-trajectory-capture.html">5.3</a>)</span></dd>
     <dt>Inter-test-time evolution</dt><dd>Updating between tasks (rollouts, then edits, then validation), as opposed to within a task. <span class="small">(<a href="4-1-the-case-for-evolution.html">4.1</a>)</span></dd>
     <dt>Invariant prompt</dt><dd>A prompt whose bytes don't change across iterations: stable behavior, stable cache prefix. <span class="small">(<a href="3-4-continuous-iteration-loops.html">3.4</a>)</span></dd>
@@ -285,6 +300,7 @@
     <dt>Lethal trifecta</dt><dd>Private data + untrusted content + external communication in one agent. <span class="small">(<a href="1-6-the-execution-environment.html">1.6</a>)</span></dd>
     <dt>Level-4 script</dt><dd>A helper executed rather than read; deterministic and context-free. <span class="small">(<a href="2-3-skills.html">2.3</a>)</span></dd>
     <dt>Lifecycle event</dt><dd>A fixed point in the loop where hooks can run (SessionStart, PreToolUse, Stop, …). <span class="small">(<a href="2-1-hooks.html">2.1</a>)</span></dd>
+    <dt>Lock bracket</dt><dd>Logging a start marker first and an end marker last around a multi-event operation, so a crash leaves an orphaned start. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Loss mask</dt><dd>Marks which tokens are trained on: only those the policy sampled. <span class="small">(<a href="5-1-the-train-deploy-mismatch.html">5.1</a>)</span></dd>
     <dt>Lost update</dt><dd>A write based on a stale read that silently erases a newer write. <span class="small">(<a href="2-5-agent-teams.html">2.5</a>)</span></dd>
   </dl>
@@ -299,9 +315,11 @@
     <dt>Memory pressure</dt><dd>MemGPT's warning to the model that eviction is imminent, so it can save what matters. <span class="small">(<a href="1-3-context-assembly-and-memory.html">1.3</a>)</span></dd>
     <dt>Merge queue</dt><dd>A serial, automated integrator that merges one change at a time and lets main move only if tests pass. <span class="small">(<a href="2-5-agent-teams.html">2.5</a>)</span></dd>
     <dt>Meta-agent</dt><dd>The agent that improves an agent. In SICA and DGM, it's the agent itself. <span class="small">(<a href="4-5-source-level-self-evolution.html">4.5</a>)</span></dd>
+    <dt>Microkernel</dt><dd>An architecture whose kernel contains only what can't be moved out; everything else runs as replaceable services. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>MicroVM</dt><dd>A minimal virtual machine (e.g. Firecracker) with its own kernel and a small device model. <span class="small">(<a href="1-6-the-execution-environment.html">1.6</a>)</span></dd>
     <dt>Middleware</dt><dd>Code interposed on the loop's events; hooks are the user-facing form of middleware. <span class="small">(<a href="2-1-hooks.html">2.1</a>)</span></dd>
     <dt>Misfire / non-activation</dt><dd>A skill loading when it shouldn't / failing to load when it should. <span class="small">(<a href="2-3-skills.html">2.3</a>)</span></dd>
+    <dt>Model-visible ⟺ logged</dt><dd>dsh's law that anything reaching a model request must be reconstructable from the session log. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>MRTR</dt><dd>Multi round-trip request: a server returns <code>input_required</code>, and the client retries with the requested input. <span class="small">(<a href="2-6-mcp-and-connectors.html">2.6</a>)</span></dd>
     <dt>Mutation check</dt><dd>Introducing small bugs into a reference solution to confirm the tests detect them. <span class="small">(<a href="3-5-planner-generator-evaluator.html">3.5</a>)</span></dd>
     <dt>Mutation surface</dt><dd>The set of harness components an automated evolver is permitted to edit. <span class="small">(<a href="0-2-anatomy-of-a-harness.html">0.2</a>)</span></dd>
@@ -350,6 +368,7 @@
     <dt>Post-hoc harnessing</dt><dd>Adding a harness only at evaluation time to a model trained without it. <span class="small">(<a href="4-7-the-science-of-harness-effects.html">4.7</a>)</span></dd>
     <dt>Potential-based shaping</dt><dd>Intermediate rewards from potential differences, which preserve the optimal policy. <span class="small">(<a href="5-4-data-flywheels.html">5.4</a>)</span></dd>
     <dt>PPO</dt><dd>Policy-gradient method with clipped probability ratios to keep updates small. <span class="small">(<a href="5-1-the-train-deploy-mismatch.html">5.1</a>)</span></dd>
+    <dt>Prefix cache</dt><dd>Provider-side reuse of computed state for a request prefix seen before; one changed byte invalidates everything after it. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Prefix caching</dt><dd>Reusing the provider's computation for an exact, unchanged leading portion of the prompt. <span class="small">(<a href="1-2-the-model-interface.html">1.2</a>)</span></dd>
     <dt>Prefix merging</dt><dd>Combining a chain into one training sequence with a loss mask. <span class="small">(<a href="5-3-black-box-trajectory-capture.html">5.3</a>)</span></dd>
     <dt>Premature completion</dt><dd>Ending a turn with a claim of success the evidence does not support. <span class="small">(<a href="1-1-the-agentic-loop.html">1.1</a>, <a href="3-3-state-artifacts-and-commit-discipline.html">3.3</a>)</span></dd>
@@ -372,6 +391,7 @@
   <h3 id="g-R">R</h3>
   <dl class="gloss">
     <dt>Ralph loop</dt><dd>Repeatedly invoking an agent with the same prompt over durable state; each pass does one unit. <span class="small">(<a href="3-4-continuous-iteration-loops.html">3.4</a>)</span></dd>
+    <dt>Reactive coeffect</dt><dd>A declared dependency against which each context change is classified as activating, deactivating or neutral. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Read-before-edit</dt><dd>An invariant that edits are allowed only on files read this session, unchanged since. <span class="small">(<a href="1-5-the-tool-layer.html">1.5</a>)</span></dd>
     <dt>Read / write scope</dt><dd>The directories an agent may read, or modify, respectively. <span class="small">(<a href="1-6-the-execution-environment.html">1.6</a>)</span></dd>
     <dt>Recording proxy</dt><dd>An API-compatible endpoint that forwards model calls and stores them as training data. <span class="small">(<a href="5-2-harness-native-rl.html">5.2</a>)</span></dd>
@@ -386,6 +406,7 @@
     <dt>Retention</dt><dd>Share of previously solved replay tasks still solved. <span class="small">(<a href="5-5-continual-learning-benchmarks.html">5.5</a>)</span></dd>
     <dt>Retokenization drift</dt><dd>Different token IDs from decoding text and re-encoding it. <span class="small">(<a href="5-3-black-box-trajectory-capture.html">5.3</a>)</span></dd>
     <dt>Return channel</dt><dd>What flows back from a subagent; narrow by design, which is both its benefit and its cost. <span class="small">(<a href="2-4-subagents.html">2.4</a>)</span></dd>
+    <dt>Revertible effect</dt><dd>A context change paired with an explicit inverse the runtime holds and runs on unload. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Reward hacking</dt><dd>Satisfying the check rather than the goal: editing tests, skipping, special-casing, overloading, recording state. <span class="small">(<a href="3-5-planner-generator-evaluator.html">3.5</a>)</span></dd>
     <dt>Reward model</dt><dd>A learned scorer used when no verifier exists; hackable. <span class="small">(<a href="5-1-the-train-deploy-mismatch.html">5.1</a>)</span></dd>
     <dt>Routing</dt><dd>Assigning each kind of model call to a model tier (and effort level) by task shape. <span class="small">(<a href="1-2-the-model-interface.html">1.2</a>)</span></dd>
@@ -424,6 +445,7 @@
     <dt>State fingerprint</dt><dd>A hash of durable progress (statuses, tree, ledger) used to detect whether an iteration changed anything. <span class="small">(<a href="3-4-continuous-iteration-loops.html">3.4</a>)</span></dd>
     <dt>Stepping stone</dt><dd>A candidate that's not better itself but enables a better descendant. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Step / turn</dt><dd>A step is one model call plus its tool executions; a turn is the sequence of steps from a user message to the final answer. <span class="small">(<a href="1-1-the-agentic-loop.html">1.1</a>)</span></dd>
+    <dt>Step / turn / round / exchange</dt><dd>One request plus its tools / one drain of admitted input / one outer policy iteration / human message to human message. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Stigmergy</dt><dd>Coordination through traces left in a shared environment (the board, commits, files) instead of direct messages. <span class="small">(<a href="2-5-agent-teams.html">2.5</a>)</span></dd>
     <dt>Stop hook</dt><dd>A hook that can prevent the turn from ending, feeding a reason back so the agent continues. <span class="small">(<a href="2-1-hooks.html">2.1</a>)</span></dd>
     <dt>stop_hook_active</dt><dd>An input flag telling a Stop hook the turn is already continuing because of a stop hook. <span class="small">(<a href="2-1-hooks.html">2.1</a>)</span></dd>
@@ -431,6 +453,8 @@
     <dt>Subagent</dt><dd>A forked agent with its own context, tools, and prompt, returning a result to its parent. <span class="small">(<a href="2-4-subagents.html">2.4</a>)</span></dd>
     <dt>Successive halving</dt><dd>Evaluate many candidates cheaply, keep the best fraction, evaluate those more, and repeat. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Support</dt><dd>The (state, action) pairs represented in the logged data. <span class="small">(<a href="4-6-learnable-harness-controllers.html">4.6</a>)</span></dd>
+    <dt>Surface</dt><dd>The ordered list of message-producing events the model currently sees, obtained by folding append and replace operations. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
+    <dt>Surface operation</dt><dd>The placement a surface event declares: append at the end, or replace an inclusive range of earlier nodes. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Surviving mutant</dt><dd>A code change the tests don't detect; an invalid task and a test-suite gap. <span class="small">(<a href="5-4-data-flywheels.html">5.4</a>)</span></dd>
   </dl>
   <h3 id="g-T">T</h3>
@@ -438,6 +462,7 @@
     <dt>Taint</dt><dd>The set of untrusted sources currently influencing an agent's context. <span class="small">(<a href="3-7-harness-security.html">3.7</a>)</span></dd>
     <dt>Terminal event</dt><dd>The always-emitted final event with an explicit status, cost, and session id. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
     <dt>Test-driven autonomy</dt><dd>Acceptance tests written from the criteria before implementation, read-only to the builder. <span class="small">(<a href="3-5-planner-generator-evaluator.html">3.5</a>)</span></dd>
+    <dt>Test-time harness search</dt><dd>Changing the harness while solving the task it is scored on, paid for with inference compute instead of an offline search budget. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Textual gradient</dt><dd>Natural-language criticism of a text variable, used to direct its revision. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Thompson sampling</dt><dd>Choose what to try next by sampling from your uncertainty about each option's value. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Time horizon</dt><dd>METR's measure: the human-time length of tasks a model completes with 50% reliability. <span class="small">(<a href="3-4-continuous-iteration-loops.html">3.4</a>)</span></dd>
@@ -455,7 +480,9 @@
     <dt>Tripwire</dt><dd>A startup check comparing the immutable core against human-recorded hashes stored outside the repository. <span class="small">(<a href="4-1-the-case-for-evolution.html">4.1</a>)</span></dd>
     <dt>TTFUA</dt><dd>Turns-to-first-useful-action: the number of the model turn in which a shift first changes the work product. <span class="small">(<a href="3-1-the-multi-context-window-problem.html">3.1</a>)</span></dd>
     <dt>TTL</dt><dd>How long a cache entry lives without a hit (5 minutes default; 1 hour optional). <span class="small">(<a href="1-2-the-model-interface.html">1.2</a>)</span></dd>
+    <dt>Turn enclosure</dt><dd>The invariant that every session event lies between a turn start and its turn end. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Turns-to-green</dt><dd>Model turns until the first trace-verified passing build and acceptance test. <span class="small">(<a href="2-8-the-agent-sdk.html">2.8</a>)</span></dd>
+    <dt>Twin adapters</dt><dd>Two real implementations of one interface with different internals, used to verify the interface is neutral. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Typosquatting</dt><dd>Publishing under a name close to a popular one to catch mistaken installs. <span class="small">(<a href="2-7-plugins-and-marketplaces.html">2.7</a>)</span></dd>
   </dl>
   <h3 id="g-U">U</h3>
@@ -472,6 +499,7 @@
   </dl>
   <h3 id="g-W">W</h3>
   <dl class="gloss">
+    <dt>Waterfall</dt><dd>Around-middleware dispatch in which each listener may delegate with <code>next()</code>, transform, or short-circuit. <span class="small">(<a href="6-1-the-deepseek-harness.html">6.1</a>)</span></dd>
     <dt>Weakness mining</dt><dd>Identifying recurring, model-specific failure patterns from verifier-grounded traces. <span class="small">(<a href="4-3-weakness-mining.html">4.3</a>)</span></dd>
     <dt>Winner's curse</dt><dd>Upward bias in the measured score of whichever candidate was selected for scoring highest. <span class="small">(<a href="4-4-harness-as-optimization.html">4.4</a>)</span></dd>
     <dt>Work / span</dt><dd>Total effort and the longest dependency chain; W/S is the maximum useful parallelism. <span class="small">(<a href="2-5-agent-teams.html">2.5</a>)</span></dd>
