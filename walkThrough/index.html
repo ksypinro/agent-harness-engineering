@@ -61,6 +61,14 @@ ol.ms{list-style:none;margin:36px 0 0;padding:0;display:flex;flex-direction:colu
   .ms .code{grid-column:2;grid-row:auto;justify-self:start;margin-top:8px}
 }
 .ms .code.plan{border-style:dashed}
+.ms .links{grid-column:3;grid-row:1 / span 2;align-self:center;display:flex;flex-direction:column;align-items:stretch;gap:6px;position:relative;z-index:1}
+.ms .links .code{grid-column:auto;grid-row:auto;text-align:center}
+.ms .code.video{color:var(--accent);border-color:var(--accent)}
+.ms .code.video:hover{background:var(--surface-2)}
+@media (max-width:600px){
+  .ms .links{grid-column:2;grid-row:auto;flex-direction:row;justify-self:start;margin-top:8px}
+  .ms .links .code{margin-top:0}
+}
 h2.track{font-family:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;font-size:26px;line-height:1.2;margin:56px 0 0}
 .track-note{font-size:16px;line-height:1.56;color:var(--ink-2);margin:10px 0 0;max-width:62ch}
 footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--rule);font-size:14px;color:var(--ink-3)}
@@ -81,7 +89,7 @@ git checkout m3</code></pre>
   </div>
 
   <ol class="ms">
-    <li><span class="n">M0</span><a class="t" href="m0-walking-skeleton.html">The Walking Skeleton</a><span class="d">The crudest harness that actually works: four files, one tool, one task.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m0">code @ m0</a></li>
+    <li><span class="n">M0</span><a class="t" href="m0-walking-skeleton.html">The Walking Skeleton</a><span class="d">The crudest harness that actually works: four files, one tool, one task.</span><span class="links"><a class="code video" href="video/m0-walking-skeleton.mp4" title="M0 · The walking skeleton: a 17-minute episode">&#9654; episode</a><a class="code" href="https://github.com/ksypinro/hx/tree/m0">code @ m0</a></span></li>
     <li><span class="n">M1</span><a class="t" href="m1-replayable-traces.html">Traces You Can Replay</a><span class="d">The milestone that pays for every milestone after it.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m1">code @ m1</a></li>
     <li><span class="n">M2</span><a class="t" href="m2-tool-layer.html">A Real Tool Layer</a><span class="d">Give the agent an interface, not a terminal.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m2">code @ m2</a></li>
     <li><span class="n">M3</span><a class="t" href="m3-sandbox-policy.html">Sandbox and Policy Gate</a><span class="d">Safe before it is autonomous.</span><a class="code" href="https://github.com/ksypinro/hx/tree/m3">code @ m3</a></li>
