@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent Harness Engineering — The Book</title>
-<meta name="description" content="A teaching book built from the Agent Harness Engineering curriculum: 38 chapters across five parts, from what a harness is to self-evolving harnesses and harness-native training, with every reference paper read and explained, tested lab code, mastery gates, and a corrections list.">
+<meta name="description" content="A teaching book built from the Agent Harness Engineering curriculum: 39 chapters across six parts, from what a harness is to self-evolving harnesses, harness-native training, and case studies of production harnesses, with every reference paper read and explained, tested lab code, mastery gates, and a corrections list.">
 <link rel="stylesheet" href="assets/book.css">
 <script src="assets/book.js" defer></script>
 </head>
@@ -37,7 +37,7 @@
   <h1>Agent Harness Engineering</h1>
   <p class="standfirst">An agent is a model inside a harness: the loop, tools, context, sandbox, policy, memory, and observability that turn a text predictor into something that can do work. This book teaches you to build that harness, measure it, make it improve itself, and finally use it to train the model. It's built from the course curriculum and goes beyond it. Every reference paper was read in full and is explained in its own deep dive, claims were checked against their sources (with corrections listed below), and every lab's code was run before it was printed.</p>
   <dl class="meta">
-    <div><dt>Chapters</dt><dd>38 in five parts, plus appendices</dd></div>
+    <div><dt>Chapters</dt><dd>39 in six parts, plus appendices</dd></div>
     <div><dt>Checkpoints</dt><dd>A · B · C · D, then a capstone</dd></div>
     <div><dt>Course length</dt><dd>~37 weeks at 10–12 h/week</dd></div>
     <div><dt>Spine project</dt><dd><code>hx</code>, one harness built throughout · <a href="../walkThrough/index.html">walkthroughs</a></dd></div>
@@ -151,6 +151,7 @@
     <div class="chlist">
       <a href="1-3-context-assembly-and-memory.html"><span class="num">1.3</span><span><span class="t">Context Assembly &amp; Memory</span><span class="d">Context as a function of state; layered prompts; the memory hierarchy and how it really resolves.</span></span></a>
       <a href="1-4-context-engineering-under-pressure.html"><span class="num">1.4</span><span><span class="t">Context Under Pressure</span><span class="d">Context rot, isolation/reduction/retrieval, six compaction strategies and how each fails.</span></span></a>
+      <a href="agent-memory-and-context-assembly.html"><span><span class="t">Agent Memory and Context Assembly</span><span class="d">Advanced research companion · Memory architectures, long-horizon context, production designs and evaluation through November 2026.</span></span></a>
     </div>
     <div class="phase-tag">Phase 3 · tools &amp; environment</div>
     <div class="chlist">
@@ -215,7 +216,7 @@
     </div>
     <div class="phase-tag">Phase 12 · search, self-edit, learned control</div>
     <div class="chlist">
-      <a href="4-4-harness-as-optimization.html"><span class="num">4.4</span><span><span class="t">Harness as an Optimization Problem</span><span class="d">AutoHarness, Meta-Harness, ADAS, AFlow, DSPy, TextGrad; archives, stepping stones, the winner's curse.</span></span></a>
+      <a href="4-4-harness-as-optimization.html"><span class="num">4.4</span><span><span class="t">Harness as an Optimization Problem</span><span class="d">AutoHarness, Meta-Harness, ADAS, AFlow, DSPy, TextGrad, Harness²; archives, stepping stones, the winner's curse.</span></span></a>
       <a href="4-5-source-level-self-evolution.html"><span class="num">4.5</span><span><span class="t">Source-Level Self-Evolution</span><span class="d">From the Gödel machine to DGM and HGM; containment; objective hacking as an expected behavior.</span></span></a>
       <a href="4-6-learnable-harness-controllers.html"><span class="num">4.6</span><span><span class="t">Learnable Harness Controllers</span><span class="d">Learning runtime decisions offline: HarnessBridge, HarnessMDP, and why logs need exploration.</span></span></a>
     </div>
@@ -238,6 +239,14 @@
     <div class="chlist">
       <a href="5-4-data-flywheels.html"><span class="num">5.4</span><span><span class="t">Data Flywheels</span><span class="d">Failures into verified tasks: synthesis, difficulty targeting, rewards that can't be farmed.</span></span></a>
       <a href="5-5-continual-learning-benchmarks.html"><span class="num">5.5</span><span><span class="t">Continual Learning &amp; Benchmarks</span><span class="d">Retention, transfer, efficiency, stability, cost, and the four capstone options. <b>Capstone.</b></span></span></a>
+    </div>
+  </div>
+
+  <div class="part">
+    <div class="ph"><h2>Part VI — Harnesses in the Wild</h2><span class="tag">case studies · beyond the curriculum</span></div>
+    <div class="phase-tag">Production harnesses, read from their own design records</div>
+    <div class="chlist">
+      <a href="6-1-the-deepseek-harness.html"><span class="num">6.1</span><span><span class="t">The DeepSeek Harness</span><span class="d">A plugin microkernel and a log that is the only truth: seams, cache economics, durability, authority, model co-design, and self-modification.</span></span></a>
     </div>
   </div>
 

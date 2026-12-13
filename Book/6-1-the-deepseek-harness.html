@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>6.1 The DeepSeek Harness — Agent Harness Engineering</title>
+<meta name="description" content="Chapter 6.1 (opens Part VI, Harnesses in the Wild): a case study of DeepSeek Harness (dsh) from the ground up. A microkernel of Cordis plugins where even the agent loop is replaceable; an event-sourced session log that is the only truth, so every model request can be rebuilt byte-for-byte; capability seams; the tool pipeline; prefix-cache economics; compaction, durability and authority; subagents and teams; the model-side co-design in DeepSeek-V3.2 and V4; the formal theory of revertible effects behind safe self-modification; how DeepSeek records its design decisions; how every earlier part of this book shows up inside it; and a lab that builds a log-first, plugin-shaped kernel for hx and proves its replay and unload guarantees.">
+<link rel="stylesheet" href="assets/book.css">
+<script src="assets/book.js" defer></script>
+</head>
+<body>
+<div class="shell">
+
+<aside class="rail">
+  <a class="home" href="index.html"><span class="glyph">hx</span><span>Agent Harness Engineering</span></a>
+  <div class="rail-label">Chapter 6.1</div>
+  <nav id="toc">
+    <a href="#why"><span class="n">01</span><span>Why this harness</span><i class="lv dot1"></i></a>
+    <a href="#ideas"><span class="n">02</span><span>Two ideas</span><i class="lv dot1"></i></a>
+    <a href="#plugins"><span class="n">03</span><span>Plugins all the way down</span><i class="lv dot2"></i></a>
+    <a href="#turn"><span class="n">04</span><span>The life of a turn</span><i class="lv dot2"></i></a>
+    <a href="#log"><span class="n">05</span><span>The log is the truth</span><i class="lv dot2"></i></a>
+    <a href="#seams"><span class="n">06</span><span>Seams</span><i class="lv dot2"></i></a>
+    <a href="#tools"><span class="n">07</span><span>The tool pipeline</span><i class="lv dot2"></i></a>
+    <a href="#cache"><span class="n">08</span><span>Why the prefix is sacred</span><i class="lv dot3"></i></a>
+    <a href="#pressure"><span class="n">09</span><span>Context pressure</span><i class="lv dot3"></i></a>
+    <a href="#durable"><span class="n">10</span><span>Logs that outlive releases</span><i class="lv dot3"></i></a>
+    <a href="#authority"><span class="n">11</span><span>Authority and honesty</span><i class="lv dot3"></i></a>
+    <a href="#agents"><span class="n">12</span><span>Many agents, long horizons</span><i class="lv dot3"></i></a>
+    <a href="#decide"><span class="n">13</span><span>How DeepSeek decides</span><i class="lv dot3"></i></a>
+    <a href="#model"><span class="n">14</span><span>The model side</span><i class="lv dot4"></i></a>
+    <a href="#rewrite"><span class="n">15</span><span>A harness that rewrites itself</span><i class="lv dot4"></i></a>
+    <a href="#lens"><span class="n">16</span><span>The book through dsh</span><i class="lv dot2"></i></a>
+    <a href="#papers"><span class="n">17</span><span>Deep dives</span><i class="lv dot3"></i></a>
+    <a href="#lab"><span class="n">18</span><span>Lab 6.1</span><i class="lv dot2"></i></a>
+    <a href="#gate"><span class="n">19</span><span>Mastery gate</span><i class="lv dot3"></i></a>
+    <a href="#quiz"><span class="n">20</span><span>Check yourself</span><i class="lv dot2"></i></a>
+    <a href="#glossary"><span class="n">21</span><span>Glossary &amp; sources</span><i class="lv dot1"></i></a>
+  </nav>
+  <div class="pn">
+    <a href="5-5-continual-learning-benchmarks.html"><b>← Previous</b>5.5 Continual learning</a>
+    <a href="appendix-a-reading-list.html"><b>Next →</b>Appendix A · Reading list</a>
+  </div>
+  <button class="theme-btn" type="button">Theme: auto</button>
+</aside>
+
+<main>
+<header class="chapter measure">
+  <div class="crumbs"><a href="index.html">Book</a> / Part VI — Harnesses in the Wild / Case study</div>
+  <span class="badge">Chapter 6.1 · Case study</span>
+  <h1>The DeepSeek Harness</h1>
+  <p class="standfirst">In August 2026 DeepSeek open-sourced DeepSeek Harness (<code>dsh</code>), the agent harness behind its own product. Most production harnesses can only be studied from the outside. This one ships about 1,270 design notes explaining why each part is built the way it is, including the alternatives the team rejected and what each choice costs. This chapter takes it apart from the ground up. You start with the two ideas everything rests on: a kernel where every part is a replaceable plugin, and a log that is the only source of truth. Then you follow one turn through the system and work up through cache economics, durability, authority, multi-agent coordination, how DeepSeek shapes its models for harnesses, and the formal theory that lets a harness modify itself safely. Nearly every earlier chapter of this book reappears along the way, sometimes confirmed and sometimes contradicted.</p>
+  <dl class="meta">
+    <div><dt>Part</dt><dd>VI · case study</dd></div>
+    <div><dt>Lab output</dt><dd><code>case/kernel.py</code>, <code>case/session.py</code>, <code>case/harness.py</code></dd></div>
+    <div><dt>Builds on</dt><dd>0.2, 1.1–1.8, 2.4–2.5, 3.1, 4.5, 5.3</dd></div>
+    <div><dt>Reading time</dt><dd>~110 minutes</dd></div>
+  </dl>
+  <div class="ladder" aria-label="How this chapter deepens">
+    <div><b style="color:var(--l1)"><i class="dot1"></i>Foundations</b>What dsh is: a kernel of plugins and a log of facts.</div>
+    <div><b style="color:var(--l2)"><i class="dot2"></i>Working knowledge</b>Plugins, the turn, the log, seams, the tool pipeline.</div>
+    <div><b style="color:var(--l3)"><i class="dot3"></i>Production depth</b>Cache economics, compaction, durability, authority, many agents.</div>
+    <div><b style="color:var(--l4)"><i class="dot4"></i>Research frontier</b>Model co-design and harnesses that rewrite themselves.</div>
+  </div>
+</header>
+
+<section id="why" class="measure">
+  <h2><span class="hn">01</span>Why study this harness <span class="lvl l1">Foundations</span></h2>
+  <p class="lede">Most of what we know about production harnesses comes from outside: documentation, observed behavior, the occasional leaked prompt. We rarely see why a team built a part one way and not another. DeepSeek Harness is the exception. It's a full-size production harness whose reasoning is written down next to the code.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Fact</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td>What</td><td>An open-source agent harness from DeepSeek-AI: a coding and general agent with a web UI, desktop app, headless runner, TypeScript and Python SDKs, and an Agent Client Protocol (ACP) server</td></tr>
+      <tr><td>Where</td><td><a href="https://github.com/deepseek-ai/deepseek-harness">github.com/deepseek-ai/deepseek-harness</a>, MIT license</td></tr>
+      <tr><td>Status</td><td>Developer preview. The README warns of compatibility-breaking changes, and <code>SAFETY.md</code> says it hasn't had a security audit</td></tr>
+      <tr><td>Stack</td><td>A TypeScript monorepo (Node.js 22.19+) of <b>340 packages in 52 groups</b>, plus a Python SDK and a native addon</td></tr>
+      <tr><td>Try it</td><td><code>npx @deepseek-ai/dsh web</code> opens the web UI at <code>127.0.0.1:3080</code></td></tr>
+      <tr><td>Design record</td><td><b>1,266 dated design notes</b>: 292 implemented, 924 archived, 42 proposed and 8 rejected, as of 2026-10-16</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Why a model lab's harness is different</h3>
+  <p>A model company has reasons to build a harness that a tool company doesn't. Three of them shape dsh, and you'll meet each one several times:</p>
+  <ol class="steps">
+    <li><b>Cache economics.</b> DeepSeek's API charges about 30 to 50 times less for input it has seen before. A harness that keeps the start of every request identical saves its users a lot of money (§08).</li>
+    <li><b>Seeing what the model did.</b> A model team wants a perfect record of what its model saw and produced inside a real harness, down to the exact bytes (§05, §14).</li>
+    <li><b>Self-evolving harnesses.</b> DeepSeek co-authored a 92-page paper on how software can add, remove and replace its own parts while running, and named self-modifying agent harnesses as the motivating case (§15).</li>
+  </ol>
+  <div class="note key"><span class="h">How to read this chapter</span><p>New to harnesses? Read the green and blue sections (01–07) and do "Check yourself." That's enough to read the dsh source tree with understanding. Already know Parts I–III? Skim to the amber sections (08–13), then the violet ones. Section 16 maps every earlier part of the book onto dsh and works as a review.</p></div>
+  <div class="note warn"><span class="h">A moving target</span><p>dsh is a developer preview, and names, packages and defaults change weekly. Everything here describes the repository snapshot of 2026-10-16. Teach the ideas and treat specific names as examples.</p></div>
+</section>
+
+<section id="ideas" class="measure">
+  <h2><span class="hn">02</span>Two ideas everything rests on <span class="lvl l1">Foundations</span></h2>
+  <p>Almost every design decision in dsh follows from two ideas. If you understand them, the rest of the chapter is consequences.</p>
+
+  <h3>Idea 1: a kernel of plugins, with no privileged core</h3>
+  <div class="note analogy"><span class="h">Analogy: a stage with nothing nailed down</span><p>Picture a theater where the stage provides only power, rigging and a schedule. Actors, sets, lighting, even the director are brought on and carried off between scenes. The stage never needs rebuilding because nothing on it is permanent. In dsh, the stage is a small plugin framework called <strong>Cordis</strong>. Everything else is a plugin brought onto it, <em>including the agent loop</em>.</p></div>
+  <p>Chapter 0.2 described a Claude Code-type harness as three planes: a <em>core runtime</em> you ship and test (loop, model client, context, tools, sandbox, policy, traces), an <em>extension surface</em> of user-authored hooks, skills and plugins around it, and <em>workflow patterns</em> on top. dsh collapses the first two planes into one. Its architecture document puts it as "there is no privileged core to patch." The loop, the model adapter, the tool registry and the session log are all rows in the same plugin tree as a user's hook. Any of them can be replaced from configuration.</p>
+  <p>Operating-systems researchers know this shape as a <strong>microkernel</strong>. Jochen Liedtke's minimality principle (SOSP 1995) says, roughly, that a feature belongs in the kernel only if moving it out would make the system unable to do its job. Everything else runs outside, as replaceable services. dsh applies the same discipline to a harness.</p>
+
+  <h3>Idea 2: the log is the truth</h3>
+  <div class="note analogy"><span class="h">Analogy: a bank ledger</span><p>Your bank doesn't store your balance and edit it. It stores every transaction, and the balance is <em>computed</em> from them. If a dispute arises, the ledger settles it. In dsh, the conversation the model sees is never stored and edited. It is computed, every time, from an append-only log of facts.</p></div>
+  <p>This pattern is called <strong>event sourcing</strong>. Martin Fowler's 2005 definition: all changes to application state are stored as a sequence of events. In dsh, a session is a numbered sequence of immutable events: a user message, a model reply, a tool result, a compaction. The message history sent to the model is <em>derived</em> from that sequence by a pure function. dsh then pushes the idea further than most event-sourced systems, into a law the codebase enforces:</p>
+  <div class="note key"><span class="h">The central law: model-visible ⟺ logged</span><p>Anything that reaches a model request must be reconstructable from the session log. A new kind of model-visible input requires a new session event. The practical consequence: given the log, the content-addressed attachments it references, and the code version, you can rebuild <em>every request the model ever received</em>, byte for byte.</p></div>
+
+  <figure>
+  <svg viewBox="0 0 720 420" role="img" aria-label="The dsh architecture as eight stacked layers. From the bottom: L0 the kernel, Cordis, with services, typed events and reversible effects; L1 the core spine of session log, prompt, tools, agent, agent loop and scope; L2 the data plane of persistence, projections and session query; L3 capability seams such as llm, filesystem, subprocess, sandbox, PTC, MCP and compaction; L4 policy: approval, presets, Auto review, guards and filesystem policy; L5 orchestration: goals, plan mode, Ralph, workflow, subagents, teams and jobs; L6 composition: profiles, bundles, patches, presets, hot reload and extensions; L7 surfaces: web, desktop, headless, SDKs and ACP. A bracket marks every layer above L0 as plugin rows replaceable by a patch. A band at the bottom lists the cross-cutting invariants: model-visible equals logged, one owner per fact, frozen events, every event inside a turn, fail loud.">
+    <g font-size="11.5">
+      <rect x="20" y="14" width="560" height="38" rx="8" fill="var(--surface-2)" stroke="var(--rule-2)"/>
+      <text x="34" y="38" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--ink-2)">L7 SURFACES</text>
+      <text x="190" y="38" fill="var(--ink)">web · desktop · headless · SDK (TS, Python) · ACP</text>
+      <rect x="20" y="58" width="560" height="38" rx="8" fill="var(--pass-soft)" stroke="var(--pass)"/>
+      <text x="34" y="82" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--pass)">L6 COMPOSITION</text>
+      <text x="190" y="82" fill="var(--ink)">profiles · bundles · patches · presets · HMR · extensions</text>
+      <rect x="20" y="102" width="560" height="38" rx="8" fill="var(--violet-soft)" stroke="var(--violet)"/>
+      <text x="34" y="126" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--violet)">L5 ORCHESTRATION</text>
+      <text x="190" y="126" fill="var(--ink)">goals · plan · Ralph · workflow · subagents · teams · jobs</text>
+      <rect x="20" y="146" width="560" height="38" rx="8" fill="var(--warn-soft)" stroke="var(--warn)"/>
+      <text x="34" y="170" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--warn)">L4 POLICY</text>
+      <text x="190" y="170" fill="var(--ink)">approval · presets · Auto review · guards · fs policy</text>
+      <rect x="20" y="190" width="560" height="38" rx="8" fill="var(--teal-soft)" stroke="var(--teal)"/>
+      <text x="34" y="214" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--teal)">L3 CAPABILITY SEAMS</text>
+      <text x="190" y="214" fill="var(--ink)">llm · fs · subprocess · sandbox · PTC · MCP · compaction</text>
+      <rect x="20" y="234" width="560" height="38" rx="8" fill="var(--surface)" stroke="var(--rule-2)"/>
+      <text x="34" y="258" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--ink-2)">L2 DATA PLANE</text>
+      <text x="190" y="258" fill="var(--ink)">persistence (JSONL + zstd) · projections · session query</text>
+      <rect x="20" y="278" width="560" height="38" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+      <text x="34" y="302" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--accent)">L1 CORE SPINE</text>
+      <text x="190" y="302" fill="var(--ink)">session log · prompt · tools · agent · agent-loop · scope</text>
+      <rect x="20" y="322" width="560" height="38" rx="8" fill="var(--accent)" stroke="var(--accent)"/>
+      <text x="34" y="346" class="m" font-size="10.5" font-weight="700" letter-spacing="1" fill="var(--surface)">L0 KERNEL</text>
+      <text x="190" y="346" fill="var(--surface)">Cordis: services · typed events · reversible effects</text>
+      <rect x="20" y="372" width="560" height="34" rx="8" fill="none" stroke="var(--fail)" stroke-dasharray="4 3"/>
+      <text x="34" y="393" font-size="11" fill="var(--fail)">invariants: model-visible ⟺ logged · one owner per fact · frozen events · fail loud</text>
+    </g>
+    <g font-size="11" fill="var(--ink-2)">
+      <path d="M596 16 h8 v298 h-8" fill="none" stroke="var(--ink-3)" stroke-width="1.4"/>
+      <text x="612" y="140" font-weight="700" fill="var(--ink)">Everything</text>
+      <text x="612" y="156">above L0 is a</text>
+      <text x="612" y="172">plugin row,</text>
+      <text x="612" y="188">replaceable</text>
+      <text x="612" y="204">by a patch</text>
+      <text x="612" y="346" font-weight="700" fill="var(--accent)">the only</text>
+      <text x="612" y="362" font-weight="700" fill="var(--accent)">fixed part</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 1.</b> dsh arranged in layers by dependency direction. The layering is this book's arrangement of dsh's 52 package groups; DeepSeek's own documents name the core spine, the three event domains and the seams. Compare Figure 1 of Chapter 0.2: here the "core runtime" is itself made of plugins.</figcaption>
+  </figure>
+
+  <h3>Why the two ideas fit together</h3>
+  <p>Plugins come and go: you can unload, replace or hot-reload them. Something has to stay put so the system remains understandable while its parts change, and that's the log. Plugins are the <em>how</em> and the log is the <em>what happened</em>. A replaced compaction plugin compacts differently from then on, but the log still says exactly what the old one did and what the model saw because of it.</p>
+  <div class="note pass"><span class="h">If you remember one thing</span><p>dsh asks two questions about every new feature. <em>Which plugin owns it, and through which event does it act?</em> And <em>which logged fact makes its effect on the model reconstructable?</em> A feature that can't answer both doesn't ship.</p></div>
+</section>
+
+<section id="plugins" class="measure">
+  <h2><span class="hn">03</span>Plugins all the way down <span class="lvl l2">Working knowledge</span></h2>
+  <h3>Cordis in five ideas</h3>
+  <p>Cordis is the plugin framework under dsh. DeepSeek vendors it into the repository rather than installing it from npm. Its primer reduces it to five ideas:</p>
+  <ol class="steps">
+    <li><b>A plugin implements a service.</b> It can be a function with optional <code>inject</code> and <code>apply(ctx)</code> fields, or a class whose lifecycle Cordis mounts.</li>
+    <li><b>A context is a repository of services.</b> A service claims a stable key such as <code>ctx.tools</code>, <code>ctx.llm</code> or <code>ctx.sessions</code>. Other plugins find it by key rather than by importing a concrete implementation.</li>
+    <li><b>Dependencies are declared with <code>inject</code>.</b> A plugin that names the services it needs waits until they exist. Load order follows from requirements, not from a hand-written boot sequence.</li>
+    <li><b>Events are typed, and each has a dispatch mode.</b> The mode is part of the event's public contract (table below).</li>
+    <li><b>Registrations are reversible effects.</b> Prompt sections, tool schemas, adapters and listeners are installed through <code>ctx.effect()</code> or <code>ctx.on()</code>, each with an inverse. Unloading a plugin runs its inverses and leaves the system exactly as it found it.</li>
+  </ol>
+
+  <h3>Dispatch modes: how a plugin can take part</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Mode</th><th>What listeners can do</th><th>Used in the loop for</th></tr></thead>
+    <tbody>
+      <tr><td><b>emit</b></td><td>Observe. Fire-and-forget, return values ignored</td><td>Inbox transitions, lifecycle, errors, the <code>tools/result</code> observation</td></tr>
+      <tr><td><b>waterfall</b></td><td>Wrap. Each listener gets the value and a <code>next</code>, and may transform, short-circuit, recover or wrap</td><td><code>agent/pre-step</code>, <code>agent/request</code>, <code>agent/request-error</code>, <code>tools/pre-execute</code>, <code>tools/execute</code>, <code>tools/post-execute</code>, <code>llm/stream</code>, <code>system-prompt/assemble</code></td></tr>
+      <tr><td><b>serial</b></td><td>Run in order, awaited</td><td><code>agent/turn-stopping</code>, <code>agent/created</code></td></tr>
+      <tr><td><b>parallel</b></td><td>Fan out, awaited; every listener gets its chance</td><td><code>session/flush</code>, the durability checkpoint</td></tr>
+      <tr><td><b>bail</b></td><td>Stop at the first listener that returns a value</td><td>Single-answer lookups</td></tr>
+    </tbody>
+  </table></div>
+  <p>The waterfall is the workhorse. Think of an onion: the base operation (dispatching a tool, say) sits in the middle, and each listener is a layer around it. A layer can call <code>next()</code> to pass inward and then inspect or change what comes back, or it can answer without calling <code>next()</code> at all. A permission check that denies a call short-circuits. A timeout wraps. A logger observes and delegates.</p>
+<pre class="solo"><code><span class="t-c"># A waterfall listener: wrap the inner call, here to cap its output (an envelope policy, like 1.7's "Modify")</span>
+<span class="t-k">def</span> cap_output(call, next):
+    out = next()                                   <span class="t-c"># delegate inward: inner listeners, then the real dispatch</span>
+    <span class="t-k">return</span> out <span class="t-k">if</span> len(out) &lt;= <span class="t-n">2000</span> <span class="t-k">else</span> out[:<span class="t-n">2000</span>] + <span class="t-s">"\n[... truncated]"</span>
+
+ctx.on(<span class="t-s">"tools/execute"</span>, cap_output)            <span class="t-c"># an effect: unloading the plugin removes the listener</span></code></pre>
+  <div class="note deep"><span class="h">Going deeper: listener order is semantics</span><p>Two wrappers on the same waterfall compose by registration order. If a timeout wrapper registers before a retry wrapper, the timeout covers all retries together. In the other order, it covers each attempt. dsh's timeout note says this outright: a deployment that combines timeout with a retry wrapper "chooses semantics by registration order." Chapter 4.8 calls this <em>compositional interference</em>, and here it is in a production design document.</p></div>
+  <div class="note deep"><span class="h">Going deeper: what DeepSeek rejected</span><p>The microkernel note considered a koa-style middleware stack and an explicit phase state machine that plugins insert into. Both were rejected because they would reimplement dispatch, disposal and reload, which Cordis already provides. As Cordis effects, listeners get hot reload and clean teardown for free. The cost the note accepts: waterfall semantics aren't obvious and have to be taught, which is why the primer spends a whole section on them.</p></div>
+
+  <h3>Composition: profiles, bundles and patches</h3>
+  <p>A running dsh is a tree of plugin rows assembled at boot from ordered layers:</p>
+  <ul>
+    <li>A <strong>profile</strong> is a named composition, stored in a directory under <code>$DSH_HOME/profiles/</code>. It lists an ordered set of bundles and holds the user's own patch file. Shipped templates are <code>web</code>, <code>headless</code>, <code>sdk</code>, <code>sdk-minimal</code> and <code>acp</code>.</li>
+    <li>A <strong>bundle</strong> is an npm package carrying configuration rows plus the code they mount. <code>dsh-base</code> is the shared first layer: model adapters, tools, persistence, sandbox and approval policy, credentials, telemetry.</li>
+    <li>Layers apply over an <em>empty</em> root: bundles in order, then the profile's <code>cordis.patch.yml</code>, then any <code>--patch</code> overlays. A patch targets a row by id and replaces its config, or inserts new rows.</li>
+  </ul>
+<pre class="solo"><code><span class="t-c"># See exactly which plugin tree your machine boots. Every row printed can be replaced by a patch.</span>
+dsh --profile web --dump-config
+
+<span class="t-c"># A patch row that adds DeepSeek's bridge for existing Claude Code hooks (from the bridge's README)</span>
+- name: <span class="t-s">'@deepseek-ai/dsh-hooks-claude-code'</span>
+  config:
+    configPath: ./.claude/hooks.json</code></pre>
+  <p><strong>Agent presets</strong> take composition down to a single session: a preset declares a child plugin list, so one process can run agents with different tools and personas. A preset registry owns <em>revisions</em>. When you edit a preset, running agents keep the revision they started with, and the old tree is disposed only after its last user releases it. The rejected alternative, letting the declaring plugin own the live tree, would have revoked tools from running agents mid-edit.</p>
+  <div class="note key"><span class="h">Connect to Chapter 4.1</span><p>Chapter 4.1 argued for "harness as files": put every evolvable component in a file so changes are explicit and revertible. dsh goes all the way. The whole harness is a file, the effective plugin tree, and <code>--dump-config</code> prints it. dsh's rule "no hardcoded tunables" (every deployment-varying choice is a validated config field) means the evolvable surface is also the documented one.</p></div>
+</section>
+
+<section id="turn" class="measure">
+  <h2><span class="hn">04</span>The life of a turn <span class="lvl l2">Working knowledge</span></h2>
+  <p>Chapter 1.1 described the loop as a state machine. dsh's version is worth tracing in detail because it shows where every plugin can act. First, the vocabulary. dsh uses four nested units where most harnesses say "turn" loosely:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Unit</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><b>step</b></td><td>One model request plus the tool calls it makes</td></tr>
+      <tr><td><b>turn</b></td><td>One drain of admitted input: zero or more steps, from claiming input until nothing is owed</td></tr>
+      <tr><td><b>round</b></td><td>An outer policy iteration, such as one goal round or one Ralph attempt</td></tr>
+      <tr><td><b>exchange</b></td><td>Everything from one human message to the next</td></tr>
+    </tbody>
+  </table></div>
+
+  <figure>
+  <svg viewBox="0 0 720 520" role="img" aria-label="The turn flow as a vertical sequence. Green rows are durable session events: turn start, step start, logged system and user messages and request header, assistant message or attempt, tool call and tool result, step end, turn end. Blue rows are waterfall interception points: agent pre-step, agent request with prepare call, llm stream, tools pre-execute, tools execute, tools post-execute. Grey rows are actions: claim input, assemble prompt sections and tool schemas, derive and freeze history from the log. Agent turn-stopping is serial. A loop arrow returns from step end to agent pre-step when tools owe another request or new input arrived.">
+    <g font-size="11">
+      <rect x="40" y="10" width="12" height="12" rx="3" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="58" y="20" fill="var(--ink-2)">durable session event</text>
+      <rect x="210" y="10" width="12" height="12" rx="3" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="228" y="20" fill="var(--ink-2)">waterfall: plugins wrap or decide</text>
+      <rect x="430" y="10" width="12" height="12" rx="3" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="448" y="20" fill="var(--ink-2)">loop action</text>
+    </g>
+    <g font-size="12" fill="var(--ink)">
+      <line x1="300" y1="44" x2="300" y2="496" stroke="var(--rule-2)" stroke-width="1.4"/>
+      <rect x="120" y="36" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="51" text-anchor="middle" class="m">turn/start</text>
+      <rect x="120" y="62" width="360" height="22" rx="11" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="300" y="77" text-anchor="middle">claim next-step input + one queued message</text>
+      <rect x="120" y="88" width="360" height="22" rx="11" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="300" y="103" text-anchor="middle">assemble prompt sections + tool schemas</text>
+      <rect x="120" y="114" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="129" text-anchor="middle"><tspan class="m">agent/pre-step</tspan> · reject | enter · compaction runs here</text>
+      <rect x="120" y="140" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="155" text-anchor="middle" class="m">step/start</text>
+      <rect x="120" y="166" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="181" text-anchor="middle"><tspan class="m">agent/request</tspan> → prepareCall (route chosen)</text>
+      <rect x="120" y="192" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="207" text-anchor="middle" class="m">system/message · user/message · request/header</text>
+      <rect x="120" y="218" width="360" height="22" rx="11" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="300" y="233" text-anchor="middle">derive + freeze history from the log</text>
+      <rect x="120" y="244" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="259" text-anchor="middle"><tspan class="m">llm/stream</tspan> (the model call)</text>
+      <rect x="120" y="270" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="285" text-anchor="middle" class="m">assistant/message | assistant/attempt</text>
+      <rect x="120" y="296" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="311" text-anchor="middle"><tspan class="m">tools/pre-execute</tspan> · allow | deny | ask</text>
+      <rect x="120" y="322" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="337" text-anchor="middle"><tspan class="m">tools/execute</tspan> · wraps dispatch (timeouts)</text>
+      <rect x="120" y="348" width="360" height="22" rx="11" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="300" y="363" text-anchor="middle"><tspan class="m">tools/post-execute</tspan> · spill, rewrite result</text>
+      <rect x="120" y="374" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="389" text-anchor="middle" class="m">tool/call · tool/result</text>
+      <rect x="120" y="400" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="415" text-anchor="middle" class="m">step/end</text>
+      <rect x="120" y="440" width="360" height="22" rx="11" fill="var(--warn-soft)" stroke="var(--warn)"/><text x="300" y="455" text-anchor="middle"><tspan class="m">agent/turn-stopping</tspan> (serial)</text>
+      <rect x="120" y="474" width="360" height="22" rx="11" fill="var(--pass-soft)" stroke="var(--pass)"/><text x="300" y="489" text-anchor="middle" class="m">turn/end</text>
+      <path d="M480 411 H560 V125 H488" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+      <path d="M488 125 l8 -5 v10 z" fill="var(--accent)"/>
+      <text x="572" y="250" fill="var(--accent)" font-weight="700" font-size="11.5">next step if</text>
+      <text x="572" y="266" fill="var(--ink-2)" font-size="11.5">tools owe a</text>
+      <text x="572" y="282" fill="var(--ink-2)" font-size="11.5">request, or new</text>
+      <text x="572" y="298" fill="var(--ink-2)" font-size="11.5">input arrived</text>
+      <text x="20" y="207" fill="var(--pass)" font-size="11" font-weight="700">logged before</text>
+      <text x="20" y="222" fill="var(--pass)" font-size="11" font-weight="700">the request</text>
+      <text x="20" y="233" fill="var(--ink-3)" font-size="10.5">is built</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 2.</b> One turn in dsh, abbreviated from its architecture document. Two details carry the design. First, everything the request will contain is <em>logged first</em>, and only then is the request derived from the log. Second, every policy lives at a waterfall, so the loop itself holds only ordering and invariants.</figcaption>
+  </figure>
+
+  <h3>Three event domains</h3>
+  <p>dsh sorts its events into three domains, and choosing the right one is "the first decision in most changes":</p>
+  <div class="tw"><table>
+    <thead><tr><th>Domain</th><th>Carries</th><th>Rule of thumb</th></tr></thead>
+    <tbody>
+      <tr><td><code>session/*</code></td><td>Durable, replayable <b>facts</b>, JSON only</td><td>If it must survive a reload, it's a session event. Turn and step boundaries live here</td></tr>
+      <tr><td><code>agent/*</code></td><td><b>Live</b> signals that carry the running <code>Agent</code></td><td>Use to intercept or observe work in flight</td></tr>
+      <tr><td><code>fs/*</code>, <code>tools/*</code>, <code>telemetry/*</code></td><td><b>Capability</b> policy and adapters</td><td>Attach policy to a capability without importing the loop</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Getting input in: one primitive, three presets</h3>
+  <p>Every way of giving the agent input goes through one inbox operation, <code>send(message, target, wakeup)</code>, with three named presets:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Preset</th><th>Delivered</th><th>Wakes an idle agent?</th><th>Typical use</th></tr></thead>
+    <tbody>
+      <tr><td><code>followup</code></td><td>next turn</td><td>yes</td><td>A new user message</td></tr>
+      <tr><td><code>steer</code></td><td>next step</td><td>yes</td><td>"Actually, also check the tests": redirect work in progress</td></tr>
+      <tr><td><code>inject</code></td><td>next step</td><td>no</td><td>A plugin adding context (instructions, a notice) for whenever the agent next runs</td></tr>
+    </tbody>
+  </table></div>
+  <p>Injected context is an ordinary user-role message whose <code>source</code> names the plugin that produced it. There's no separate "context" event type. An earlier design had one, and it was removed because two event types with identical effects on the model is two homes for one fact.</p>
+  <div class="note deep"><span class="h">Going deeper: one send, at most one turn, and no per-message result</span><p>dsh used to batch messages that happened to be waiting together into one turn. The batching was removed because grouping depended on <em>timing</em>, not on what the caller intended: two <code>send()</code> calls in the same tick might share a turn while the same calls a millisecond apart wouldn't. Now each send is its own queue item, and a later message runs only after the earlier turn has closed and reached its checkpoint. The accepted cost is more model calls.</p><p>For the same reason, sending a message returns no "here is the answer to your message" handle. A turn can absorb steering, injected context and tool continuations, so no output can honestly be attributed to one message. The SDK's <code>run()</code> instead returns the last assistant message of an <em>owned interval</em>, from accepting your message until the agent goes idle. It's the same honesty you'll see throughout dsh: don't claim a causal link you can't prove.</p></div>
+  <p>Stopping is just as explicit. <code>agent.cancel(cause)</code> takes a closed set of causes: <code>user</code>, <code>parent</code>, <code>hook</code> (with a reason) or <code>disposed</code>. A free-form string would allow spelling drift and couldn't be checked exhaustively by the compiler.</p>
+</section>
+
+<section id="log" class="measure">
+  <h2><span class="hn">05</span>The log is the truth <span class="lvl l2">Working knowledge</span></h2>
+  <h3>Events are facts, and facts don't change</h3>
+  <p>A session event has a type, a sequence number, a time and a JSON payload. Appending is synchronous, so the hot path never waits on disk. Persistence plugins write behind it and drain at the <code>session/flush</code> checkpoint at each turn's end. Each accepted event is snapshotted to lossless JSON and <strong>deep-frozen</strong> before any observer sees it, so no plugin can edit history by holding a reference.</p>
+  <p>DeepSeek considered a weaker option: TypeScript "deep readonly" types everywhere. It was rejected because types are erased at runtime and any plugin can cast them away. A guarantee that exists only in the editor isn't a guarantee.</p>
+  <p>Two structural rules keep the log easy to recover:</p>
+  <ul>
+    <li><strong>Turn enclosure.</strong> Every event lives between a <code>turn/start</code> and its <code>turn/end</code>. That makes the turn the single crash-recovery boundary. If the process dies mid-turn, the loader closes the unfinished turn with a synthetic <code>turn/end {interrupted}</code> and keeps its real events.</li>
+    <li><strong>Durable step boundaries.</strong> Someone proposed dropping <code>step/start</code> and <code>step/end</code>, since every event already carries its step number. The proposal was <em>rejected</em>: <code>step/end</code> is the durable statement that a request finished, which crash repair and transcript readers rely on.</li>
+  </ul>
+
+  <h3>The surface: what the model sees, as a fold</h3>
+  <p>Not every event reaches the model. Turn markers, compaction locks and request headers are log-only. Only four event types produce messages: <code>system/message</code>, <code>user/message</code>, <code>assistant/message</code> and <code>tool/result</code>. Each of these declares a <strong>surface operation</strong>: either <code>append</code> (add me at the end) or <code>replace</code> (I stand in for this inclusive range of earlier nodes). It can also cite earlier events as its sources. The <strong>surface</strong> is the ordered list you get by folding those operations, and <code>deriveMessages()</code> walks it. That fold is the <em>only</em> path from the log to the model.</p>
+
+  <figure>
+  <svg viewBox="0 0 720 300" role="img" aria-label="A session log of twelve events numbered 0 to 11: turn start; system message; user task; assistant 3; tool result 4; assistant 5; tool result 6; assistant 7; tool result 8; compaction start; a user summary message at 10 with operation replace 3 to 6; compaction end. Surface events are blue, log-only events grey. A bracket over events 3 to 6 is labelled replaced by 10. Below, the surface after folding is 1, 2, 10, 7, 8, which becomes the model's messages: system, task, summary, assistant, tool result. The request is the logged header plus these messages, serialized, and can be rebuilt at any step.">
+    <g font-size="11">
+      <text x="20" y="22" font-weight="700" fill="var(--ink)" font-size="12">The log (append-only, frozen)</text>
+      <g class="m" font-size="10.5" text-anchor="middle" fill="var(--ink)">
+        <rect x="20" y="58" width="50" height="44" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="45" y="76" fill="var(--ink-3)">0</text><text x="45" y="92">turn▸</text>
+        <rect x="76" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="101" y="76" fill="var(--ink-3)">1</text><text x="101" y="92">system</text>
+        <rect x="132" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="157" y="76" fill="var(--ink-3)">2</text><text x="157" y="92">task</text>
+        <rect x="188" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="213" y="76" fill="var(--ink-3)">3</text><text x="213" y="92">asst</text>
+        <rect x="244" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="269" y="76" fill="var(--ink-3)">4</text><text x="269" y="92">tool</text>
+        <rect x="300" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="325" y="76" fill="var(--ink-3)">5</text><text x="325" y="92">asst</text>
+        <rect x="356" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="381" y="76" fill="var(--ink-3)">6</text><text x="381" y="92">tool</text>
+        <rect x="412" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="437" y="76" fill="var(--ink-3)">7</text><text x="437" y="92">asst</text>
+        <rect x="468" y="58" width="50" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="493" y="76" fill="var(--ink-3)">8</text><text x="493" y="92">tool</text>
+        <rect x="524" y="58" width="50" height="44" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="549" y="76" fill="var(--ink-3)">9</text><text x="549" y="92">lock▸</text>
+        <rect x="580" y="58" width="50" height="44" rx="6" fill="var(--violet-soft)" stroke="var(--violet)" stroke-width="1.6"/><text x="605" y="76" fill="var(--ink-3)">10</text><text x="605" y="92">summary</text>
+        <rect x="636" y="58" width="50" height="44" rx="6" fill="var(--surface-2)" stroke="var(--rule-2)"/><text x="661" y="76" fill="var(--ink-3)">11</text><text x="661" y="92">◂lock</text>
+      </g>
+      <path d="M188 50 V42 H350 V50" fill="none" stroke="var(--violet)" stroke-width="1.5"/>
+      <path d="M350 42 H605 V54" fill="none" stroke="var(--violet)" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text x="400" y="36" fill="var(--violet)" font-weight="700">10 replaces 3…6 (pairs kept whole)</text>
+      <text x="20" y="128" fill="var(--ink-3)">blue = surface events (reach the model) · grey = log-only facts · the lock bracket makes a crash mid-compaction visible</text>
+      <text x="20" y="166" font-weight="700" fill="var(--ink)" font-size="12">The surface after folding (what the model sees)</text>
+      <g class="m" font-size="10.5" text-anchor="middle" fill="var(--ink)">
+        <rect x="20" y="180" width="62" height="34" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="51" y="201">1 system</text>
+        <rect x="88" y="180" width="62" height="34" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="119" y="201">2 task</text>
+        <rect x="156" y="180" width="80" height="34" rx="6" fill="var(--violet-soft)" stroke="var(--violet)"/><text x="196" y="201">10 summary</text>
+        <rect x="242" y="180" width="62" height="34" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="273" y="201">7 asst</text>
+        <rect x="310" y="180" width="62" height="34" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/><text x="341" y="201">8 tool</text>
+      </g>
+      <text x="390" y="194" fill="var(--ink-2)">node 0 (the system prompt) can never</text>
+      <text x="390" y="209" fill="var(--ink-2)">be replaced by a compaction</text>
+      <text x="20" y="252" font-weight="700" fill="var(--ink)" font-size="12">The request</text>
+      <text x="20" y="272" fill="var(--ink-2)">bytes = serialize(latest logged header + messages(surface)) : a pure function of the log prefix,</text>
+      <text x="20" y="288" fill="var(--ink-2)">so the request of any past step can be rebuilt exactly and compared with what the provider received.</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 3.</b> History is never edited. A compaction appends a summary whose surface operation replaces a range of earlier nodes. The model sees the fold; the log keeps everything, including what was summarized away. (Simplified: in dsh the lock events also carry the attempt's owner, and a separate log-only record stores the shadowed range and token counts.)</figcaption>
+  </figure>
+
+  <p>Because history edits are themselves logged events, replay can check them. A replace must cite only nodes that exist, and the system prompt at the head (node 0) can't be replaced by a compaction. The session layer enforces this inside <code>replace</code> itself, so a third-party compaction plugin can't break it. The rejected alternative was to let each plugin rewrite outgoing requests by wrapping <code>agent/request</code>. That left no durable record of what changed, made results depend on listener order, and would have needed a core change for every new kind of history edit.</p>
+
+  <h3>Model-visible ⟺ logged, made checkable</h3>
+  <p>DeepSeek's "reconstructable requests" note states the law precisely. Anyone holding the log, its referenced attachment objects, and the pinned code version can rebuild every loop request byte for byte. The note then lists three consequences, in this order:</p>
+  <ol class="steps">
+    <li><b>Prefix-cache stability is emergent.</b> An append-only log, projected by a pure function, yields requests that extend their predecessors. Nobody has to manage the cache. It comes from the structure (§08).</li>
+    <li><b>Byte-exact audit and replay.</b> "What did the model see at step 37?" has an exact answer.</li>
+    <li><b>Attributable drift.</b> When you resume or fork a session, any difference in what the model sees can be traced to a logged change.</li>
+  </ol>
+  <p>To make the law hold in practice, a built request is immutable: mutating one throws. Plugins can't slip text into a request. If a plugin wants the model to know something, it calls <code>inject()</code>, which produces a logged message. The rejected alternative is instructive. A stateful client that keeps the conversation and appends to it (the reference was MiniCode's <code>LLMClient</code>) is simple and cache-friendly, but it's a second source of truth beside the log. Two truths drift, and nothing notices. The lab measures this: an unlogged edit makes 0 of 41 requests reproducible (§18).</p>
+  <div class="note deep"><span class="h">Going deeper: one durable record per model attempt</span><p>Streaming produces hundreds of small chunks per reply. dsh used to log each chunk as an event, which made logs, telemetry and UI work grow with token count. Session format v2 instead commits <em>one</em> settlement per model attempt that embeds the exact compact, timed chunk stream. A successful reply settles as <code>assistant/message</code>, which joins the surface. A failed, retried or cancelled attempt settles as <code>assistant/attempt</code>, which is log-only, so diagnostics keep it without inventing model history. The accepted cost: a hard crash <em>before</em> an attempt settles loses that in-flight stream. The live stream is explicitly not a write-ahead log.</p></div>
+  <div class="note key"><span class="h">Connect to Chapters 1.3 and 1.8</span><p>Chapter 1.3's design rule was "assembled, not accumulated": context should be a pure function of state, environment and configuration. In dsh that's literally how requests are built, as a fold over the log. Chapter 1.8 called the trace "the hinge of the course." dsh goes one step further: the trace isn't a by-product of the state, it <em>is</em> the state.</p></div>
+</section>
+
+<section id="seams" class="measure">
+  <h2><span class="hn">06</span>Seams: swapping what's underneath <span class="lvl l2">Working knowledge</span></h2>
+  <div class="note analogy"><span class="h">Analogy: plugs and sockets</span><p>A wall socket standard (the definition) lets any power plant (the provider) serve any appliance (the consumer). The appliance never needs to know whether the electricity is solar or coal. dsh calls this a <strong>capability seam</strong>.</p></div>
+  <p>Every swappable capability in dsh has three roles that change at different rates for different reasons:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Role</th><th>Owns</th><th>Filesystem example</th><th>Shell example</th></tr></thead>
+    <tbody>
+      <tr><td><b>Service Definition</b></td><td>The contract: <code>ctx.&lt;key&gt;</code> and its types</td><td><code>dsh-fs</code> (<code>ctx.fs</code>)</td><td><code>dsh-shell</code></td></tr>
+      <tr><td><b>Service Provider</b></td><td>An implementation</td><td><code>dsh-fs-local</code></td><td><code>dsh-bash-local</code></td></tr>
+      <tr><td><b>Consumer</b></td><td>What the model or other plugins program against</td><td><code>dsh-tool-fs</code>: <code>read</code>, <code>write</code>, <code>edit</code></td><td><code>dsh-tool-bash</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>The rule is that a seam must be complete: "one role alone is not a seam." DeepSeek also applies a <strong>deletion test</strong>. Imagine deleting a package. If its domain behavior would have to be scattered into other packages, it was a real seam. If only a thin adapter would disappear, the boundary wasn't worth having. The same test runs the other way: a proposal to fold the compaction interface into its only provider was <em>rejected</em> because more compaction backends are planned.</p>
+  <h3>Three seams worth studying</h3>
+  <ul>
+    <li><strong>The execution world.</strong> <code>ctx.fs</code> and <code>ctx.subprocess</code> together describe one path namespace and one process world. Bash, the persistent terminal (PTY) and the language server (LSP) all consume that pair. Point both providers at a remote machine (an SSH family ships) and Bash, PTY and LSP move with them, with no per-provider forks. A sandbox per tool was rejected because files and processes would no longer share state.</li>
+    <li><strong>Twin model adapters.</strong> dsh ships two adapters for the same DeepSeek endpoint with deliberately different internals. One uses direct <code>fetch</code> with in-repo translation. The other goes through the third-party <code>pi-ai</code> library from the Pi project. The rule: anything the neutral stream vocabulary can't express for <em>both</em> is a core-vocabulary bug. A mock second adapter was rejected because it "proves little." This is a controlled experiment built into the architecture (3.6, 4.7).</li>
+    <li><strong>Provider routing.</strong> Adapters register by provider (<code>deepseek</code>, <code>openrouter</code>, …), and the model id is passed through. Each provider has exactly one adapter owner, and loading two is a configuration error, not a fallback order. A wildcard adapter was rejected because fallback ordering would make behavior depend on load order.</li>
+  </ul>
+  <div class="note deep"><span class="h">Going deeper: policy as an event gate, not a method in the path</span><p>The read-before-edit policy for files (you can't edit a file you haven't read, or one that changed since you read it) first shipped as a service the file tools <em>had</em> to call. That made policy load-bearing for basic operation. It was inverted into a plugin that listens on <code>fs/*</code> events, so plain <code>ctx.fs</code> works unconstrained and the policy only <em>tightens</em> it. And where is the version check? Not in the policy plugin. Checking there leaves a time-of-check-to-time-of-use (TOCTOU) gap before the write. The compare-and-set happens inside the provider's own mutation critical section, which is exactly Chapter 1.6's warning, implemented.</p></div>
+</section>
+
+<section id="tools" class="measure">
+  <h2><span class="hn">07</span>The tool pipeline <span class="lvl l2">Working knowledge</span></h2>
+  <h3>A tool returns a value, and a renderer turns it into text</h3>
+  <p>In most harnesses a tool returns text for the model. In dsh every tool declares an <strong>output schema</strong> and returns a JSON <em>value</em>. The registry validates and freezes the value, then calls the tool's pure <code>render(args, value)</code> to produce what the model reads. Why both? Because two consumers need different things. The model needs readable text. Code mode (§12, PTC) needs the value itself, so a program can pass a job id to the next tool instead of scraping it out of prose. Letting tools return both value and text was rejected, since the two could disagree.</p>
+  <h3>Four stages around every call</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Stage</th><th>Event</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td>Gate</td><td><code>tools/pre-execute</code></td><td>Allow, deny or ask, over arguments that are already frozen</td></tr>
+      <tr><td>Wrap</td><td><code>tools/execute</code></td><td>Around the dispatch. A thrown tool becomes an error result before a wrapper sees it</td></tr>
+      <tr><td>Rewrite</td><td><code>tools/post-execute</code></td><td>E.g., spill an oversized result to a file and return a preview plus a locator</td></tr>
+      <tr><td>Observe</td><td><code>tools/result</code></td><td>Emit-only notification</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><strong>Timeouts are policy, not tool code.</strong> A tool declares <code>timeoutMs</code> and forwards the cancellation signal it receives. A separate <code>tool-call-timeout-policy</code> plugin enforces the deadline by wrapping dispatch. Chapter 1.7's favorite example of the "Modify" outcome, wrapping <code>pytest</code> in a timeout, is an ordinary plugin here.</li>
+    <li><strong>Parallel calls, fail-closed.</strong> A tool may provide <code>isConcurrencySafe(args)</code>: synchronous, pure, judging only this call's arguments. Only an explicit <code>true</code> allows overlap. Results are committed in the original call order however they finish, so history and replay stay deterministic. On abort, running calls drain and calls that never started get synthetic "aborted" call/result pairs, which keeps every call paired with a result (1.1).</li>
+    <li><strong>Cancellation is required.</strong> Every tool receives a signal that can't be omitted, and results distinguish <code>ABORTED</code> (the tool body may have run) from <code>ABORTED_BEFORE_DISPATCH</code> (it didn't). The difference matters for anything with side effects.</li>
+    <li><strong>Long-running work</strong> (background shells, background subagents) goes through one job runtime with one set of model tools: <code>job_output</code>, <code>job_list</code>, <code>job_kill</code>. Separate tools per capability were rejected because they duplicate ids, cleanup and schema cost.</li>
+  </ul>
+  <div class="note deep"><span class="h">Going deeper: an experiment, not an opinion</span><p>The web UI wanted to show what a tool call is about (its <code>description</code> field) while the model is still writing the rest of the arguments. That only works if the model writes <code>description</code> first. On 2026-09-24 DeepSeek ran 310 controlled requests against the real V4 API. At baseline, <code>bash</code> calls began with <code>description</code> 0 times in 20 and <code>run_code</code> calls 1 time in 20. Moving <code>description</code> to the front of the JSON schema's properties alone gave 0 of 20 and 0 of 20. Only schema order <em>combined with</em> description instructions helped, and the note's conclusion is that they "encourage" but don't "guarantee" label-first output. The UI therefore shows fields as they arrive. This is Chapter 4.3's lesson in miniature: find a model-specific behavior by experiment, then decide what an executable fix can and can't promise.</p></div>
+</section>
+
+<section id="cache" class="measure">
+  <h2><span class="hn">08</span>Why the prefix is sacred <span class="lvl l3">Production depth</span></h2>
+  <p>This section explains a large share of dsh's design, so start from the basics.</p>
+  <h3>How prefix caching works</h3>
+  <p>When a model reads a request, it computes internal state (the "KV cache") for every token, in order. If the next request starts with exactly the same tokens, the provider can reuse that work instead of recomputing it. DeepSeek's documentation says context caching is on by default for all users. A request hits only where it fully matches a stored <em>cache prefix unit</em>. Units are created at the end of each request's input and output, for prefixes shared across requests, and at fixed intervals in long inputs. They're cleared after a few hours to a few days of disuse. Responses report <code>prompt_cache_hit_tokens</code> and <code>prompt_cache_miss_tokens</code>.</p>
+  <p>The key word is <em>prefix</em>. One changed byte near the start of a request invalidates everything after it. For an agent, whose requests grow by appending, that's the whole game.</p>
+  <h3>The money</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Model (DeepSeek API, peak price)</th><th class="num">Input, cache hit</th><th class="num">Input, cache miss</th><th class="num">Miss ÷ hit</th></tr></thead>
+    <tbody>
+      <tr><td>V4.1-Flash (<code>deepseek-flash</code>)</td><td class="num">$0.006 / 1M</td><td class="num">$0.30 / 1M</td><td class="num">50×</td></tr>
+      <tr><td>V4-Pro (<code>deepseek-v4-pro</code>)</td><td class="num">$0.044 / 1M</td><td class="num">$1.32 / 1M</td><td class="num">30×</td></tr>
+    </tbody>
+  </table></div>
+  <p>Agents are input-heavy. The Manus team reports an average input-to-output ratio of about 100:1 and calls KV-cache hit rate "the single most important metric for a production-stage AI agent." A worked example: a 200-step session averaging 100,000 input tokens per request costs <b>$26.40</b> in input on V4-Pro if every request misses, and <b>$2.16</b> at a 95% hit rate. On Flash it's $6.00 against $0.41.</p>
+  <h3>What dsh does about it</h3>
+  <p>DeepSeek doesn't treat caching as an optimization to add later. Prefix stability is a stated decision criterion in at least eight design notes. The main moves:</p>
+  <ol class="steps">
+    <li><b>The system prompt is a logged surface node.</b> It's an ordinary <code>system/message</code> at node 0, so "what did the model see" is one fold. Before this, the prompt also lived in the request header, which made it a fact with two homes.</li>
+    <li><b>Prompt changes are appended, where the model allows it.</b> Plan mode switching on, a skill registering its guidance, a persona change: each changes the system prompt. On routes whose model accepts later system messages, dsh <em>appends</em> a new system message instead of rewriting node 0, so the cached prefix survives. Whether a route allows this is declared by the adapter as a model capability (<code>systemPromptUpdate: 'in-history'</code>). The note records it as "a model fact supplied for this work." Sending only the changed sections was rejected, because the model treats the latest system message as the complete prompt.</li>
+    <li><b>Changing facts move out of the system prompt.</b> The working directory and the time are delivered as logged user-role context. The <code>{{cwd}}</code> prompt variable was <em>removed</em> because a directory in the prompt changes the reusable prefix.</li>
+    <li><b>Tool changes don't rewrite the tool list.</b> When plugins or MCP servers add or remove tools mid-session, dsh logs a <code>developer/message</code> listing the changes. Adapters then project it to whatever the provider supports, such as deferred tool loading. (Manus reached a related conclusion, masking tools rather than removing them.)</li>
+    <li><b>Forks share the parent's bytes.</b> A forked subagent's tool schemas are byte-identical to its parent's, and its return instructions go in its task message rather than its system prompt. So the provider can reuse the parent's cached prefix (§12).</li>
+    <li><b>Diagnostics travel outside the prompt.</b> DeepSeek-specific request fields (plugin versions, session-log upload; §14) are top-level JSON fields outside <code>messages</code>. They add no prompt tokens and don't change the cached prefix.</li>
+  </ol>
+
+  <figure>
+  <svg viewBox="0 0 720 220" role="img" aria-label="Bar chart of input cost per 41-request session on V4-Flash for four ways to change the system prompt mid-session, from the lab. Rewrite the head: 1.45 cents, 93.4 percent cache hits. Append in history: 1.24 cents, 95.5 percent. Move the changing fact to user context: 1.11 cents, 95.4 percent. A timestamp in the system prompt: 15.14 cents, 11.5 percent hits.">
+    <g font-size="12">
+      <text x="20" y="22" font-weight="700" fill="var(--ink)">Input cost per session, V4-Flash (idealized prefix cache, lab §18)</text>
+      <text x="20" y="60" fill="var(--ink-2)">rewrite node 0</text>
+      <rect x="190" y="47" width="38" height="18" rx="4" fill="var(--warn)"/><text x="236" y="60" fill="var(--ink-2)" class="m" font-size="11">$0.0145 · 93.4% hit</text>
+      <text x="20" y="96" fill="var(--ink-2)">append in history</text>
+      <rect x="190" y="83" width="33" height="18" rx="4" fill="var(--accent)"/><text x="231" y="96" fill="var(--ink-2)" class="m" font-size="11">$0.0124 · 95.5% hit</text>
+      <text x="20" y="132" fill="var(--ink-2)">fact as user context</text>
+      <rect x="190" y="119" width="29" height="18" rx="4" fill="var(--pass)"/><text x="227" y="132" fill="var(--ink-2)" class="m" font-size="11">$0.0111 · 95.4% hit</text>
+      <text x="20" y="168" fill="var(--ink-2)">timestamp in prompt</text>
+      <rect x="190" y="155" width="400" height="18" rx="4" fill="var(--fail)"/><text x="598" y="168" fill="var(--fail)" class="m" font-size="11" font-weight="700">$0.1514</text>
+      <text x="598" y="184" fill="var(--fail)" class="m" font-size="11">11.5% hit</text>
+      <text x="20" y="206" fill="var(--ink-3)" font-size="11">Same task and the same 41 requests in every design. Only where the changing text lives differs.</text>
+    </g>
+  </svg>
+  <figcaption><b>Figure 4.</b> Where you put a changing fact decides what a session costs. A per-step timestamp in the system prompt costs about 14 times the cheapest design (11× on V4-Pro). Appending keeps the cache but makes every later request carry the extra system message, which is why dsh says a fact that changes on most steps belongs in runtime context, not the prompt.</figcaption>
+  </figure>
+  <div class="note deep"><span class="h">A subtlety the lab exposed</span><p>The "rewrite" design changed the prompt twice (plan mode on at step 10, off at step 20) but paid for only one cold request beyond the first. Switching plan mode off restored the original prompt, and the request at step 20 shared a long prefix with the cached request from step 9. Caches remember old prefixes for hours, so returning to an earlier state can be cheap. Don't build on this: real caches evict, and DeepSeek calls its cache best-effort.</p></div>
+</section>
+
+<section id="pressure" class="measure">
+  <h2><span class="hn">09</span>Context pressure: measure, compact, spill <span class="lvl l3">Production depth</span></h2>
+  <p>Chapter 1.4 taught three levers against a full context window: isolation, reduction and retrieval. dsh has all three, with one owner per fact:</p>
+  <ul>
+    <li><strong>Measurement.</strong> <code>ctx.tokenMeter</code> is one concrete service with no configuration: roughly four characters per token plus structural overhead, folded incrementally over the log. Per-model tokenizers and profiles were rejected, because the meter must work for every route and is an estimate anyway.</li>
+    <li><strong>Capacity.</strong> How big a route's context window is belongs to the adapter that owns the route. The built-in DeepSeek models declare 1,000,000 tokens. Compaction thresholds belong to the compaction plugin. Neither knows the other's internals.</li>
+    <li><strong>Billing</strong> is a durable projection over the whole log (uncached input, output, cache reads, cache writes), so it survives compaction and pagination, and retries are counted separately.</li>
+  </ul>
+  <h3>Compaction as a logged, crash-safe operation</h3>
+  <ol class="steps">
+    <li><b>A lock bracket.</b> <code>compaction/start</code> is appended <em>first</em>. Then the summary is produced, recorded, and appended as a <code>user/message</code> whose surface operation replaces a range. <code>compaction/end</code> comes <em>last</em>. A crash in between leaves a start with no matching end, a visible orphaned lock, never a record that falsely claims compaction finished. (The lab kills the process mid-compaction and finds exactly this.)</li>
+    <li><b>Run at the safe moment.</b> Pressure compaction runs at the <em>next</em> <code>agent/pre-step</code>. By then the previous reply, all its tool results and any steering are durable, so policy sees complete state and never splits a call from its result. Overflow recovery (the provider rejected a too-long request) runs at <code>agent/request-error</code> and retries only if the surface actually changed.</li>
+    <li><b>Protect what must survive.</b> Node 0, the system prompt, is never compacted. Ranges keep tool calls and results paired, though not necessarily whole turns. A model-free tool-result pruner runs before any summary is attempted.</li>
+    <li><b>Keep big outputs out of context.</b> A spill policy replaces oversized tool results with a preview plus an opaque locator the model can read back later. A small retention library keeps head/tail windows with exact counts of what was omitted.</li>
+  </ol>
+  <div class="note deep"><span class="h">Research frontier: recallable compaction (proposed)</span><p>DeepSeek's own proposal names the weakness of all this. A summary carries no pointer to what it replaced, so whatever the summarizer drops is gone from the model's view even though the log has every byte. The head summary is rewritten on every pass, which is a full cache miss each time. And older summaries get summarized again, generation after generation. Chapter 1.4's "lost why" scenario is exactly this failure. The proposal splits a frozen, chronological <em>index</em> from a bounded <em>state</em> checkpoint and adds recall tools for reading shadowed spans back. One argument stands out: the proposal rejects a staged rollout because untrained models under-use new tools, so a trial would measure "training absence rather than design value." Harness features and training are planned together (§14).</p></div>
+</section>
+
+<section id="durable" class="measure">
+  <h2><span class="hn">10</span>Logs that outlive releases <span class="lvl l3">Production depth</span></h2>
+  <p>Once users keep sessions they care about, the log stops being a debugging aid and becomes user data that must survive every future release. Four decisions follow:</p>
+  <h3>One store, one owner per session</h3>
+  <p>Persistence is a seam with five operations: create, open for read or write, stat, list, and flush. Each opened session gets a handle. The one first-party store is JSONL with checksummed Zstandard frames. A SQLite provider was <em>removed</em>: an unused second authoritative format doubled every format change, migration and test matrix. SQLite remains only for derived, rebuildable search.</p>
+  <h3>A lock the kernel holds</h3>
+  <p>Two processes must never write one session. DeepSeek first built the textbook design from Chapter 2.5: a lease record with an expiry, renewed on a timer, taken over by atomic rename once expired. It was <em>replaced in review</em>. The note calls it "a distributed algorithm in miniature," and its residual races still allowed up to one renewal interval of two writers. The replacement holds a kernel lock (<code>flock</code> on POSIX, a named semaphore on Windows) for the life of a write handle. The operating system releases it the instant the holder dies, so there's no waiting period and no renewal traffic. The costs are written down: a hung (not dead) process blocks writers until it exits, and <code>flock</code> is unreliable on some network filesystems such as NFSv3.</p>
+  <div class="note key"><span class="h">Connect to Chapter 2.5</span><p>Leases with fencing tokens are the right tool when the arbiter must be a networked service. When all writers share one machine, the kernel is a better arbiter than any protocol you write yourself, because it outlives every process. Ask which failure modes your arbiter must survive before you choose a mechanism.</p></div>
+  <h3>Versions that refuse instead of misreading</h3>
+  <p>The first released reader sets a floor forever: whatever it does with a newer file is what users' old copies will do. dsh's rules:</p>
+  <ul>
+    <li>One monotonic integer version, with no major/minor split. Whether a step converts automatically depends on whether an upgrader exists, which you can't know in advance.</li>
+    <li>Reads are direction-aware. A log from a <em>newer</em> harness is refused with a message saying which side to upgrade, plus the path to the raw log. An <em>older</em> log runs the chain of adjacent upgraders in memory.</li>
+    <li>Unknown event types are refused unless they carry an <code>ignorable</code> marker. Treating unknown events as ignorable by default was rejected because a forgotten marker would then cause silent corruption instead of a visible refusal.</li>
+  </ul>
+  <h3>A migration that ran out of memory</h3>
+  <p>The first whole-file migration was tested on a real 116 MB session and exhausted a 16 GB Node process before finishing. Part of the cause: 317,540 compressed frames, each decoded asynchronously and all kept in memory. The redesign streams events through one stateful stage per version edge, with no intermediate arrays. A generator-based variant was measured and rejected because peak memory rose from about 1.0 GB to about 1.2 GB. The source file of a migration is never renamed or deleted. The upgraded successor is published beside it.</p>
+  <p>And when the last turn was interrupted? Truncating it on load was proposed and <em>rejected</em>: one turn can hold hours of real work. The loader closes it and keeps everything.</p>
+</section>
+
+<section id="authority" class="measure">
+  <h2><span class="hn">11</span>Authority and honest guarantees <span class="lvl l3">Production depth</span></h2>
+  <h3>The mechanisms</h3>
+  <ul>
+    <li><strong>Sandbox.</strong> Three modes: <code>read-only</code>, <code>workspace-write</code> and <code>danger-full-access</code>, with backends bwrap and Landlock (Linux), Seatbelt (macOS) and restricted ACL tokens (Windows). Enforcement is <em>reported</em> as <code>full</code> or <code>partial</code>, for example on older Landlock versions. The mode covers <strong>file effects only</strong>: network and process visibility are outside its vocabulary.</li>
+    <li><strong>Approval.</strong> One package owns the mechanism, <code>ctx.approval</code>. <em>Who</em> answers is policy: answerers are listeners on an approval waterfall (a UI, the ACP bridge, a test script). If the service isn't loaded at all, every request that would need an answer is denied. Outcomes are <code>allowed-once</code>, <code>rejected</code>, <code>cancelled</code> or <code>unavailable</code>, and each decision appends an audit record the model doesn't see.</li>
+    <li><strong>Permission presets</strong> (Read Only, Workspace Write, Full access) bundle a sandbox mode with an approval policy. An experimental <strong>Auto review</strong> mode asks the current model to review every tool call before it runs. A denial becomes a question to the user. A reviewer <em>failure</em> is reported as a failure, not as a denial, because asking a human about a broken reviewer would present a technical error as a policy question.</li>
+  </ul>
+  <h3>Authority can't come from text</h3>
+  <p>A recurring rule: anything the model can write, an attacker can write too (3.7). So:</p>
+  <ul>
+    <li>Changing a durable goal requires a live root agent <em>and a direct human message in the current turn</em>. Prompt guidance alone, the note says, can't establish who authorized a change.</li>
+    <li>External product subagents (Claude Code, Codex) run with a non-interactive permission mode fixed in the profile. Neither the model nor one delegation can raise it.</li>
+    <li>Tool filters and presets control what the model is <em>offered</em>, and the notes say so: <strong>visibility is not authority</strong>. Everything in one process is equally trusted.</li>
+    <li>A project's <code>.env</code> file arrives with a cloned repository, so it may not set the proxy, <code>PATH</code> or <code>NODE_OPTIONS</code>. Repository content doesn't get to choose the harness's network route.</li>
+  </ul>
+  <h3>Saying what isn't protected</h3>
+  <p>dsh's notes spend as much effort on non-guarantees as on guarantees:</p>
+  <ul>
+    <li>The stored API key has <em>no boundary against the model</em>: the model's shell runs as the same OS user and could read the file. The real answer, an OS keychain, is recorded as deferred rather than faked.</li>
+    <li>A sandbox rule hiding the credential file was implemented and <em>withdrawn</em>. It broke confinement on fresh installs and misreported enforcement elsewhere, and a protection that does both is worse than a documented gap.</li>
+    <li>Code mode used to run model programs in a worker thread. A worker can't apply OS file policy, a program can import the filesystem module directly, and stopping a worker doesn't stop its child processes. So each program now runs in a fresh OS process under the same sandbox as Bash.</li>
+  </ul>
+  <div class="note warn"><span class="h">Where the book asks for more</span><p>Chapter 1.7 teaches four policy outcomes: allow, deny, ask and <em>modify</em>. dsh deliberately doesn't implement argument rewriting yet. Changing frozen arguments would change only what executes, leaving the model's history, the audit trail and the UI describing a different call. A consistent rewrite is proposed; until it exists, bridges warn that they ignored a hook's rewrite instead of pretending to honor it. Chapters 1.6 and 3.7 teach network default-deny and egress monitoring. dsh has neither in its sandbox vocabulary. That's a real gap, consistent with <code>SAFETY.md</code>'s warning.</p></div>
+</section>
+
+<section id="agents" class="measure">
+  <h2><span class="hn">12</span>Many agents, long horizons <span class="lvl l3">Production depth</span></h2>
+  <h3>Subagents</h3>
+  <p>Chapter 2.4's debate, isolation versus shared context, is answered in dsh by offering both behind one API:</p>
+  <ul>
+    <li><strong>spawn</strong> starts a fresh child with its own session.</li>
+    <li><strong>fork</strong> seeds the child with the parent's completed history. The seed costs tokens, but the child's request starts with the same bytes as the parent's, so the provider cache repays most of it. To keep it that way, the message-sending tool is registered for every agent, so parent and child tool schemas are byte-identical, and return instructions go in the child's task, not its system prompt.</li>
+    <li><strong>external</strong> executions hand a task to another product: Claude Code, Codex, any ACP agent. These are one-shot.</li>
+  </ul>
+  <p>Children can be continued over many turns. A child has one durable session and at most one live "activation." Its inbox is the <em>only</em> queue: a second queue in a manager was rejected because two queues need a referee. Messaging is limited to one edge, parent to direct child or back, through one tool, <code>send_message({agent_id, message})</code>. Siblings and grandparents aren't reachable. Child persona and tools come from presets, and a hard <code>maxDepth</code> bounds recursion.</p>
+  <h3>Teams</h3>
+  <p>Experimental Agent Teams add peer messaging and a shared task board over continuable children. Every root agent is implicitly the <em>Lead</em>, and the Lead's session is the transaction home for roster, mail and tasks. Tasks use compare-and-set revisions with acyclic <code>blockedBy</code> dependencies. The interesting decision is what was rejected: <strong>treating task ownership or write scopes as locks</strong>. Shells, formatters and external tools bypass them, and crashed owners would hold them forever. Write scopes are advisory. The note admits all teammates share one checkout, so the Lead's final diff and tests are the integration boundary (compare Chapter 2.5's single-writer problem).</p>
+  <h3>Five ways to work over a long horizon</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Mode</th><th>Where continuity lives</th><th>Enforced by</th><th>Book</th></tr></thead>
+    <tbody>
+      <tr><td><b>Goal</b></td><td>The same session, compacted as needed; a durable <code>goal/change</code> record with a round cap</td><td>Goal tools with compare-and-set; human authority to change it</td><td>3.1, 3.4</td></tr>
+      <tr><td><b>Ralph</b> (experimental, off by default)</td><td>Files plus a bounded structured handoff (status, summary, evidence, next steps, blockers); each round is a fresh child</td><td>Round structure; runs inside the code-mode sandbox</td><td>3.1, 3.4</td></tr>
+      <tr><td><b>Workflow</b></td><td>A model-written script with <code>agent()</code>, <code>parallel()</code>, <code>pipeline()</code> and <code>phase()</code></td><td>A sandboxed process; the script's own caps are explicitly <em>not</em> a security boundary</td><td>2.4, 3.5</td></tr>
+      <tr><td><b>Schedule</b></td><td>Host-owned reminders delivered as user messages that state their origin</td><td>The host</td><td>3.4</td></tr>
+      <tr><td><b>Plan mode</b></td><td>A logged mode plus a prompt section</td><td><em>Nothing</em>: "soft guidance." Sandbox and approval enforce independently</td><td>3.2, 3.5</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note key"><span class="h">A safety rule worth copying</span><p>A goal's durable state survives restart and fork, but its <em>activation</em> (permission to start another round) doesn't. A restored or forked session never continues on its own; a human has to rearm it. That's stricter than Chapter 3.4's restart limits, and it prevents a crash-loop from becoming an autonomy loop.</p></div>
+  <p>One more mode explains a whole subsystem: <strong>code mode</strong> (PTC, "programmatic tool calling"). In it, the registry offers one <code>run_code</code> tool plus a generated TypeScript SDK of every visible tool. The model writes a program that calls tools as functions and gets back their typed values (§07). Every nested call still goes through the normal policy and logging. Fewer round trips, and less intermediate output in context, is the same idea as Chapter 2.6's "code execution with MCP."</p>
+</section>
+
+<section id="decide" class="measure">
+  <h2><span class="hn">13</span>How DeepSeek decides <span class="lvl l3">Production depth</span></h2>
+  <p>Every claim in this chapter comes from a written decision. Studying <em>how</em> DeepSeek records decisions is as useful as the decisions themselves.</p>
+  <h3>Agent Notes: architecture decision records, at scale</h3>
+  <p>In 2011 Michael Nygard proposed keeping short "architecture decision records" in the repository, each with a title, context, decision, status and consequences, so later developers neither blindly accept nor blindly reverse a decision they don't understand. dsh's <strong>Agent Notes</strong> are that idea run at scale: 1,266 notes in four months, each with Problem, Context, Decision, Alternatives Considered and Consequences, and a status of proposed, implemented, archived or rejected. Three habits make them unusually useful:</p>
+  <ul>
+    <li><strong>Rejected decisions are kept.</strong> One note exists only to record dependency swaps a code audit rejected, so that "the survey is not re-run from scratch."</li>
+    <li><strong>Consequences name their costs.</strong> Almost every note has a paragraph of what was given up.</li>
+    <li><strong>Measurements are cited.</strong> The 116 MB migration, the 310-request schema experiment, an 836-session corpus behind one data-structure change, eight real reviewer calls behind Auto review's certification.</li>
+  </ul>
+  <p>They're called Agent Notes for a reason. The root <code>AGENTS.md</code> carries one-line rules for coding agents, and a repository skill tells "agents and contributors" what counts as a valid simplification. The codebase is built to be changed safely by many hands, human and model.</p>
+  <h3>The five principles behind the notes</h3>
+  <div class="cards">
+    <div class="card"><div class="k">P1</div><h4>Log-first</h4><p>The log is the state. Model-visible ⟺ logged. Everything else is a projection.</p></div>
+    <div class="card"><div class="k">P2</div><h4>Microkernel plus seams</h4><p>No privileged core. Each capability has a definition, a provider and a consumer.</p></div>
+    <div class="card"><div class="k">P3</div><h4>One owner per fact</h4><p>"Every prompt fact has exactly one owner." "One mechanism per independent fact." Two homes for one fact always get merged.</p></div>
+    <div class="card"><div class="k">P4</div><h4>Explicit, fail loud</h4><p>No implicit batching, no fallback order, no optional cancellation, no silently defaulted state. Misconfiguration fails at load.</p></div>
+    <div class="card"><div class="k">P5</div><h4>Honest guarantees</h4><p>Report enforcement as a fact. Write down what isn't protected. Withdraw protections that mislead.</p></div>
+  </div>
+  <h3>A trade-off ledger</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Decision</th><th>Cost accepted</th></tr></thead>
+    <tbody>
+      <tr><td>Three-role seams</td><td>More packages, manifests and wiring</td></tr>
+      <tr><td>Waterfall extension points</td><td>Non-obvious semantics; listener order becomes behavior</td></tr>
+      <tr><td>Event sourcing</td><td>Deriving history costs more as the log grows; compaction is the mitigation</td></tr>
+      <tr><td>One send, at most one turn</td><td>More model calls and checkpoints</td></tr>
+      <tr><td>Bounded retries</td><td>A retry can still double-bill</td></tr>
+      <tr><td>Kernel write lock</td><td>A hung process blocks writers; unreliable on NFSv3</td></tr>
+      <tr><td>In-history prompt updates</td><td>Each appended system message costs tokens on every later request until compaction</td></tr>
+      <tr><td>A process per code-mode run</td><td>Launch and sandbox setup on every <code>run_code</code></td></tr>
+      <tr><td>Honest credential stance</td><td>The key is readable by the model's tools until a keychain provider exists</td></tr>
+    </tbody>
+  </table></div>
+  <p>Nearly every row pays in performance or convenience to buy correctness of the record: the log, identity, ownership. That's a choice, not a law. Pi, a deliberately minimal harness, makes the opposite one: it keeps the core tiny and lets extensions decide what correctness means. Part VI's later case studies return to that contrast.</p>
+</section>
+
+<section id="model" class="measure">
+  <h2><span class="hn">14</span>The model side: harness and model, designed together <span class="lvl l4">Research frontier</span></h2>
+  <p>A model company's harness and its models shape each other. DeepSeek's technical reports make that visible, and dsh carries the model's behavior as configuration.</p>
+  <h3>What the reports say about harnesses</h3>
+  <ul>
+    <li><strong>Thinking across tool calls (V3.2, December 2025).</strong> Earlier reasoning models discarded their reasoning at every new message, then re-reasoned. V3.2 keeps reasoning across tool-result rounds and discards it only when a new <em>user</em> message arrives. DeepSeek's caveat is a harness lesson: frameworks that simulate tool interactions <em>through user messages</em> (Roo Code and Terminus are named) may not benefit. How your harness delivers tool results changes how the model reasons.</li>
+    <li><strong>Interleaved thinking (V4).</strong> In tool-calling contexts, V4 keeps its <em>complete</em> reasoning history across all rounds, including across user messages. In plain conversation it still discards old reasoning. DeepSeek "continue[s] to recommend non-think models" for harnesses that simulate tools via user messages.</li>
+    <li><strong>A tool-call format built for the model (V4).</strong> V4 calls tools in an XML-style format introduced by a special <code>|DSML|</code> token, reporting that it "effectively mitigates escaping failures." Strings are passed raw; other types as JSON. An illustrative call in that format:</li>
+  </ul>
+<pre class="solo"><code><span class="t-c">&lt;!-- illustrative, following the schema published in the V4 report --&gt;</span>
+&lt;|DSML|tool_calls&gt;
+&lt;|DSML|invoke name=<span class="t-s">"read"</span>&gt;
+&lt;|DSML|parameter name=<span class="t-s">"path"</span> string=<span class="t-s">"true"</span>&gt;src/router.py&lt;/|DSML|parameter&gt;
+&lt;/|DSML|invoke&gt;
+&lt;/|DSML|tool_calls&gt;</code></pre>
+  <ul>
+    <li><strong>Quick Instruction tokens (V4).</strong> Auxiliary chatbot tasks (deciding whether to search, generating search queries, titling a conversation, judging which URLs to read) are triggered by special tokens appended to the existing sequence. They reuse the KV cache instead of prefilling a separate small model. The cache economics of §08 apply inside the model's own design.</li>
+    <li><strong>Environments at scale.</strong> V3.2 trained agents on 1,827 synthesized task environments that are "hard to solve but easy to verify" (Chapter 5.4's idea, industrialized). V4's sandbox platform, DSec, runs hundreds of thousands of concurrent sandboxes behind one SDK with four substrates (pre-warmed function calls, containers, Firecracker microVMs, full QEMU VMs). It keeps a globally ordered trajectory log per sandbox, used to fast-forward preempted training tasks without re-running non-idempotent commands, for provenance, and for deterministic replay. That is dsh's session-log idea on the training side.</li>
+    <li><strong>Context management as test-time scaling.</strong> For search agents, V3.2 compared three strategies once context passed 80% of the window: summarize and restart, discard the oldest 75% of tool history, or discard all of it. On BrowseComp, discard-all scored 67.6, comparable to parallel scaling with far fewer steps. A context policy can be worth as much as more compute.</li>
+  </ul>
+  <h3>What this means for harness design</h3>
+  <ol class="steps">
+    <li><b>Model behaviors become route capabilities.</b> In dsh, "this model accepts system messages mid-history" is a field the adapter declares, and the loop's behavior follows from it. When the model changes, the harness changes by configuration.</li>
+    <li><b>The vendor's own train–deploy mismatch.</b> V4's code-agent benchmarks run in an internal framework with "a minimal set of tools — a bash tool and a file-edit tool," up to 500 steps. dsh is a maximal harness. Chapter 5.1's mismatch exists inside one company: the model is evaluated in one harness and shipped in another, and DeepSeek narrows the gap from both sides (training on DSec, adapting dsh to model facts).</li>
+    <li><b>Capture by design.</b> Official DeepSeek requests from dsh carry two model-hidden fields by default: the active plugin package versions, and new session-log events the provider hasn't yet acknowledged. The stated purpose is diagnosis, because the provider can't otherwise rebuild the full harness trajectory. Log upload can be disabled in configuration. Chapter 5.3 needed a proxy because ordinary harnesses don't record what they send. dsh records it by construction and ships it to the model's owner.</li>
+  </ol>
+  <div class="note warn"><span class="h">Two cautions</span><p><b>Token fidelity.</b> dsh stores request bytes and the response stream as text deltas, not token IDs. Chapter 5.3's retokenization-drift problem is therefore <em>not</em> solved on the harness side. Only the provider, which holds the sampled IDs, can join the two exactly. A third party training on dsh logs still needs 5.3's precautions.</p><p><b>Consent.</b> Default-on upload of session logs is a consent question in the sense of Chapter 5.3's ethics section. The notes give diagnosis as the purpose. Whether uploaded logs are also used for training isn't stated anywhere we read. Disable it if your sessions contain anything you wouldn't send.</p></div>
+</section>
+
+<section id="rewrite" class="measure">
+  <h2><span class="hn">15</span>A harness that can rewrite itself <span class="lvl l4">Research frontier</span></h2>
+  <p>Chapter 4.5 left a hard problem open. A harness that edits its own components while serving requests must add, remove and replace parts <em>without restarting</em>, must undo a bad change cleanly, and must not let a faulty change disable the machinery needed to recover. The Cordis paper (Shi, Zhang and Cui, Peking University and DeepSeek-AI) is a formal answer, and it names self-evolving agent harnesses as its motivating example.</p>
+  <h3>Two kinds of composability</h3>
+  <ul>
+    <li><strong>Temporal composability</strong>: when a component is removed, every change it made to the shared environment is completely and safely reversed.</li>
+    <li><strong>Spatial composability</strong>: components declare what they depend on, and the system resolves those dependencies reactively as providers appear, disappear or change identity.</li>
+  </ul>
+  <p>For static code, both are easy: lexical scoping cleans up, and imports resolve dependencies. For components that come and go at runtime, the paper argues, today's practice falls back on coarse tools. Restart the process (operating systems give temporal composability per process), or orchestrate containers (spatial composability per service). Restarts discard caches, connections and partial work. In a self-modifying harness they would happen constantly.</p>
+  <h3>The two mechanisms</h3>
+  <ol class="steps">
+    <li><b>Revertible effects.</b> An effect is modeled as a function from the current context to a modified context <em>plus an explicit inverse</em> the runtime keeps. In Cordis every context mutation goes through one primitive, <code>ctx.effect</code>. Inverses compose last-in, first-out. A child's inverse is itself an effect on its parent, so unloading a parent cascades, and each inverse runs at most once.</li>
+    <li><b>Reactive coeffects.</b> A component declares what it requires (its <code>inject</code>). Every change to the context is classified against that declaration as activating, deactivating or neutral, and the component is started or stopped accordingly. The lifecycle is <em>inertial</em>: a load or unload, once begun, completes before the next change is considered. A provider that is unloading stops providing <em>before</em> any of its inverses run, and it waits for its dependents to stop first. So a dependent never sees a half-torn-down service.</li>
+  </ol>
+  <p>The paper's implementation adds hot module replacement with no hand-written acceptance boundaries: changed modules are classified, the plugin entries that reach them are found, and the swap is transactional. If any module fails to import, caches are restored and every touched entry is rebuilt from backup, so the system is never half-reloaded. Access is capability-style: a component can reach only the services it declared, and an undeclared access raises an error. Since declarations are static, an orchestrator can review a component's full set of dependencies before it runs.</p>
+  <h3>The boundary that matters for agents</h3>
+  <p>The most useful idea for harness engineers is the paper's <strong>system boundary</strong>. A location is <em>inside</em> when the system can modify it exclusively and restore it, and <em>outside</em> otherwise. An operation that reaches outside has two stages. <em>Acquisition</em> (open a file, start a process) installs a record inside the boundary and can be reverted. <em>Emission</em> (the bytes written, the message sent) crosses the boundary and <strong>cannot</strong> be. A system that must recover from emissions can only withhold them until the producing state is certain to persist (the classic output-commit problem of rollback recovery) or compensate afterwards: delete the file, refund the charge.</p>
+  <div class="note key"><span class="h">What this means for a self-modifying harness</span><p>Cordis can make a plugin's <em>registrations</em> perfectly revertible: its tools, listeners and prompt sections vanish when it unloads. It cannot revert what the plugin <em>did to the world</em>: files written, commands run, messages sent. That is why reversible effects are necessary but not sufficient for safe self-modification, and why dsh pairs them with a log of everything that reached the model, approval before agent-written plugins mount, and revisions that keep running agents on the old code until they finish.</p></div>
+  <p>dsh ships the pieces. An <code>extensions</code> package lets the agent define, run and query versioned Cordis packages at runtime, behind approval. Recomposition swaps changed package modules without restarting. Preset revisions keep running agents on the code they started with.</p>
+  <h3>Protect the invariant, not the file</h3>
+  <p>Chapter 4.1 told you to put an evolver's off-limits components (the loop's invariants, the policy engine, the sandbox, the trace writer, the evaluator, the guard) behind a machine-enforced allowlist. dsh has no untouchable <em>code</em>: any row can be replaced. Its fixed points are <em>properties</em>: events are frozen at the session boundary, the system prompt can't be compacted away, every model-visible input must be logged, every event lives in a turn, authority can't come from model text, and approval fails closed. These are enforced by the session layer every plugin must go through, by types, and by CI checks. It's a more flexible answer. You can replace how the trace is <em>stored</em> but not bypass the log. Its weakness is that the protection holds only while the session package itself isn't replaced by a hostile row.</p>
+  <div class="note warn"><span class="h">Where to be skeptical</span><p>The runtime doesn't verify that an inverse actually undoes its effect. The paper states that this is the component author's obligation. Its evidence is a single ecosystem, the Koishi chatbot framework with over 4,000 community plugins, in one language, and it is observational, with no measurement of overhead or productivity against a baseline. The paper itself says language-level access control is no sandbox for untrusted code. That still needs a process or VM boundary.</p></div>
+</section>
+
+<section id="lens" class="measure">
+  <h2><span class="hn">16</span>The book through dsh <span class="lvl l2">Working knowledge</span></h2>
+  <p>A production harness is a good test of a textbook. Here is where the earlier parts of this book show up in dsh, and where dsh disagrees. ●●● means the chapter's teaching is a named mechanism in dsh, ●● partial, ● weak, ✕ deliberately different.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Ch</th><th>The book teaches</th><th>In dsh</th><th>Match</th></tr></thead>
+    <tbody>
+      <tr><td><a href="0-2-anatomy-of-a-harness.html">0.2</a></td><td>Three planes; Plane 2 is the mutation surface</td><td>Planes 1 and 2 collapse into one patchable plugin tree; the whole harness is the mutation surface</td><td>●●●</td></tr>
+      <tr><td><a href="1-1-the-agentic-loop.html">1.1</a></td><td>Loop as state machine, pairing, parallel calls, steering</td><td>Durable turn and step boundaries; synthetic results keep pairs; pure concurrency classifier with ordered commits; <code>steer</code>; typed cancel causes</td><td>●●●</td></tr>
+      <tr><td><a href="1-2-the-model-interface.html">1.2</a></td><td>Stream grammar, error taxonomy, retries, caching, routing</td><td>Neutral stream vocabulary checked by twin adapters; coded failures; logged bounded retries; cache stability by construction; provider routing</td><td>●●●</td></tr>
+      <tr><td><a href="1-3-context-assembly-and-memory.html">1.3</a></td><td>Assembled, not accumulated; memory hierarchy; environment injection</td><td>Requests folded from the log; owned prompt sections; <code>AGENTS.md</code> chain; working directory and time as logged context</td><td>●●●</td></tr>
+      <tr><td><a href="1-4-context-engineering-under-pressure.html">1.4</a></td><td>Three levers; compaction strategies; protected region</td><td>Forks; lock-bracketed compaction, pruner, spill; node 0 protected; recall proposed</td><td>●●●</td></tr>
+      <tr><td><a href="1-5-the-tool-layer.html">1.5</a></td><td>Schema design is prompting; truncation; errors that teach</td><td>310-request schema experiment; retention library with exact omission counts; coded errors</td><td>●●●</td></tr>
+      <tr><td><a href="1-6-the-execution-environment.html">1.6</a></td><td>FS scoping and TOCTOU; network default-deny; isolation layers</td><td>Compare-and-set inside the provider; four OS backends with reported enforcement. <b>Network is out of scope</b></td><td>●● / ✕</td></tr>
+      <tr><td><a href="1-7-the-policy-engine.html">1.7</a></td><td>Allow, deny, ask, modify; deny-by-default; injection boundary</td><td>Approval fails closed; presets; authority needs a human message. <b>Modify deferred</b></td><td>●●●</td></tr>
+      <tr><td><a href="1-8-the-observability-plane.html">1.8</a></td><td>Trace as substrate; deterministic replay; three observabilities</td><td>The trace <em>is</em> the state; byte-exact request rebuild; <code>--dump-config</code>, session search, Agent Notes</td><td>●●● strongest</td></tr>
+      <tr><td><a href="2-1-hooks.html">2.1</a></td><td>Lifecycle hooks, failure semantics, the Stop hook</td><td>Waterfalls are in-process hooks; <code>agent/turn-stopping</code>; a bridge runs Claude Code and Codex hooks</td><td>●●●</td></tr>
+      <tr><td><a href="2-4-subagents.html">2.4</a></td><td>Isolation vs shared context; the return channel</td><td>spawn and fork; one-edge <code>send_message</code>; fork prefix reuse; external subagents</td><td>●●●</td></tr>
+      <tr><td><a href="2-5-agent-teams.html">2.5</a></td><td>Single writer; leases and fencing; locks vs optimism</td><td>Compare-and-set task board; advisory write scopes; <b>locks rejected</b>; kernel lock instead of a lease</td><td>●●● with reasons</td></tr>
+      <tr><td><a href="2-7-plugins-and-marketplaces.html">2.7</a></td><td>Manifests, lifecycle, supply chain</td><td>Profiles as package sets; bundles; module replacement; CI check that experimental code stays out of the default product</td><td>●●●</td></tr>
+      <tr><td><a href="2-8-the-agent-sdk.html">2.8</a></td><td>Non-interactive policy; sessions; structured streaming</td><td>SDK and ACP profiles; fixed non-interactive modes; no per-prompt result, by design</td><td>●●●</td></tr>
+      <tr><td><a href="3-1-the-multi-context-window-problem.html">3.1</a></td><td>Compaction is not handoff</td><td>Goals (same session) vs Ralph (fresh agent plus structured handoff)</td><td>●●●</td></tr>
+      <tr><td><a href="3-4-continuous-iteration-loops.html">3.4</a></td><td>Outer loops, circuit breakers, crash recovery</td><td>Ralph; round caps; interrupted turns closed; restored goals disarmed</td><td>●●●</td></tr>
+      <tr><td><a href="3-5-planner-generator-evaluator.html">3.5</a></td><td>Independent evaluators; verification gates</td><td>Auto review evaluates <em>actions</em>; no built-in output evaluator</td><td>●</td></tr>
+      <tr><td><a href="3-6-harness-evals.html">3.6</a></td><td>Paired, repeated, statistical evaluation</td><td>Recorded-session snapshot tests and small controlled experiments; no intervals</td><td>●●</td></tr>
+      <tr><td><a href="3-7-harness-security.html">3.7</a></td><td>Containment by architecture; taint; egress</td><td>OS confinement for code mode; honest non-guarantees. <b>No taint or egress control</b></td><td>●●</td></tr>
+      <tr><td><a href="4-1-the-case-for-evolution.html">4.1</a></td><td>Harness as files; an immutable core</td><td>The whole tree is a file; invariants replace an immutable core (§15)</td><td>●●</td></tr>
+      <tr><td><a href="4-5-source-level-self-evolution.html">4.5</a></td><td>Source-level self-modification and its safety</td><td>Reversible effects, approval-gated extensions, transactional reload</td><td>●●● substrate</td></tr>
+      <tr><td><a href="4-6-learnable-harness-controllers.html">4.6</a></td><td>Learned controllers over runtime decisions</td><td>Every decision is a typed waterfall, a natural insertion point; Auto review is a model as controller</td><td>●●</td></tr>
+      <tr><td><a href="5-1-the-train-deploy-mismatch.html">5.1</a></td><td>Train–deploy mismatch</td><td>Minimal eval harness vs maximal product; route capabilities carry model facts</td><td>●●</td></tr>
+      <tr><td><a href="5-3-black-box-trajectory-capture.html">5.3</a></td><td>Capture traffic; token fidelity; ethics</td><td>Capture by design and upload to the provider; no token IDs harness-side</td><td>●●●</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Where the book and dsh part ways</h3>
+  <ul>
+    <li><strong>Gaps in dsh:</strong> no network egress control or taint tracking (1.6, 3.7); no built-in verifier or false-completion detector, so verification is the thinnest of the seven dimensions from 0.1 (3.3, 3.5); engineering-grade tests rather than statistical evaluation (3.6).</li>
+    <li><strong>Principled deferrals:</strong> the Modify policy outcome (1.7) waits until a rewrite can stay consistent with the log.</li>
+    <li><strong>Lessons the book should absorb:</strong> byte-exact request reconstruction as an invariant (1.8); cache-first protocol design (1.2, 1.3); the seam triad and the deletion test (0.2); twin implementations as verification (3.6); kernel locks versus leases (2.5); refusing per-message results (2.8); visibility is not authority (1.7); and decision records as harness infrastructure (4.2).</li>
+  </ul>
+</section>
+
+<section id="papers" class="measure">
+  <h2><span class="hn">17</span>Deep dives <span class="lvl l3">Production depth</span></h2>
+
+  <article class="paper" id="p-cordis">
+    <div class="ph">
+      <div class="kind">Theory + systems paper · 92 pages <span class="verified">verified (arXiv full text)</span></div>
+      <h3>A Programming Paradigm for Spatiotemporal Composability</h3>
+      <div class="by">Yifan Shi, Wei Zhang, Tianyi Cui · Peking University and DeepSeek-AI · arXiv:2608.25512 (August 2026) · <a href="https://arxiv.org/abs/2608.25512">arxiv.org/abs/2608.25512</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> lift effects to revertible runtime transformations and coeffects to reactively resolved dependencies, unify them in one context type, and you get components that can be added, removed and replaced while a system runs, with guarantees that carry from one component to the whole system.</div>
+      <h4>What it contributes</h4>
+      <p>Formal definitions of revertible effects (local temporal composability) and reactive coeffects (local spatial composability); the "context paradigm" that unifies them; a calculus of dynamic composition with a metatheory covering preservation, progress and confluence; and Cordis, a TypeScript meta-framework with a declarative loader and transactional hot module replacement. The motivating examples are VS Code, which can't unload one extension without restarting the extension host, and self-evolving agent harnesses.</p>
+      <h4>Where to be skeptical</h4>
+      <p>The correctness of each inverse is an unverified author obligation. The evidence is one ecosystem (Koishi, 4,000+ plugins, built on Cordis v3 while the paper presents v4) and is observational, with overhead and productivity left to future work. The discussion of system boundaries is the most transferable part: it says precisely what reversibility can't cover.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-v4">
+    <div class="ph">
+      <div class="kind">Model technical report <span class="verified">verified (arXiv full text, preview)</span></div>
+      <h3>DeepSeek-V4</h3>
+      <div class="by">DeepSeek-AI · arXiv:2606.19348 (2026) · <a href="https://arxiv.org/abs/2606.19348">arxiv.org/abs/2606.19348</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> million-token mixture-of-experts models (V4-Pro 1.6T total / 49B active; V4-Flash 284B / 13B) post-trained for agents, with harness-facing design choices: a DSML tool-call format, interleaved thinking in tool contexts, Quick Instruction tokens, and the DSec sandbox platform.</div>
+      <h4>Read for harness engineering</h4>
+      <p>§5.1 (tool-call schema, interleaved thinking, Quick Instruction), §5.2.5 (DSec: four substrates, layered images, trajectory logs with fast-forward), and §5.3 (the minimal bash-plus-edit evaluation harness; internal user survey).</p>
+      <h4>Where to be skeptical</h4>
+      <p>Benchmark comparisons are vendor-run in vendor harnesses. The real-world evaluation is internal (about 30 tasks, 85 surveyed users). The report doesn't evaluate in dsh.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-v32">
+    <div class="ph">
+      <div class="kind">Model technical report <span class="verified">verified (arXiv full text)</span></div>
+      <h3>DeepSeek-V3.2</h3>
+      <div class="by">DeepSeek-AI · arXiv:2512.02556 (December 2025) · <a href="https://arxiv.org/abs/2512.02556">arxiv.org/abs/2512.02556</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> sparse attention plus large-scale agentic RL on 1,827 synthesized and thousands of real environments, with reasoning kept across tool calls and context-management strategies that act as serial test-time scaling.</div>
+      <p>The thinking-context rule and its caveat about harnesses that send tool results as user messages is the clearest published example of a harness design choice changing model behavior. The Summary / Discard-75% / Discard-all comparison is a reproducible lab for Chapters 1.4 and 3.1.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-dsh">
+    <div class="ph">
+      <div class="kind">Primary source · repository and design record <span class="verified">verified (repository, snapshot 2026-10-16)</span></div>
+      <h3>DeepSeek Harness: architecture documents and Agent Notes</h3>
+      <div class="by">DeepSeek-AI · <a href="https://github.com/deepseek-ai/deepseek-harness">github.com/deepseek-ai/deepseek-harness</a> · <code>docs/architecture.md</code>, <code>docs/cordis-primer.md</code>, <code>docs/subsystems/</code>, <code>.agents/notes/</code></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> the code plus 1,266 decision records, each with problem, decision, rejected alternatives and consequences, which make dsh the best-documented open harness to learn from.</div>
+      <h4>How to read it</h4>
+      <p>Start with <code>docs/architecture.md</code> and the Cordis primer. Then read implemented architecture notes in date order from June 2026: event-sourced sessions, capability seams, twin adapters, reconstructable requests, the system prompt as a surface node. Read the rejected notes early; they're short and show the team's standards. The companion research file for this chapter (<code>DeepSeekHarness-Architecture.md</code>) links 108 notes by name.</p>
+      <h4>Where to be skeptical</h4>
+      <p>It's a developer preview with no security audit, and the notes describe intent as much as measured behavior. An independent preregistered study (Prompt-Induced Waste, arXiv 2608.01347) used dsh 0.1.0rc7 and found that its evaluated composition enabled aggressive reasoning by default on every request, so its authors compared configurations only within dsh.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-manus">
+    <div class="ph">
+      <div class="kind">Industry engineering post <span class="verified">verified (read 2026-10-17)</span></div>
+      <h3>Context Engineering for AI Agents: Lessons from Building Manus</h3>
+      <div class="by">Yichao "Peak" Ji · Manus · July 2025 · <a href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">manus.im/blog</a></div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> treat KV-cache hit rate as the top production metric: keep the prompt prefix stable, keep context append-only, serialize deterministically, and mask tools rather than remove them.</div>
+      <p>Read it beside §08. dsh turns each of these rules into protocol: append-only by event sourcing, deterministic by construction, and stable by moving changing facts out of the head.</p>
+    </div>
+  </article>
+
+  <article class="paper" id="p-classics">
+    <div class="ph">
+      <div class="kind">Classic sources · software architecture <span class="verified">verified (read 2026-10-17)</span></div>
+      <h3>Event Sourcing · Documenting Architecture Decisions · On µ-Kernel Construction</h3>
+      <div class="by">Martin Fowler (2005), <a href="https://martinfowler.com/eaaDev/EventSourcing.html">martinfowler.com</a> · Michael Nygard (2011), <a href="https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions">cognitect.com</a> · Jochen Liedtke, SOSP 1995</div>
+    </div>
+    <div class="pb">
+      <div class="tldr"><b>In one sentence:</b> dsh's three structural ideas, a log of events as state, decisions recorded with their context and consequences, and a minimal kernel with everything else as services, are each decades old; dsh's contribution is applying all three to an agent harness at once.</div>
+      <p>Fowler's article anticipates a problem dsh meets: replaying events must not re-trigger external effects, so external calls go through gateways that know about replay. DSec's fast-forward of cached command results is the same idea for sandboxes.</p>
+    </div>
+  </article>
+</section>
+
+<section id="lab" class="measure">
+  <h2><span class="hn">18</span>Lab 6.1 — a log-first, plugin-shaped kernel for hx <span class="lvl l2">Working knowledge</span></h2>
+  <p>You won't rebuild dsh. You'll rebuild its two load-bearing ideas small enough to see whole, in <code>hx/case/</code>, and then <em>prove</em> the guarantees dsh claims: unloading restores the environment exactly, dependencies resolve reactively, every request can be rebuilt byte for byte, an unlogged edit is caught, where the changing text lives decides the cache bill, and a crash mid-compaction leaves visible evidence and nothing half-applied. The code is synchronous Python for clarity. dsh is asynchronous TypeScript, and the lab's notes say where that matters.</p>
+
+  <h3>Step 1 — the kernel: effects, dependencies, dispatch modes</h3>
+  <div class="file"><span class="path">case/kernel.py</span><span class="tag">python 3.11+ · stdlib only</span></div>
+<pre><code><span class="t-c"># case/kernel.py — a Cordis-style plugin kernel in miniature (after dsh's Cordis; synchronous for clarity).</span>
+<span class="t-c"># Three ideas: every mutation is an effect that returns its own inverse; plugins declare the services they</span>
+<span class="t-c"># need (inject) and activate only while those exist; events have explicit dispatch modes.</span>
+<span class="t-k">from</span> typing <span class="t-k">import</span> Any, Callable
+
+Inverse = Callable[[], <span class="t-k">None</span>]
+
+
+<span class="t-k">class</span> Plugin:
+    <span class="t-s">"""One loaded component (Cordis calls the instance a fiber). It owns every effect made through it."""</span>
+
+    <span class="t-k">def</span> __init__(self, kernel: <span class="t-s">"Kernel"</span>, name: str, inject: tuple[str, ...], apply: Callable, config: Any):
+        self.kernel, self.name, self.inject, self.apply, self.config = kernel, name, inject, apply, config
+        self.state, self.wanted = <span class="t-s">"inactive"</span>, <span class="t-k">True</span>       <span class="t-c"># inactive | active | unloading | failed</span>
+        self.inverses: list[Inverse] = []
+        self.view: dict[str, Any] = {}                    <span class="t-c"># services resolved at activation (the committed view)</span>
+
+    <span class="t-c"># ---- the single mutation primitive ----</span>
+    <span class="t-k">def</span> effect(self, do: Callable[[], Inverse]) -&gt; Inverse:
+        undo, armed = do(), [<span class="t-k">True</span>]
+        <span class="t-k">def</span> dispose() -&gt; <span class="t-k">None</span>:
+            <span class="t-k">if</span> armed[<span class="t-n">0</span>]:                                  <span class="t-c"># an inverse runs at most once</span>
+                armed[<span class="t-n">0</span>] = <span class="t-k">False</span>
+                undo()
+        self.inverses.append(dispose)
+        <span class="t-k">return</span> dispose
+
+    <span class="t-c"># ---- everything below is built on effect() ----</span>
+    <span class="t-k">def</span> provide(self, key: str, value: Any) -&gt; Inverse:
+        k = self.kernel
+        <span class="t-k">def</span> do():
+            <span class="t-k">if</span> key <span class="t-k">in</span> k.services:
+                <span class="t-k">raise</span> RuntimeError(<span class="t-s">f"</span>{key!r}<span class="t-s"> already provided by </span>{k.services[key][<span class="t-n">1</span>].name}<span class="t-s">"</span>)  <span class="t-c"># one owner per key</span>
+            k.services[key] = (value, self)
+            k.dirty = <span class="t-k">True</span>
+            <span class="t-k">def</span> undo():
+                <span class="t-k">del</span> k.services[key]; k.dirty = <span class="t-k">True</span>
+            <span class="t-k">return</span> undo
+        <span class="t-k">return</span> self.effect(do)
+
+    <span class="t-k">def</span> on(self, event: str, fn: Callable, prepend: bool = <span class="t-k">False</span>) -&gt; Inverse:
+        lst = self.kernel.listeners.setdefault(event, [])
+        <span class="t-k">def</span> do():
+            <span class="t-k">if</span> prepend: lst.insert(<span class="t-n">0</span>, fn)
+            <span class="t-k">else</span>: lst.append(fn)
+            <span class="t-k">return</span> <span class="t-k">lambda</span>: lst.remove(fn)
+        <span class="t-k">return</span> self.effect(do)
+
+    <span class="t-k">def</span> __getitem__(self, key: str) -&gt; Any:
+        <span class="t-s">"""Capability-style access: only services this plugin declared, as resolved when it activated."""</span>
+        <span class="t-k">if</span> key <span class="t-k">not</span> <span class="t-k">in</span> self.inject:
+            <span class="t-k">raise</span> PermissionError(<span class="t-s">f"</span>{self.name}<span class="t-s"> did not declare </span>{key!r}<span class="t-s"> in inject</span><span class="t-s">"</span>)
+        <span class="t-k">return</span> self.view[key]
+
+    <span class="t-c"># ---- dispatch modes (the mode is part of each event's contract) ----</span>
+    <span class="t-k">def</span> emit(self, event: str, *args) -&gt; <span class="t-k">None</span>:                      <span class="t-c"># observe; return values ignored</span>
+        <span class="t-k">for</span> fn <span class="t-k">in</span> list(self.kernel.listeners.get(event, [])):
+            fn(*args)
+
+    <span class="t-k">def</span> waterfall(self, event: str, value: Any, base: Callable[[Any], Any]) -&gt; Any:
+        <span class="t-s">"""Around-middleware: each listener gets (value, next) and must call next(v) to delegate."""</span>
+        chain = list(self.kernel.listeners.get(event, []))
+        <span class="t-k">def</span> call(i: int, v: Any) -&gt; Any:
+            <span class="t-k">return</span> base(v) <span class="t-k">if</span> i == len(chain) <span class="t-k">else</span> chain[i](v, <span class="t-k">lambda</span> nv=v: call(i + <span class="t-n">1</span>, nv))
+        <span class="t-k">return</span> call(<span class="t-n">0</span>, value)
+
+    <span class="t-k">def</span> bail(self, event: str, *args) -&gt; Any:                       <span class="t-c"># first non-None answer wins</span>
+        <span class="t-k">for</span> fn <span class="t-k">in</span> list(self.kernel.listeners.get(event, [])):
+            r = fn(*args)
+            <span class="t-k">if</span> r <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span>:
+                <span class="t-k">return</span> r
+        <span class="t-k">return</span> <span class="t-k">None</span>
+
+
+<span class="t-k">class</span> Kernel:
+    <span class="t-k">def</span> __init__(self):
+        self.services: dict[str, tuple[Any, Plugin]] = {}
+        self.listeners: dict[str, list[Callable]] = {}
+        self.plugins: list[Plugin] = []
+        self.dirty = <span class="t-k">False</span>
+
+    <span class="t-k">def</span> use(self, name: str, apply: Callable, inject: tuple[str, ...] = (), config: Any = <span class="t-k">None</span>) -&gt; Plugin:
+        p = Plugin(self, name, tuple(inject), apply, config)
+        self.plugins.append(p)
+        self.refresh()
+        <span class="t-k">return</span> p
+
+    <span class="t-k">def</span> remove(self, p: Plugin) -&gt; <span class="t-k">None</span>:
+        p.wanted = <span class="t-k">False</span>
+        self.refresh()
+
+    <span class="t-k">def</span> _available(self, key: str) -&gt; bool:
+        <span class="t-k">return</span> key <span class="t-k">in</span> self.services <span class="t-k">and</span> self.services[key][<span class="t-n">1</span>].state == <span class="t-s">"active"</span>
+
+    <span class="t-k">def</span> _unload(self, p: Plugin) -&gt; <span class="t-k">None</span>:
+        p.state = <span class="t-s">"unloading"</span>                                        <span class="t-c"># stops providing before any inverse runs</span>
+        <span class="t-k">for</span> q <span class="t-k">in</span> self.plugins:                                       <span class="t-c"># dependents leave first, while services still exist</span>
+            <span class="t-k">if</span> q.state == <span class="t-s">"active"</span> <span class="t-k">and</span> any(self.services.get(k, (<span class="t-k">None</span>, <span class="t-k">None</span>))[<span class="t-n">1</span>] <span class="t-k">is</span> p <span class="t-k">for</span> k <span class="t-k">in</span> q.inject):
+                self._unload(q)
+        <span class="t-k">for</span> undo <span class="t-k">in</span> reversed(p.inverses):                            <span class="t-c"># LIFO: last registered, first reverted</span>
+            undo()
+        p.inverses.clear(); p.view = {}
+        p.state = <span class="t-s">"inactive"</span>
+
+    <span class="t-k">def</span> refresh(self) -&gt; <span class="t-k">None</span>:
+        <span class="t-s">"""Reactive dependencies: activate plugins whose services exist, unload those whose services vanished."""</span>
+        changed = <span class="t-k">True</span>
+        <span class="t-k">while</span> changed:
+            changed, self.dirty = <span class="t-k">False</span>, <span class="t-k">False</span>
+            <span class="t-k">for</span> p <span class="t-k">in</span> list(self.plugins):
+                ready = p.wanted <span class="t-k">and</span> all(self._available(k) <span class="t-k">for</span> k <span class="t-k">in</span> p.inject)
+                <span class="t-k">if</span> p.state == <span class="t-s">"active"</span> <span class="t-k">and</span> <span class="t-k">not</span> ready:
+                    self._unload(p); changed = <span class="t-k">True</span>
+                <span class="t-k">elif</span> p.state == <span class="t-s">"inactive"</span> <span class="t-k">and</span> ready:
+                    p.view = {k: self.services[k][<span class="t-n">0</span>] <span class="t-k">for</span> k <span class="t-k">in</span> p.inject}
+                    <span class="t-k">try</span>:
+                        p.state = <span class="t-s">"active"</span>
+                        p.apply(p, p.config)
+                    <span class="t-k">except</span> Exception:
+                        self._unload(p); p.state = <span class="t-s">"failed"</span>
+                    changed = <span class="t-k">True</span>
+            changed = changed <span class="t-k">or</span> self.dirty
+
+    <span class="t-k">def</span> snapshot(self) -&gt; dict:
+        <span class="t-s">"""What the shared environment looks like: used to prove unloading restores it exactly."""</span>
+        <span class="t-k">return</span> {<span class="t-s">"services"</span>: sorted(self.services), <span class="t-s">"listeners"</span>: {e: len(v) <span class="t-k">for</span> e, v <span class="t-k">in</span> self.listeners.items() <span class="t-k">if</span> v}}</code></pre>
+  <p>Every mutation goes through <code>effect()</code>, which records an inverse. <code>provide</code> and <code>on</code> are built on it, so a plugin author never writes an uninstall path. <code>_unload</code> marks a plugin as unloading <em>before</em> any inverse runs, unloads dependents first while services still exist, then runs inverses last-in, first-out. Those are the ordering rules of Cordis's inertial lifecycle in synchronous form.</p>
+
+  <h3>Step 2 — the session: a log, a surface, a rebuildable request</h3>
+  <div class="file"><span class="path">case/session.py</span><span class="tag">events stored as canonical JSON</span></div>
+<pre><code><span class="t-c"># case/session.py — a log-first session (after dsh's core/session): the append-only log IS the state.</span>
+<span class="t-c"># Model history is never stored; it is derived by folding the "surface" events. Requests are a pure</span>
+<span class="t-c"># function of the log, so any request can be rebuilt byte-for-byte later.</span>
+<span class="t-k">import</span> json
+<span class="t-k">from</span> typing <span class="t-k">import</span> Any
+
+SURFACE = {<span class="t-s">"system/message"</span>, <span class="t-s">"user/message"</span>, <span class="t-s">"assistant/message"</span>, <span class="t-s">"tool/result"</span>}  <span class="t-c"># events that reach the model</span>
+
+
+<span class="t-k">class</span> Session:
+    <span class="t-k">def</span> __init__(self):
+        self._rows: list[str] = []      <span class="t-c"># each event stored as canonical JSON text: immutable by construction</span>
+        self._open_turn = <span class="t-k">False</span>
+
+    <span class="t-k">def</span> __len__(self) -&gt; int:
+        <span class="t-k">return</span> len(self._rows)
+
+    <span class="t-k">def</span> event(self, seq: int) -&gt; dict:
+        <span class="t-k">return</span> json.loads(self._rows[seq])  <span class="t-c"># a detached copy; mutating it cannot change history</span>
+
+    <span class="t-k">def</span> events(self, upto: int | <span class="t-k">None</span> = <span class="t-k">None</span>) -&gt; list[dict]:
+        <span class="t-k">return</span> [json.loads(r) <span class="t-k">for</span> r <span class="t-k">in</span> self._rows[:upto]]
+
+    <span class="t-k">def</span> append(self, type: str, data: dict, op: Any = <span class="t-k">None</span>, sources: tuple[int, ...] = ()) -&gt; int:
+        seq = len(self._rows)
+        <span class="t-c"># Invariant 1 (turn enclosure): every event lives inside a turn.</span>
+        <span class="t-k">if</span> type == <span class="t-s">"turn/start"</span>:
+            <span class="t-k">if</span> self._open_turn: <span class="t-k">raise</span> ValueError(<span class="t-s">"turn already open"</span>)
+            self._open_turn = <span class="t-k">True</span>
+        <span class="t-k">elif</span> <span class="t-k">not</span> self._open_turn:
+            <span class="t-k">raise</span> ValueError(<span class="t-s">f"</span>{type}<span class="t-s"> outside a turn</span><span class="t-s">"</span>)
+        <span class="t-c"># Invariant 2: only surface events carry a surface operation, and they must carry one.</span>
+        <span class="t-k">if</span> (type <span class="t-k">in</span> SURFACE) != (op <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span>):
+            <span class="t-k">raise</span> ValueError(<span class="t-s">f"</span>{type}<span class="t-s">: surface op </span>{<span class="t-s">'required'</span> <span class="t-k">if</span> type <span class="t-k">in</span> SURFACE <span class="t-k">else</span> <span class="t-s">'forbidden'</span>}<span class="t-s">"</span>)
+        <span class="t-k">if</span> isinstance(op, list) <span class="t-k">and</span> op[<span class="t-n">0</span>] == <span class="t-s">"replace"</span>:       <span class="t-c"># ["replace", first_seq, last_seq] (inclusive)</span>
+            surf = surface(self.events())
+            _, a, b = op
+            <span class="t-k">if</span> a <span class="t-k">not</span> <span class="t-k">in</span> surf <span class="t-k">or</span> b <span class="t-k">not</span> <span class="t-k">in</span> surf <span class="t-k">or</span> surf.index(a) &gt; surf.index(b):
+                <span class="t-k">raise</span> ValueError(<span class="t-s">"replace must name a range of current surface nodes"</span>)
+            <span class="t-k">if</span> surf.index(a) == <span class="t-n">0</span> <span class="t-k">and</span> type != <span class="t-s">"system/message"</span>:
+                <span class="t-k">raise</span> ValueError(<span class="t-s">"node 0 (the system prompt) can only be replaced by a system prompt"</span>)
+        <span class="t-k">if</span> any(<span class="t-k">not</span> <span class="t-n">0</span> &lt;= s &lt; seq <span class="t-k">for</span> s <span class="t-k">in</span> sources):
+            <span class="t-k">raise</span> ValueError(<span class="t-s">"sources must cite earlier events"</span>)
+        row = {<span class="t-s">"seq"</span>: seq, <span class="t-s">"type"</span>: type, <span class="t-s">"data"</span>: data}
+        <span class="t-k">if</span> op <span class="t-k">is</span> <span class="t-k">not</span> <span class="t-k">None</span>: row[<span class="t-s">"op"</span>] = op
+        <span class="t-k">if</span> sources: row[<span class="t-s">"sources"</span>] = list(sources)
+        self._rows.append(json.dumps(row, separators=(<span class="t-s">","</span>, <span class="t-s">":"</span>)))   <span class="t-c"># lossless snapshot; caller's dict is not kept</span>
+        <span class="t-k">if</span> type == <span class="t-s">"turn/end"</span>:
+            self._open_turn = <span class="t-k">False</span>
+        <span class="t-k">return</span> seq
+
+
+<span class="t-k">def</span> surface(events: list[dict]) -&gt; list[int]:
+    <span class="t-s">"""Fold surface operations into the ordered list of event seqs the model currently sees."""</span>
+    out: list[int] = []
+    <span class="t-k">for</span> e <span class="t-k">in</span> events:
+        op = e.get(<span class="t-s">"op"</span>)
+        <span class="t-k">if</span> op == <span class="t-s">"append"</span>:
+            out.append(e[<span class="t-s">"seq"</span>])
+        <span class="t-k">elif</span> isinstance(op, list) <span class="t-k">and</span> op[<span class="t-n">0</span>] == <span class="t-s">"replace"</span>:
+            i, j = out.index(op[<span class="t-n">1</span>]), out.index(op[<span class="t-n">2</span>])
+            out[i:j + <span class="t-n">1</span>] = [e[<span class="t-s">"seq"</span>]]
+    <span class="t-k">return</span> out
+
+
+<span class="t-k">def</span> derive_messages(events: list[dict]) -&gt; list[dict]:
+    by_seq = {e[<span class="t-s">"seq"</span>]: e <span class="t-k">for</span> e <span class="t-k">in</span> events}
+    <span class="t-k">return</span> [by_seq[s][<span class="t-s">"data"</span>][<span class="t-s">"message"</span>] <span class="t-k">for</span> s <span class="t-k">in</span> surface(events)]
+
+
+<span class="t-k">def</span> build_request(events: list[dict]) -&gt; bytes:
+    <span class="t-s">"""The model request as a pure function of the log: latest logged header + derived history."""</span>
+    header = next(e[<span class="t-s">"data"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> reversed(events) <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"request/header"</span>)
+    body = {<span class="t-s">"model"</span>: header[<span class="t-s">"model"</span>], <span class="t-s">"tools"</span>: header[<span class="t-s">"tools"</span>], <span class="t-s">"messages"</span>: derive_messages(events)}
+    <span class="t-k">return</span> json.dumps(body, separators=(<span class="t-s">","</span>, <span class="t-s">":"</span>)).encode()          <span class="t-c"># deterministic serialization</span>
+
+
+<span class="t-k">def</span> rebuild(session: Session, step: int) -&gt; bytes:
+    <span class="t-s">"""Reconstruct the exact request of `step` from the log prefix that existed when it was sent."""</span>
+    events = session.events()
+    k = next(e[<span class="t-s">"seq"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> events <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"request/sent"</span> <span class="t-k">and</span> e[<span class="t-s">"data"</span>][<span class="t-s">"step"</span>] == step)
+    <span class="t-k">return</span> build_request(events[:k])
+
+
+<span class="t-k">def</span> orphaned_locks(session: Session) -&gt; list[int]:
+    <span class="t-s">"""Crash evidence: a compaction/start with no matching compaction/end."""</span>
+    open_ids = {}
+    <span class="t-k">for</span> e <span class="t-k">in</span> session.events():
+        <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"compaction/start"</span>: open_ids[e[<span class="t-s">"data"</span>][<span class="t-s">"id"</span>]] = e[<span class="t-s">"seq"</span>]
+        <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"compaction/end"</span>: open_ids.pop(e[<span class="t-s">"data"</span>][<span class="t-s">"id"</span>], <span class="t-k">None</span>)
+    <span class="t-k">return</span> sorted(open_ids.values())</code></pre>
+  <p>Events are stored as JSON text, so a reader always gets a detached copy and history can't be edited through a reference. That's the property dsh gets from snapshot-then-deep-freeze. <code>append</code> enforces turn enclosure, surface operations, cited sources, and node-0 protection. <code>build_request</code> is a pure function of a log prefix. That's the whole trick.</p>
+
+  <h3>Step 3 — the harness: everything is a plugin</h3>
+  <div class="file"><span class="path">case/harness.py</span><span class="tag">prompt · tools · read tool · policy · model · loop · compaction</span></div>
+<pre><code><span class="t-c"># case/harness.py — a tiny dsh-shaped harness on the kernel: every part is a plugin, the loop included.</span>
+<span class="t-k">import</span> hashlib, json
+<span class="t-k">from</span> case.kernel <span class="t-k">import</span> Kernel, Plugin
+<span class="t-k">from</span> case.session <span class="t-k">import</span> Session, build_request, derive_messages, surface
+
+
+<span class="t-k">def</span> sha(b: bytes) -&gt; str:
+    <span class="t-k">return</span> hashlib.sha256(b).hexdigest()[:<span class="t-n">16</span>]
+
+
+<span class="t-c"># ---------- capability plugins ----------</span>
+<span class="t-k">def</span> prompt_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-k">class</span> Prompt:
+        <span class="t-k">def</span> __init__(self): self.sections: list[tuple[str, object, bool]] = []
+        <span class="t-k">def</span> section(self, owner: Plugin, name: str, text, dynamic: bool = <span class="t-k">False</span>):
+            item = (name, text, dynamic)          <span class="t-c"># text may be a function of the step (a "variable")</span>
+            <span class="t-k">def</span> do():
+                self.sections.append(item)
+                <span class="t-k">return</span> <span class="t-k">lambda</span>: self.sections.remove(item)            <span class="t-c"># the inverse, run when `owner` unloads</span>
+            <span class="t-k">return</span> owner.effect(do)
+        <span class="t-k">def</span> render(self, step: int, include_dynamic: bool = <span class="t-k">True</span>) -&gt; str:
+            parts = [t(step) <span class="t-k">if</span> callable(t) <span class="t-k">else</span> t <span class="t-k">for</span> _, t, d <span class="t-k">in</span> self.sections <span class="t-k">if</span> include_dynamic <span class="t-k">or</span> <span class="t-k">not</span> d]
+            <span class="t-k">return</span> <span class="t-s">"\n\n"</span>.join(parts)
+        <span class="t-k">def</span> dynamic(self, step: int) -&gt; str:
+            <span class="t-k">return</span> <span class="t-s">"\n"</span>.join(t(step) <span class="t-k">if</span> callable(t) <span class="t-k">else</span> t <span class="t-k">for</span> _, t, d <span class="t-k">in</span> self.sections <span class="t-k">if</span> d)
+    p = Prompt()
+    ctx.provide(<span class="t-s">"prompt"</span>, p)
+    p.section(ctx, <span class="t-s">"identity"</span>, <span class="t-s">"You are hx, a coding agent. "</span> + <span class="t-s">"Follow the repository rules. "</span> * <span class="t-n">200</span>)  <span class="t-c"># ~6 KB</span>
+
+
+<span class="t-k">def</span> tools_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-k">class</span> Tools:
+        <span class="t-k">def</span> __init__(self): self.defs: dict[str, tuple[dict, object]] = {}
+        <span class="t-k">def</span> register(self, owner: Plugin, name: str, schema: dict, fn):
+            <span class="t-k">def</span> do():
+                self.defs[name] = (schema, fn)
+                <span class="t-k">return</span> <span class="t-k">lambda</span>: self.defs.pop(name)
+            <span class="t-k">return</span> owner.effect(do)
+        <span class="t-k">def</span> schemas(self) -&gt; list[dict]:
+            <span class="t-k">return</span> [dict(name=n, **s) <span class="t-k">for</span> n, (s, _) <span class="t-k">in</span> sorted(self.defs.items())]
+        <span class="t-k">def</span> execute(self, call: dict) -&gt; str:
+            base = <span class="t-k">lambda</span> c: self.defs[c[<span class="t-s">"name"</span>]][<span class="t-n">1</span>](**c[<span class="t-s">"args"</span>]) <span class="t-k">if</span> c[<span class="t-s">"name"</span>] <span class="t-k">in</span> self.defs <span class="t-k">else</span> <span class="t-s">f"</span><span class="t-s">unknown tool </span>{c[<span class="t-s">'name'</span>]}<span class="t-s">"</span>
+            <span class="t-k">return</span> ctx.waterfall(<span class="t-s">"tools/execute"</span>, call, base)   <span class="t-c"># policies wrap dispatch</span>
+    ctx.provide(<span class="t-s">"tools"</span>, Tools())
+
+
+<span class="t-k">def</span> read_tool_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-k">def</span> read(path: str) -&gt; str:
+        line = <span class="t-s">f"</span><span class="t-s"># </span>{path}<span class="t-s">: </span><span class="t-s">"</span> + <span class="t-s">"def handler(event): return route(event) "</span> * <span class="t-n">3</span> + <span class="t-s">"\n"</span>
+        <span class="t-k">return</span> line * <span class="t-n">20</span>                                            <span class="t-c"># ~2.4 KB of deterministic "file content"</span>
+    ctx[<span class="t-s">"tools"</span>].register(ctx, <span class="t-s">"read"</span>, {<span class="t-s">"description"</span>: <span class="t-s">"Read a file. "</span> * <span class="t-n">40</span>, <span class="t-s">"params"</span>: {<span class="t-s">"path"</span>: <span class="t-s">"string"</span>}}, read)
+
+
+<span class="t-k">def</span> retention_policy_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-s">"""Envelope policy on tools/execute: cap output, keep a notice (cf. 1.5 truncation, dsh spill)."""</span>
+    cap = cfg[<span class="t-s">"max_chars"</span>]
+    <span class="t-k">def</span> wrap(call, next):
+        out = next()
+        <span class="t-k">return</span> out <span class="t-k">if</span> len(out) &lt;= cap <span class="t-k">else</span> out[:cap] + <span class="t-s">f"</span><span class="t-s">\n[... </span>{len(out) - cap}<span class="t-s"> chars omitted]</span><span class="t-s">"</span>
+    ctx.on(<span class="t-s">"tools/execute"</span>, wrap)
+
+
+<span class="t-k">def</span> fake_llm_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-s">"""A deterministic stand-in model. `captured` is the provider-side view: the exact bytes received."""</span>
+    <span class="t-k">class</span> Llm:
+        <span class="t-k">def</span> __init__(self): self.captured: list[bytes] = []
+        <span class="t-k">def</span> call(self, wire: bytes) -&gt; dict:
+            self.captured.append(wire)
+            n = len(self.captured)
+            <span class="t-k">if</span> n &lt;= cfg[<span class="t-s">"tool_steps"</span>]:
+                <span class="t-k">return</span> {<span class="t-s">"role"</span>: <span class="t-s">"assistant"</span>, <span class="t-s">"content"</span>: <span class="t-s">f"</span><span class="t-s">Step </span>{n}<span class="t-s">: reading the next file. </span><span class="t-s">"</span> * <span class="t-n">8</span>,
+                        <span class="t-s">"tool_calls"</span>: [{<span class="t-s">"id"</span>: <span class="t-s">f"</span><span class="t-s">c</span>{n}<span class="t-s">"</span>, <span class="t-s">"name"</span>: <span class="t-s">"read"</span>, <span class="t-s">"args"</span>: {<span class="t-s">"path"</span>: <span class="t-s">f"</span><span class="t-s">src/mod</span>{n}<span class="t-s">.py</span><span class="t-s">"</span>}}]}
+            <span class="t-k">return</span> {<span class="t-s">"role"</span>: <span class="t-s">"assistant"</span>, <span class="t-s">"content"</span>: <span class="t-s">"All files reviewed; the handler routing is consistent."</span>}
+    ctx.provide(<span class="t-s">"llm"</span>, Llm())
+
+
+<span class="t-k">def</span> plan_mode_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    on_at, off_at = cfg[<span class="t-s">"on"</span>], cfg[<span class="t-s">"off"</span>]
+    ctx[<span class="t-s">"prompt"</span>].section(ctx, <span class="t-s">"plan"</span>, <span class="t-k">lambda</span> step: <span class="t-s">"Plan mode: "</span> + (<span class="t-s">"ON, propose before editing."</span> <span class="t-k">if</span> on_at &lt;= step &lt; off_at <span class="t-k">else</span> <span class="t-s">"off."</span>),
+                          dynamic=<span class="t-k">True</span>)
+
+
+<span class="t-c"># ---------- the loop is a plugin too ----------</span>
+<span class="t-k">def</span> agent_loop_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    llm, tools, prompt = ctx[<span class="t-s">"llm"</span>], ctx[<span class="t-s">"tools"</span>], ctx[<span class="t-s">"prompt"</span>]
+    design = cfg.get(<span class="t-s">"prompt_update"</span>, <span class="t-s">"in-history"</span>)   <span class="t-c"># rewrite | in-history | user-context | timestamp</span>
+
+    <span class="t-k">class</span> Agent:
+        <span class="t-k">def</span> __init__(self): self.pending: list[dict] = []
+        <span class="t-k">def</span> inject(self, text: str, source: str) -&gt; <span class="t-k">None</span>:   <span class="t-c"># the only way to add model-visible context: it gets logged</span>
+            self.pending.append({<span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"content"</span>: text, <span class="t-s">"source"</span>: source})
+
+        <span class="t-k">def</span> system_text(self, step: int) -&gt; str:
+            <span class="t-k">if</span> design == <span class="t-s">"user-context"</span>:
+                <span class="t-k">return</span> prompt.render(step, include_dynamic=<span class="t-k">False</span>)
+            text = prompt.render(step)
+            <span class="t-k">return</span> text + (<span class="t-s">f"</span><span class="t-s">\n\nCurrent step: </span>{step}<span class="t-s">"</span> <span class="t-k">if</span> design == <span class="t-s">"timestamp"</span> <span class="t-k">else</span> <span class="t-s">""</span>)
+
+        <span class="t-k">def</span> run(self, task: str, max_steps: int = <span class="t-n">100</span>) -&gt; Session:
+            s = self.session = Session()                                <span class="t-c"># kept so a caller can inspect it after a crash</span>
+            s.append(<span class="t-s">"turn/start"</span>, {<span class="t-s">"trigger"</span>: <span class="t-s">"user"</span>})
+            last_header, last_system, last_dynamic = <span class="t-k">None</span>, <span class="t-k">None</span>, <span class="t-k">None</span>
+            self.pending.insert(<span class="t-n">0</span>, {<span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"content"</span>: task, <span class="t-s">"source"</span>: <span class="t-s">"user"</span>})
+            <span class="t-k">for</span> step <span class="t-k">in</span> range(max_steps):
+                ctx.emit(<span class="t-s">"agent/pre-step"</span>, s, step)                      <span class="t-c"># compaction and context plugins act here</span>
+                s.append(<span class="t-s">"step/start"</span>, {<span class="t-s">"step"</span>: step})
+                system = self.system_text(step)
+                <span class="t-k">if</span> system != last_system:                                <span class="t-c"># the system prompt is a logged surface node</span>
+                    msg = {<span class="t-s">"role"</span>: <span class="t-s">"system"</span>, <span class="t-s">"content"</span>: system}
+                    <span class="t-k">if</span> last_system <span class="t-k">is</span> <span class="t-k">None</span> <span class="t-k">or</span> design == <span class="t-s">"in-history"</span>:
+                        s.append(<span class="t-s">"system/message"</span>, {<span class="t-s">"message"</span>: msg}, op=<span class="t-s">"append"</span>)
+                    <span class="t-k">else</span>:                                                <span class="t-c"># rewrite node 0: the cache-hostile choice</span>
+                        n0 = surface(s.events())[<span class="t-n">0</span>]
+                        s.append(<span class="t-s">"system/message"</span>, {<span class="t-s">"message"</span>: msg}, op=[<span class="t-s">"replace"</span>, n0, n0])
+                    last_system = system
+                <span class="t-k">if</span> design == <span class="t-s">"user-context"</span> <span class="t-k">and</span> prompt.dynamic(step) != last_dynamic:
+                    last_dynamic = prompt.dynamic(step)
+                    self.inject(<span class="t-s">f"</span><span class="t-s">[runtime context] </span>{last_dynamic}<span class="t-s">"</span>, <span class="t-s">"plan-mode"</span>)
+                <span class="t-k">for</span> m <span class="t-k">in</span> self.pending:
+                    s.append(<span class="t-s">"user/message"</span>, {<span class="t-s">"message"</span>: m}, op=<span class="t-s">"append"</span>)
+                self.pending = []
+                header = {<span class="t-s">"model"</span>: cfg[<span class="t-s">"model"</span>], <span class="t-s">"tools"</span>: tools.schemas()}
+                <span class="t-k">if</span> header != last_header:                                <span class="t-c"># logged only when the envelope changes</span>
+                    s.append(<span class="t-s">"request/header"</span>, header); last_header = header
+                wire = ctx.waterfall(<span class="t-s">"agent/request"</span>, build_request(s.events()), <span class="t-k">lambda</span> b: b)
+                s.append(<span class="t-s">"request/sent"</span>, {<span class="t-s">"step"</span>: step, <span class="t-s">"sha256"</span>: sha(wire)})
+                reply = llm.call(wire)
+                a = s.append(<span class="t-s">"assistant/message"</span>, {<span class="t-s">"message"</span>: reply}, op=<span class="t-s">"append"</span>)
+                <span class="t-k">for</span> call <span class="t-k">in</span> reply.get(<span class="t-s">"tool_calls"</span>, []):
+                    out = tools.execute(call)
+                    s.append(<span class="t-s">"tool/result"</span>, {<span class="t-s">"message"</span>: {<span class="t-s">"role"</span>: <span class="t-s">"tool"</span>, <span class="t-s">"call_id"</span>: call[<span class="t-s">"id"</span>], <span class="t-s">"content"</span>: out}},
+                             op=<span class="t-s">"append"</span>, sources=(a,))
+                s.append(<span class="t-s">"step/end"</span>, {<span class="t-s">"step"</span>: step})
+                <span class="t-k">if</span> <span class="t-k">not</span> reply.get(<span class="t-s">"tool_calls"</span>):
+                    <span class="t-k">break</span>
+            s.append(<span class="t-s">"turn/end"</span>, {<span class="t-s">"reason"</span>: <span class="t-s">"completed"</span>})
+            <span class="t-k">return</span> s
+
+    ctx.provide(<span class="t-s">"agent"</span>, Agent())
+
+
+<span class="t-k">def</span> compaction_plugin(ctx: Plugin, cfg) -&gt; <span class="t-k">None</span>:
+    <span class="t-s">"""Pressure compaction at pre-step, inside a durable lock bracket (start ... end)."""</span>
+    budget, keep = cfg[<span class="t-s">"budget_tokens"</span>], cfg[<span class="t-s">"keep_tail"</span>]
+    counter = [<span class="t-n">0</span>]
+    <span class="t-k">def</span> pre_step(s: Session, step: int) -&gt; <span class="t-k">None</span>:
+        events = s.events()
+        <span class="t-k">if</span> len(json.dumps(derive_messages(events))) / <span class="t-n">4</span> &lt;= budget:      <span class="t-c"># dsh's meter: ~4 chars per token</span>
+            <span class="t-k">return</span>
+        surf = surface(events)
+        kinds = {e[<span class="t-s">"seq"</span>]: e[<span class="t-s">"type"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> events}
+        <span class="t-c"># protect node 0 (system) and node 1 (the task), keep a recent tail, end on a tool result (keep pairs)</span>
+        cand = surf[<span class="t-n">2</span>:len(surf) - keep]
+        <span class="t-k">while</span> cand <span class="t-k">and</span> kinds[cand[-<span class="t-n">1</span>]] != <span class="t-s">"tool/result"</span>: cand.pop()
+        <span class="t-k">while</span> cand <span class="t-k">and</span> kinds[cand[<span class="t-n">0</span>]] != <span class="t-s">"assistant/message"</span>: cand.pop(<span class="t-n">0</span>)
+        <span class="t-k">if</span> len(cand) &lt; <span class="t-n">2</span>:
+            <span class="t-k">return</span>
+        counter[<span class="t-n">0</span>] += <span class="t-n">1</span>
+        cid = <span class="t-s">f"</span><span class="t-s">cmp</span>{counter[<span class="t-n">0</span>]}<span class="t-s">"</span>
+        s.append(<span class="t-s">"compaction/start"</span>, {<span class="t-s">"id"</span>: cid})                        <span class="t-c"># the lock is taken first...</span>
+        <span class="t-k">if</span> cfg.get(<span class="t-s">"crash"</span>):
+            <span class="t-k">raise</span> RuntimeError(<span class="t-s">"process killed during summarization"</span>)
+        summary = {<span class="t-s">"role"</span>: <span class="t-s">"user"</span>, <span class="t-s">"source"</span>: <span class="t-s">"compaction"</span>,
+                   <span class="t-s">"content"</span>: <span class="t-s">f"</span><span class="t-s">[summary of </span>{len(cand)}<span class="t-s"> earlier messages: files read and found consistent]</span><span class="t-s">"</span>}
+        s.append(<span class="t-s">"user/message"</span>, {<span class="t-s">"message"</span>: summary}, op=[<span class="t-s">"replace"</span>, cand[<span class="t-n">0</span>], cand[-<span class="t-n">1</span>]])
+        s.append(<span class="t-s">"compaction/summary"</span>, {<span class="t-s">"id"</span>: cid, <span class="t-s">"replaced"</span>: [cand[<span class="t-n">0</span>], cand[-<span class="t-n">1</span>]]})
+        s.append(<span class="t-s">"compaction/end"</span>, {<span class="t-s">"id"</span>: cid})                          <span class="t-c"># ...and released last</span>
+    ctx.on(<span class="t-s">"agent/pre-step"</span>, pre_step)
+
+
+<span class="t-k">def</span> build(design: str = <span class="t-s">"in-history"</span>, compaction: dict | <span class="t-k">None</span> = <span class="t-k">None</span>, steps: int = <span class="t-n">30</span>, plan=<span class="t-k">None</span>) -&gt; Kernel:
+    k = Kernel()
+    k.use(<span class="t-s">"prompt"</span>, prompt_plugin)
+    k.use(<span class="t-s">"tools"</span>, tools_plugin)
+    k.use(<span class="t-s">"read-tool"</span>, read_tool_plugin, inject=(<span class="t-s">"tools"</span>,))
+    k.use(<span class="t-s">"retention"</span>, retention_policy_plugin, config={<span class="t-s">"max_chars"</span>: <span class="t-n">2000</span>})
+    k.use(<span class="t-s">"llm"</span>, fake_llm_plugin, config={<span class="t-s">"tool_steps"</span>: steps})
+    <span class="t-k">if</span> plan:
+        k.use(<span class="t-s">"plan-mode"</span>, plan_mode_plugin, inject=(<span class="t-s">"prompt"</span>,), config=plan)
+    k.use(<span class="t-s">"agent-loop"</span>, agent_loop_plugin, inject=(<span class="t-s">"llm"</span>, <span class="t-s">"tools"</span>, <span class="t-s">"prompt"</span>),
+          config={<span class="t-s">"model"</span>: <span class="t-s">"deepseek-v4-flash"</span>, <span class="t-s">"prompt_update"</span>: design})
+    <span class="t-k">if</span> compaction:
+        k.use(<span class="t-s">"compaction"</span>, compaction_plugin, config=compaction)
+    <span class="t-k">return</span> k</code></pre>
+  <p>The loop is a plugin that injects <code>llm</code>, <code>tools</code> and <code>prompt</code>, and logs everything a request will contain <em>before</em> building it from the log. The fake model keeps a <code>captured</code> list: the provider's view of the exact bytes received, which the replay check compares against. The four values of <code>prompt_update</code> are the designs compared in §08.</p>
+
+  <h3>Step 4 — the experiments</h3>
+  <div class="file"><span class="path">case/run_lab.py</span><span class="tag">python -m case.run_lab</span></div>
+<pre><code><span class="t-c"># case/run_lab.py — the five experiments of Lab 6.1. Run from hx/: python -m case.run_lab</span>
+<span class="t-k">import</span> json
+<span class="t-k">from</span> case.harness <span class="t-k">import</span> build, sha, plan_mode_plugin, retention_policy_plugin, tools_plugin
+<span class="t-k">from</span> case.session <span class="t-k">import</span> rebuild, orphaned_locks, surface
+
+TASK = <span class="t-s">"Review every module under src/ for routing bugs."</span>
+PRICES = {<span class="t-s">"V4-Flash"</span>: (<span class="t-n">0.006</span>, <span class="t-n">0.30</span>), <span class="t-s">"V4-Pro"</span>: (<span class="t-n">0.044</span>, <span class="t-n">1.32</span>)}  <span class="t-c"># $ per 1M input tokens (cache hit, miss), peak</span>
+
+
+<span class="t-k">def</span> lcp(a: bytes, b: bytes) -&gt; int:
+    lo, hi = <span class="t-n">0</span>, min(len(a), len(b))
+    <span class="t-k">while</span> lo &lt; hi:                                    <span class="t-c"># binary search on prefix equality (C-speed slices)</span>
+        mid = (lo + hi + <span class="t-n">1</span>) // <span class="t-n">2</span>
+        lo, hi = (mid, hi) <span class="t-k">if</span> a[:mid] == b[:mid] <span class="t-k">else</span> (lo, mid - <span class="t-n">1</span>)
+    <span class="t-k">return</span> lo
+
+
+<span class="t-k">def</span> cache_report(captured: list[bytes]) -&gt; dict:
+    <span class="t-s">"""Idealized prefix cache: a request hits on its longest prefix shared with any earlier request.
+    Tokens ~ bytes/4. Real caches match in units and evict entries, so read this as an upper bound."""</span>
+    hit = miss = full_misses = <span class="t-n">0</span>
+    <span class="t-k">for</span> i, req <span class="t-k">in</span> enumerate(captured):
+        h = max((lcp(req, prev) <span class="t-k">for</span> prev <span class="t-k">in</span> captured[:i]), default=<span class="t-n">0</span>)
+        hit += h // <span class="t-n">4</span>; miss += (len(req) - h) // <span class="t-n">4</span>
+        full_misses += h &lt; len(req) // <span class="t-n">2</span>
+    cost = {m: round((hit * ph + miss * pm) / <span class="t-n">1e6</span>, <span class="t-n">4</span>) <span class="t-k">for</span> m, (ph, pm) <span class="t-k">in</span> PRICES.items()}
+    <span class="t-k">return</span> {<span class="t-s">"input_tokens"</span>: hit + miss, <span class="t-s">"hit_rate"</span>: round(hit / (hit + miss), <span class="t-n">3</span>), <span class="t-s">"cold_requests"</span>: full_misses, **cost}
+
+
+<span class="t-k">def</span> e1_temporal() -&gt; dict:
+    <span class="t-s">"""Load two plugins, then remove them: the shared environment must return exactly to where it was."""</span>
+    k = build()
+    before = k.snapshot()
+    a = k.use(<span class="t-s">"plan-mode"</span>, plan_mode_plugin, inject=(<span class="t-s">"prompt"</span>,), config={<span class="t-s">"on"</span>: <span class="t-n">0</span>, <span class="t-s">"off"</span>: <span class="t-n">5</span>})
+    b = k.use(<span class="t-s">"retention-2"</span>, retention_policy_plugin, config={<span class="t-s">"max_chars"</span>: <span class="t-n">500</span>})
+    during = k.snapshot()
+    k.remove(b); k.remove(a)
+    restored = k.snapshot() == before
+    <span class="t-k">def</span> broken(ctx, cfg):                             <span class="t-c"># registers a listener, then crashes during activation</span>
+        ctx.on(<span class="t-s">"tools/execute"</span>, <span class="t-k">lambda</span> call, nxt: nxt())
+        <span class="t-k">raise</span> RuntimeError(<span class="t-s">"bad plugin"</span>)
+    c = k.use(<span class="t-s">"broken"</span>, broken)
+    <span class="t-k">return</span> {<span class="t-s">"changed_while_loaded"</span>: during != before, <span class="t-s">"restored_after_unload"</span>: restored,
+            <span class="t-s">"broken_plugin"</span>: c.state, <span class="t-s">"broken_left_nothing"</span>: k.snapshot() == before}
+
+
+<span class="t-k">def</span> e2_spatial() -&gt; dict:
+    <span class="t-s">"""Remove the tools provider: dependents unload first; a replacement provider brings them back."""</span>
+    k = build()
+    k.remove(next(p <span class="t-k">for</span> p <span class="t-k">in</span> k.plugins <span class="t-k">if</span> p.name == <span class="t-s">"tools"</span>))
+    after_removal = {p.name: p.state <span class="t-k">for</span> p <span class="t-k">in</span> k.plugins <span class="t-k">if</span> p.name <span class="t-k">in</span> (<span class="t-s">"read-tool"</span>, <span class="t-s">"agent-loop"</span>)}
+    agent_gone = <span class="t-s">"agent"</span> <span class="t-k">not</span> <span class="t-k">in</span> k.services
+    k.use(<span class="t-s">"tools-v2"</span>, tools_plugin)
+    <span class="t-k">return</span> {<span class="t-s">"after_removal"</span>: after_removal, <span class="t-s">"agent_service_withdrawn"</span>: agent_gone,
+            <span class="t-s">"after_replacement"</span>: {p.name: p.state <span class="t-k">for</span> p <span class="t-k">in</span> k.plugins <span class="t-k">if</span> p.name <span class="t-k">in</span> (<span class="t-s">"read-tool"</span>, <span class="t-s">"agent-loop"</span>)},
+            <span class="t-s">"read_tool_registered_again"</span>: <span class="t-s">"read"</span> <span class="t-k">in</span> k.services[<span class="t-s">"tools"</span>][<span class="t-n">0</span>].defs}
+
+
+<span class="t-k">def</span> replay(k, s) -&gt; dict:
+    captured = k.services[<span class="t-s">"llm"</span>][<span class="t-n">0</span>].captured
+    sent = [e <span class="t-k">for</span> e <span class="t-k">in</span> s.events() <span class="t-k">if</span> e[<span class="t-s">"type"</span>] == <span class="t-s">"request/sent"</span>]
+    pairs_ok = <span class="t-n">0</span>
+    <span class="t-k">for</span> wire <span class="t-k">in</span> captured:                             <span class="t-c"># every tool result must follow the call that asked for it</span>
+        seen, ok = set(), <span class="t-k">True</span>
+        <span class="t-k">for</span> m <span class="t-k">in</span> json.loads(wire)[<span class="t-s">"messages"</span>]:
+            seen |= {c[<span class="t-s">"id"</span>] <span class="t-k">for</span> c <span class="t-k">in</span> m.get(<span class="t-s">"tool_calls"</span>, [])}
+            ok &amp;= m[<span class="t-s">"role"</span>] != <span class="t-s">"tool"</span> <span class="t-k">or</span> m[<span class="t-s">"call_id"</span>] <span class="t-k">in</span> seen
+        pairs_ok += ok
+    <span class="t-k">return</span> {<span class="t-s">"requests"</span>: len(captured),
+            <span class="t-s">"byte_exact"</span>: sum(rebuild(s, i) == w <span class="t-k">for</span> i, w <span class="t-k">in</span> enumerate(captured)),
+            <span class="t-s">"digest_match"</span>: sum(sha(rebuild(s, e[<span class="t-s">"data"</span>][<span class="t-s">"step"</span>])) == e[<span class="t-s">"data"</span>][<span class="t-s">"sha256"</span>] <span class="t-k">for</span> e <span class="t-k">in</span> sent),
+            <span class="t-s">"pairs_valid"</span>: pairs_ok, <span class="t-s">"max_request_tokens"</span>: max(len(w) <span class="t-k">for</span> w <span class="t-k">in</span> captured) // <span class="t-n">4</span>,
+            <span class="t-s">"compactions"</span>: sum(e[<span class="t-s">"type"</span>] == <span class="t-s">"compaction/end"</span> <span class="t-k">for</span> e <span class="t-k">in</span> s.events())}
+
+
+<span class="t-k">def</span> e3_replay() -&gt; dict:
+    <span class="t-s">"""Model-visible &lt;=&gt; logged: rebuild every request from the log and compare with the provider's bytes."""</span>
+    out = {}
+    k = build(steps=<span class="t-n">40</span>)
+    out[<span class="t-s">"no compaction"</span>] = replay(k, k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>].run(TASK))
+    k = build(compaction={<span class="t-s">"budget_tokens"</span>: <span class="t-n">8000</span>, <span class="t-s">"keep_tail"</span>: <span class="t-n">6</span>}, steps=<span class="t-n">40</span>)
+    out[<span class="t-s">"with compaction"</span>] = replay(k, k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>].run(TASK))
+    k = build(steps=<span class="t-n">40</span>)                               <span class="t-c"># a plugin edits the outgoing request without logging it</span>
+    k.use(<span class="t-s">"tamper"</span>, <span class="t-k">lambda</span> ctx, cfg: ctx.on(<span class="t-s">"agent/request"</span>, <span class="t-k">lambda</span> wire, nxt: nxt(wire.replace(<span class="t-s">b'"Review'</span>, <span class="t-s">b'"Be concise. Review'</span>))))
+    out[<span class="t-s">"unlogged edit"</span>] = replay(k, k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>].run(TASK))
+    k = build(steps=<span class="t-n">40</span>)                               <span class="t-c"># the same intent through the logged channel</span>
+    agent = k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>]
+    k.use(<span class="t-s">"polite"</span>, <span class="t-k">lambda</span> ctx, cfg: ctx.on(<span class="t-s">"agent/pre-step"</span>, <span class="t-k">lambda</span> s, step: step == <span class="t-n">0</span> <span class="t-k">and</span> agent.inject(<span class="t-s">"Be concise."</span>, <span class="t-s">"polite"</span>)))
+    out[<span class="t-s">"logged inject"</span>] = replay(k, agent.run(TASK))
+    <span class="t-k">return</span> out
+
+
+<span class="t-k">def</span> e4_cache() -&gt; dict:
+    <span class="t-s">"""Four ways to change the system prompt mid-session (plan mode on at step 10, off at step 20)."""</span>
+    out = {}
+    <span class="t-k">for</span> design <span class="t-k">in</span> (<span class="t-s">"rewrite"</span>, <span class="t-s">"in-history"</span>, <span class="t-s">"user-context"</span>, <span class="t-s">"timestamp"</span>):
+        k = build(design=design, steps=<span class="t-n">40</span>, plan={<span class="t-s">"on"</span>: <span class="t-n">10</span>, <span class="t-s">"off"</span>: <span class="t-n">20</span>})
+        k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>].run(TASK)
+        out[design] = cache_report(k.services[<span class="t-s">"llm"</span>][<span class="t-n">0</span>].captured)
+    <span class="t-k">return</span> out
+
+
+<span class="t-k">def</span> e5_crash() -&gt; dict:
+    <span class="t-s">"""Kill the process between compaction/start and compaction/end: the log must show it, and nothing half-applies."""</span>
+    k = build(compaction={<span class="t-s">"budget_tokens"</span>: <span class="t-n">8000</span>, <span class="t-s">"keep_tail"</span>: <span class="t-n">6</span>, <span class="t-s">"crash"</span>: <span class="t-k">True</span>}, steps=<span class="t-n">40</span>)
+    agent = k.services[<span class="t-s">"agent"</span>][<span class="t-n">0</span>]
+    <span class="t-k">try</span>:
+        agent.run(TASK)
+    <span class="t-k">except</span> RuntimeError <span class="t-k">as</span> err:
+        crashed = str(err)
+    s = agent.session
+    surf, orphans = surface(s.events()), orphaned_locks(s)
+    s.append(<span class="t-s">"turn/end"</span>, {<span class="t-s">"reason"</span>: <span class="t-s">"interrupted"</span>})   <span class="t-c"># repair on load: close the open turn, invent nothing else</span>
+    <span class="t-k">return</span> {<span class="t-s">"crashed"</span>: crashed, <span class="t-s">"orphaned_lock_at_seq"</span>: orphans, <span class="t-s">"summary_applied"</span>: surface(s.events()) != surf,
+            <span class="t-s">"turn_closed_as"</span>: s.event(len(s) - <span class="t-n">1</span>)[<span class="t-s">"data"</span>][<span class="t-s">"reason"</span>]}
+
+
+<span class="t-k">if</span> __name__ == <span class="t-s">"__main__"</span>:
+    <span class="t-k">for</span> name, fn <span class="t-k">in</span> [(<span class="t-s">"E1"</span>, e1_temporal), (<span class="t-s">"E2"</span>, e2_spatial), (<span class="t-s">"E3"</span>, e3_replay), (<span class="t-s">"E4"</span>, e4_cache), (<span class="t-s">"E5"</span>, e5_crash)]:
+        print(name, json.dumps(fn(), indent=<span class="t-n">1</span>))</code></pre>
+
+  <h3>How we tested it</h3>
+  <p>We ran <code>python -m case.run_lab</code> on 2026-10-17 (Python 3.13, about half a second). The model is a deterministic stand-in, so these results test the <em>harness mechanics</em>, not a model. Each session is the same 41-request review task.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Experiment</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>E1 temporal composability</td><td>Loading plan mode and a second retention policy changed the environment. Removing them restored it exactly (snapshot equality). A plugin that registered a listener and then crashed during activation ended <code>failed</code> and left nothing behind</td></tr>
+      <tr><td>E2 spatial composability</td><td>Removing the <code>tools</code> provider unloaded <code>read-tool</code> and <code>agent-loop</code> first and withdrew the <code>agent</code> service. Loading a replacement provider brought both back, and the <code>read</code> tool re-registered on its own</td></tr>
+      <tr><td>E3 replay, no compaction</td><td>41 / 41 requests byte-exact; 41 / 41 digests match; 41 / 41 with valid call/result pairing; largest request ≈ 26,091 tokens</td></tr>
+      <tr><td>E3 replay, with compaction</td><td>4 compactions; still <b>41 / 41 byte-exact</b> and 41 / 41 pairings valid; largest request ≈ 7,850 tokens</td></tr>
+      <tr><td>E3 unlogged request edit</td><td><b>0 / 41</b> byte-exact. Every request differed from what the log says the model saw</td></tr>
+      <tr><td>E3 same intent via <code>inject()</code></td><td>41 / 41 byte-exact: the instruction is now a logged message</td></tr>
+      <tr><td>E5 crash mid-compaction</td><td>Orphaned lock found at seq 59; no summary applied, surface unchanged; turn closed as <code>interrupted</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>E4, the four prompt-change designs (plan mode on at step 10, off at step 20), idealized prefix cache, input only:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Design</th><th class="num">Input tokens</th><th class="num">Hit rate</th><th class="num">Cold requests</th><th class="num">V4-Flash</th><th class="num">V4-Pro</th></tr></thead>
+    <tbody>
+      <tr><td>Rewrite node 0</td><td class="num">568,454</td><td class="num">93.4%</td><td class="num">2</td><td class="num">$0.0145</td><td class="num">$0.0732</td></tr>
+      <tr><td>Append in history</td><td class="num">644,990</td><td class="num">95.5%</td><td class="num">1</td><td class="num">$0.0124</td><td class="num">$0.0654</td></tr>
+      <tr><td><b>Changing fact as user context</b></td><td class="num">570,311</td><td class="num">95.4%</td><td class="num">1</td><td class="num"><b>$0.0111</b></td><td class="num"><b>$0.0585</b></td></tr>
+      <tr><td>Timestamp in system prompt</td><td class="num">568,662</td><td class="num">11.5%</td><td class="num">39</td><td class="num">$0.1514</td><td class="num">$0.6673</td></tr>
+    </tbody>
+  </table></div>
+  <p>Two findings are worth noticing. In-history appending avoids cold requests but carries the most tokens, because each appended system prompt (about 1,500 tokens here) rides along in every later request. That's the cost dsh's note records, and why it moves frequently changing facts into runtime context. And the timestamp design, Manus's "common mistake," costs about 14 times the cheapest one.</p>
+  <div class="note warn"><span class="h">What the test doesn't cover</span><p>The cache model is an idealized longest-prefix match at four characters per token. Real caches match in units, evict, and vary by provider, so treat the costs as an upper bound on savings and measure with <code>prompt_cache_hit_tokens</code> against a real API. The kernel is synchronous, while Cordis's lifecycle is asynchronous and must also handle changes that arrive mid-transition (the "inertial" rule). The replay check proves request <em>bytes</em> are reconstructable, not token IDs (§14).</p></div>
+</section>
+
+<section id="gate" class="measure">
+  <h2><span class="hn">19</span>Mastery gate <span class="lvl l3">Production depth</span></h2>
+  <div class="gate">
+    <span class="h">Gate 6.1 — explain it, rebuild it, prove it</span>
+    <ul>
+      <li><strong>Replay:</strong> 100% of requests byte-exact over a session of at least 40 steps that includes at least two compactions, plus detection of an unlogged request edit.</li>
+      <li><strong>Unload:</strong> snapshot equality after unloading three plugins, one of which fails during activation, and a dependency cascade that recovers when a replacement provider arrives.</li>
+      <li><strong>Decide:</strong> one decision note in dsh's format (problem, decision, at least two rejected alternatives, consequences with a measurement) for a change you made to <code>hx</code> in this lab.</li>
+      <li><strong>Explain:</strong> without notes, explain why dsh appends a system message instead of rewriting the first one, and when that is the wrong choice.</li>
+    </ul>
+  </div>
+  <p>Submit the <code>run_lab</code> output, your decision note, and a table mapping ten dsh mechanisms from this chapter to their <code>hx</code> counterpart or to the gap you'd close next.</p>
+</section>
+
+<section id="quiz" class="measure">
+  <h2><span class="hn">20</span>Check yourself <span class="lvl l2">Working knowledge</span></h2>
+  <details class="q"><summary>What does "there is no privileged core to patch" mean in practice?</summary><div class="a"><p>Every component, including the agent loop, the model adapter, the tool registry and the session log, is a plugin row in a composed tree. Any of them can be replaced by a configuration patch rather than by editing core code. Only the Cordis kernel is fixed.</p></div></details>
+  <details class="q"><summary>State the "model-visible ⟺ logged" law and one consequence that wasn't its goal.</summary><div class="a"><p>Anything that reaches a model request must be reconstructable from the session log. One consequence is prefix-cache stability: an append-only log projected by a pure function produces requests that extend their predecessors, so caching works without being managed.</p></div></details>
+  <details class="q"><summary>Why does dsh forbid plugins from editing a built request, even to add something harmless like "be concise"?</summary><div class="a"><p>The edit wouldn't be in the log, so the log would no longer describe what the model saw. Replay, audit and fork would silently diverge. The lab shows 0 of 41 requests reproducible after one such edit. The sanctioned path, <code>inject()</code>, logs the text as a message.</p></div></details>
+  <details class="q"><summary>What is the surface, and why is compaction an append rather than an edit?</summary><div class="a"><p>The surface is the ordered list of message-producing events, obtained by folding their append and replace operations. Compaction appends a summary whose operation replaces a range, so the log keeps every original event, the edit is itself replayable and checkable, and node 0 can be protected inside the operation.</p></div></details>
+  <details class="q"><summary>Name the three roles of a capability seam and the test DeepSeek uses to decide whether a boundary is worth having.</summary><div class="a"><p>Service Definition (contract), Service Provider (implementation), Consumer (what the model or plugins use). The deletion test: if deleting a package would scatter real domain behavior elsewhere, it was a seam; if only a thin adapter disappears, it wasn't.</p></div></details>
+  <details class="q"><summary>A plan-mode toggle changes the system prompt. Give two cache-friendly designs and the cost each still pays.</summary><div class="a"><p>Append a new system message in history (on routes whose model accepts it): no cache miss, but the appended prompt costs tokens on every later request until compaction. Or move the changing fact into a logged user-context message: cheapest, but the fact no longer has system-role authority.</p></div></details>
+  <details class="q"><summary>Why did DeepSeek replace its lease-with-expiry write lock with a kernel lock?</summary><div class="a"><p>The lease was a distributed protocol in miniature, with renewal timers, takeover and residual races allowing up to one renewal interval of two writers. A kernel lock is released by the OS the instant the holder dies, so there's no waiting and no renewal. The costs: a hung process blocks writers, and network filesystems may not honor the lock.</p></div></details>
+  <details class="q"><summary>What does reversibility (Cordis's revertible effects) not cover, and why does that matter for a self-modifying harness?</summary><div class="a"><p>Emissions across the system boundary, such as bytes written to shared files, messages sent and commands run, can't be reverted, only withheld (output commit) or compensated. Unloading a bad agent-written plugin removes its registrations but not what it did to the world, so logging, approval and sandboxing are still required.</p></div></details>
+  <details class="q"><summary>How does a harness design choice change how DeepSeek-V3.2 and V4 reason?</summary><div class="a"><p>Both keep reasoning across tool-result rounds only when tool results arrive through the tool-calling path. Harnesses that send tool output as user messages trigger reasoning discards (V3.2) or miss V4's persistent reasoning, which is why DeepSeek recommends non-think models for such harnesses.</p></div></details>
+  <details class="q"><summary>Why does a restored goal start disarmed?</summary><div class="a"><p>Activation, the permission to start another round, is process-local and deliberately not persisted. A resumed or forked session can't continue autonomously until a human rearms it, so a crash or fork can't turn into an unattended loop.</p></div></details>
+</section>
+
+<section id="glossary" class="measure">
+  <h2><span class="hn">21</span>Glossary &amp; source notes <span class="lvl l1">Foundations</span></h2>
+  <dl class="gloss">
+    <dt>dsh</dt><dd>DeepSeek Harness, DeepSeek-AI's open-source (MIT) agent harness, built entirely from Cordis plugins.</dd>
+    <dt>Cordis</dt><dd>The plugin framework under dsh: services in a context, typed events with dispatch modes, and registrations as reversible effects.</dd>
+    <dt>Microkernel</dt><dd>An architecture whose kernel contains only what can't be moved out; everything else runs as replaceable services.</dd>
+    <dt>Event sourcing</dt><dd>Storing all changes to state as a sequence of events and deriving state from them.</dd>
+    <dt>Model-visible ⟺ logged</dt><dd>dsh's law that anything reaching a model request must be reconstructable from the session log.</dd>
+    <dt>Surface</dt><dd>The ordered list of message-producing events the model currently sees, obtained by folding append and replace operations.</dd>
+    <dt>Surface operation</dt><dd>The placement a surface event declares: append at the end, or replace an inclusive range of earlier nodes.</dd>
+    <dt>Turn enclosure</dt><dd>The invariant that every session event lies between a turn start and its turn end.</dd>
+    <dt>Step / turn / round / exchange</dt><dd>One request plus its tools / one drain of admitted input / one outer policy iteration / human message to human message.</dd>
+    <dt>Dispatch mode</dt><dd>How an event's listeners participate: emit, waterfall, serial, parallel or bail.</dd>
+    <dt>Waterfall</dt><dd>Around-middleware dispatch in which each listener may delegate with <code>next()</code>, transform, or short-circuit.</dd>
+    <dt>Capability seam</dt><dd>A swappable capability split into Service Definition, Service Provider and Consumer.</dd>
+    <dt>Deletion test</dt><dd>Judging a boundary by whether deleting the package would scatter real behavior elsewhere.</dd>
+    <dt>Execution world</dt><dd>The filesystem and subprocess providers together, describing one path namespace and process world.</dd>
+    <dt>Twin adapters</dt><dd>Two real implementations of one interface with different internals, used to verify the interface is neutral.</dd>
+    <dt>Prefix cache</dt><dd>Provider-side reuse of computed state for a request prefix seen before; one changed byte invalidates everything after it.</dd>
+    <dt>In-history prompt update</dt><dd>Appending a changed system prompt as a new system message instead of rewriting the first one, on models that accept it.</dd>
+    <dt>Lock bracket</dt><dd>Logging a start marker first and an end marker last around a multi-event operation, so a crash leaves an orphaned start.</dd>
+    <dt>Revertible effect</dt><dd>A context change paired with an explicit inverse the runtime holds and runs on unload.</dd>
+    <dt>Reactive coeffect</dt><dd>A declared dependency against which each context change is classified as activating, deactivating or neutral.</dd>
+    <dt>Emission</dt><dd>An operation's effect that crosses the system boundary and can't be reverted, only withheld or compensated.</dd>
+    <dt>Agent Note</dt><dd>dsh's decision record: problem, context, decision, alternatives considered, consequences and status.</dd>
+    <dt>DSML</dt><dd>DeepSeek-V4's XML-style tool-call format introduced by a special token.</dd>
+    <dt>Interleaved thinking</dt><dd>Keeping reasoning in context across tool rounds (and, in V4 tool contexts, across user turns).</dd>
+  </dl>
+  <div class="note errata">
+    <span class="h">Source notes</span>
+    <p><b>Primary sources.</b> The dsh repository (<code>master</code>, snapshot 2026-10-16): README, <code>AGENTS.md</code>, <code>SAFETY.md</code>, <code>docs/architecture.md</code>, the Cordis primer, the subsystem pages, and 108 of the 1,266 design notes. Note counts and package counts were computed from the repository tree. Quotations from notes are short; most content is paraphrased. The Cordis paper and the DeepSeek-V3.2 and V4 reports were read in full text.</p>
+    <p><b>Other sources.</b> DeepSeek's context-caching guide and pricing page were read on 2026-10-17; prices are peak-hour list prices and change often. The Manus post, Fowler's article and Nygard's post were read on 2026-10-17. Liedtke's minimality principle is paraphrased, not quoted. The August 2026 release date comes from press coverage (InfoQ, VentureBeat, The New Stack) and wasn't confirmed in the repository; star counts reported in the press vary widely and aren't used.</p>
+    <p><b>This book's additions.</b> The layered arrangement in Figure 1 and the §16 match ratings are this book's analysis. The lab's cost figures come from an idealized cache model, not a provider. Whether uploaded session logs are used for training isn't stated in any source we read.</p>
+  </div>
+</section>
+
+<nav class="pager" aria-label="Chapter navigation">
+  <a href="5-5-continual-learning-benchmarks.html"><span>← Previous</span>5.5 Continual learning &amp; benchmarks</a>
+  <a class="next" href="appendix-a-reading-list.html"><span>Next →</span>Appendix A · Reading list</a>
+</nav>
+<footer class="book"><p>Agent Harness Engineering — a book built from the course curriculum. Chapter 6.1 · Part VI · Harnesses in the Wild.</p></footer>
+</main>
+</div>
+</body>
+</html>
